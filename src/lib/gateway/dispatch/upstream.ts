@@ -50,12 +50,7 @@ import { DEVIN_CHAT_PATH, windowReset } from "@/lib/gateway/upstreams/devin-acco
 import { chatToDevin, devinCompletion, encodeDevinRequest } from "@/lib/gateway/upstreams/devin";
 import { kimiChatBody } from "@/lib/gateway/upstreams/kimi";
 import { promptCacheHeaders, withOpenRouterClaudeCache } from "@/lib/gateway/upstreams/prompt-cache";
-import {
-  observeClaudeLimits,
-  observeCodexLimits,
-  observeLimitWindows,
-  recordStreamTraffic,
-} from "@/lib/gateway/upstreams/limit-store";
+import { observeClaudeLimits, observeCodexLimits, observeLimitWindows, recordStreamTraffic } from "@/lib/gateway/upstreams/limit-store";
 import { chatToMuse, museCompletion } from "@/lib/gateway/upstreams/muse";
 import { limitsSnapshot } from "@/lib/gateway/upstreams/subscription-limits";
 import { claudeRejectionReset } from "@/lib/gateway/upstreams/observed-limits";
@@ -71,12 +66,7 @@ import {
   openaiRoot,
 } from "@/lib/gateway/routing/runtime";
 import { isConcurrencyLimited } from "@/lib/gateway/routing/concurrency";
-import {
-  applyProviderServiceMode,
-  requestRoutingOverride,
-  serviceModeHeaders,
-  withHubServiceMode,
-} from "@/lib/gateway/dispatch/service-mode";
+import { applyProviderServiceMode, requestRoutingOverride, serviceModeHeaders, withHubServiceMode } from "@/lib/gateway/dispatch/service-mode";
 import { asRecord, asString, isUnavailableError, RouterError, routerGateError } from "@/lib/gateway/core";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { costFilter, costRejected } from "@/lib/gateway/billing/cost-cap";
@@ -124,12 +114,7 @@ function autoModeClientHeaders(kind: string, extra?: HeadersInit): HeadersInit |
   return headers;
 }
 
-export function upstreamHeaders(
-  dep: ResolvedDeployment,
-  auth: UpstreamAuth,
-  extra?: HeadersInit,
-  path = "",
-): Record<string, string> {
+export function upstreamHeaders(dep: ResolvedDeployment, auth: UpstreamAuth, extra?: HeadersInit, path = ""): Record<string, string> {
   const client = autoModeClientHeaders(dep.kind, extra);
   if (viaConnect(dep)) return connectHeaders(auth, client);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -182,16 +167,10 @@ export function requestHeaders(
 ): Record<string, string> {
   const own = upstreamHeaders(dep, auth, extra);
   if (viaConnect(dep)) return own;
-  return mergeUpstreamHeaders(
-    own,
-    serviceModeHeaders(dep.kind, body, groupStrategy, dep.model, dep.facts),
-    promptCacheHeaders(dep.kind, body),
-  );
+  return mergeUpstreamHeaders(own, serviceModeHeaders(dep.kind, body, groupStrategy, dep.model, dep.facts), promptCacheHeaders(dep.kind, body));
 }
 
-export function mergeUpstreamHeaders(
-  ...sets: Record<string, string>[]
-): Record<string, string> {
+export function mergeUpstreamHeaders(...sets: Record<string, string>[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const set of sets) {
     for (const [key, value] of Object.entries(set)) {
@@ -326,13 +305,7 @@ export function xaiReasoningEffort(model: string, effort: unknown): string | und
 
 const VIDEOS_PATH = /^\/(?:v1\/)?videos$/;
 
-export function prepareBody(
-  dep: ResolvedDeployment,
-  path: string,
-  body: JsonMap,
-  groupStrategy = "",
-  clientHeaders?: HeadersInit,
-): JsonMap {
+export function prepareBody(dep: ResolvedDeployment, path: string, body: JsonMap, groupStrategy = "", clientHeaders?: HeadersInit): JsonMap {
   let payload: JsonMap = { ...body, model: dep.model || (typeof body.model === "string" ? plainModel(body.model) : body.model) };
   for (const key of GATEWAY_ONLY_KEYS) delete payload[key];
   if (!carriesAutoModeChecks(dep.kind)) delete payload[SAFEGUARDS_FIELD];
@@ -388,14 +361,7 @@ function openRouterVideoBody(payload: JsonMap): JsonMap {
   return body;
 }
 
-function decodeBody(
-  dep: ResolvedDeployment,
-  path: string,
-  json: unknown,
-  raw: Uint8Array,
-  model: string,
-  encodingFormat = "",
-): unknown {
+function decodeBody(dep: ResolvedDeployment, path: string, json: unknown, raw: Uint8Array, model: string, encodingFormat = ""): unknown {
   if (viaConnect(dep)) return json;
   if (speaksAnthropic(dep.kind) && nativeChatPath(path)) {
     const rec = asRecord(json);
@@ -437,7 +403,13 @@ async function readUpstream(dep: ResolvedDeployment, res: Response): Promise<Ups
   return { status: res.status, json: upstreamJson(raw, res.ok, res.headers.get("content-type") ?? ""), headers: res.headers, raw };
 }
 
-function decodeUpstream(dep: ResolvedDeployment, path: string, body: JsonMap | null | undefined, parsed: UpstreamReply, model: string): UpstreamReply {
+function decodeUpstream(
+  dep: ResolvedDeployment,
+  path: string,
+  body: JsonMap | null | undefined,
+  parsed: UpstreamReply,
+  model: string,
+): UpstreamReply {
   if (parsed.status < 200 || parsed.status >= 300) return parsed;
   return { ...parsed, json: decodeBody(dep, path, parsed.json, parsed.raw, model, asString(body?.encoding_format)) };
 }
@@ -471,9 +443,10 @@ export async function proxyJson(input: {
   const method = input.method ?? "POST";
   const model = upstreamModel(input.dep, input.body);
   const url = joinPath(input.dep, input.path, model);
-  const headers = input.path === "/systemone"
-    ? upstreamHeaders(input.dep, input.auth, input.headers, input.path)
-    : requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
+  const headers =
+    input.path === "/systemone"
+      ? upstreamHeaders(input.dep, input.auth, input.headers, input.path)
+      : requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
   if (input.rawBody instanceof FormData) {
     delete headers["Content-Type"];
   } else if (input.contentType) {
@@ -508,7 +481,8 @@ export async function proxyJson(input: {
     if (init.body instanceof FormData) delete headers["Content-Type"];
   } else if (payload) init.body = upstreamBody(input.dep, input.auth, input.path, payload);
   const parsed = await readUpstream(input.dep, await fetch(url, init));
-  if (payload && parsed.status >= 200 && parsed.status < 300) requireVertexEmbeddingPredictions(input.dep.kind, input.path, payload, parsed.json);
+  if (payload && parsed.status >= 200 && parsed.status < 300)
+    requireVertexEmbeddingPredictions(input.dep.kind, input.path, payload, parsed.json);
   return decodeUpstream(input.dep, input.path, input.body, parsed, model);
 }
 
@@ -540,12 +514,7 @@ async function proxyRaw(input: {
     body:
       input.rawBody ??
       (input.body && method !== "GET"
-        ? upstreamBody(
-            input.dep,
-            input.auth,
-            input.path,
-            prepareBody(input.dep, input.path, input.body, input.groupStrategy, input.headers),
-          )
+        ? upstreamBody(input.dep, input.auth, input.path, prepareBody(input.dep, input.path, input.body, input.groupStrategy, input.headers))
         : undefined),
     signal: upstreamSignal(input.timeoutMs, input.signal),
     ...redirectPolicy(input.dep),
@@ -643,13 +612,7 @@ export function retryAfterAt(headers: Headers | undefined, now = Date.now(), ran
   return now + wait + Math.floor(random() * Math.min(RETRY_JITTER_MAX_MS, wait / 5));
 }
 
-export function upstreamRetryAt(
-  status: number,
-  json: unknown,
-  now = Date.now(),
-  headers?: Headers,
-  random = Math.random,
-): number | null {
+export function upstreamRetryAt(status: number, json: unknown, now = Date.now(), headers?: Headers, random = Math.random): number | null {
   if (RETRY_AFTER_STATUSES.has(status)) return retryAfterAt(headers, now, random);
   if (status !== 429) return null;
   const windowReset = headers ? claudeRejectionReset(headers, now) : null;
@@ -764,9 +727,7 @@ export async function forwardToModel(
     const inPool = routable(activePool);
     if (group.mapped.length && !group.mapped.some(inPool) && !group.overflow_group) {
       const requested =
-        index === 0
-          ? principal.trace?.requestedModel || alias
-          : principal.trace?.requestedFallbacks?.get(cleanModelName(alias)) || alias;
+        index === 0 ? principal.trace?.requestedModel || alias : principal.trace?.requestedFallbacks?.get(cleanModelName(alias)) || alias;
       last = outsidePool(pool, pool, {
         requested,
         alias: group.alias,
@@ -821,9 +782,7 @@ export async function forwardToModel(
           timeoutMs: opts?.timeoutMs,
           signal: opts?.signal,
         };
-        const proxied = opts?.binary
-          ? { ...(await proxyRaw(request)), json: {} as unknown }
-          : await proxyJson(request);
+        const proxied = opts?.binary ? { ...(await proxyRaw(request)), json: {} as unknown } : await proxyJson(request);
         if (proxied.status < 400) {
           markSuccess(dep, Date.now() - started);
           if (pool !== "internal") noteServed(principal.trace, dep, acquired.affinity);
@@ -831,9 +790,7 @@ export async function forwardToModel(
             status: proxied.status,
             json: proxied.json,
             raw: proxied.raw,
-            contentType:
-              proxied.headers.get("content-type") ??
-              (opts?.binary ? "application/octet-stream" : "application/json"),
+            contentType: proxied.headers.get("content-type") ?? (opts?.binary ? "application/octet-stream" : "application/json"),
             depId: dep.id,
             alias,
             dep,

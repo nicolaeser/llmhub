@@ -1,11 +1,5 @@
 import { z } from "zod";
-import {
-  chatAttachmentVariantSchema,
-  chatCreateSchema,
-  chatListSchema,
-  chatPatchSchema,
-  chatSendSchema,
-} from "@/schemas/chat";
+import { chatAttachmentVariantSchema, chatCreateSchema, chatListSchema, chatPatchSchema, chatSendSchema } from "@/schemas/chat";
 import { idParamsSchema } from "@/schemas/app/strict";
 
 function withoutBlankValues(value: unknown): unknown {

@@ -31,9 +31,7 @@ export async function loadModelPolicies(): Promise<ModelPolicy[]> {
       .filter((group) => !hiddenFrom("api", group.deployments))
       .map((group) => ({
         alias: group.alias,
-        providerIds: group.deployments
-          .filter((deployment) => routePool(deployment) !== "internal")
-          .map((deployment) => deployment.providerId),
+        providerIds: group.deployments.filter((deployment) => routePool(deployment) !== "internal").map((deployment) => deployment.providerId),
         overflowGroup: group.overflowGroup,
         fallbackGroups: asStringArray(group.fallbackGroups),
       })),

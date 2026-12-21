@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,9 +22,7 @@ import type { RequestLogRow } from "@/types/logs";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
 function namespaces(locale: string, names: string[]) {
-  return Object.fromEntries(
-    names.map((name) => [name, JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8"))]),
-  );
+  return Object.fromEntries(names.map((name) => [name, JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8"))]));
 }
 
 test("cookieTimeZone accepts IANA zones and rejects unknown, empty, or oversized values", () => {

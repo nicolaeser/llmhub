@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   applyVerification,
   chainedArgs,
@@ -163,7 +163,9 @@ test("chained arguments prefer the parent list and matching field names", () => 
   ];
   assert.deepEqual(chainedArgs(detail, samples), { org: "acme", repoName: "hub" });
   assert.equal(chainedArgs(tool("get_user", "GET", "/users/{userId}"), samples), null);
-  assert.deepEqual(sampleItem(tool("x", "GET", "/x", { response: { items: "/payload/list" } }), { payload: { list: [{ id: "a" }] } }), { id: "a" });
+  assert.deepEqual(sampleItem(tool("x", "GET", "/x", { response: { items: "/payload/list" } }), { payload: { list: [{ id: "a" }] } }), {
+    id: "a",
+  });
   assert.deepEqual(sampleItem(tool("x", "GET", "/x"), { id: 5, tags: [{ id: 1 }] }), { id: 5, tags: [{ id: 1 }] });
 });
 
@@ -241,7 +243,13 @@ test("the live sender uses the hosted runtime with auth, reads JSON answers, and
     return new Response("missing", { status: 404 });
   };
   const token = ["tok", "en-123"].join("");
-  const send = hostedSender("https://api.example.com/v1", false, { tools: PETS }, { headers: { Authorization: `Bearer ${token}` }, query: {} }, fetchImpl);
+  const send = hostedSender(
+    "https://api.example.com/v1",
+    false,
+    { tools: PETS },
+    { headers: { Authorization: `Bearer ${token}` }, query: {} },
+    fetchImpl,
+  );
   const run = await runVerification(PETS, send, { allowReadPosts: false });
   assert.deepEqual(
     requests.map((request) => `${request.method} ${new URL(request.url).pathname}`),

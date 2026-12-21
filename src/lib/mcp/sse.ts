@@ -32,10 +32,7 @@ export async function readLimitedText(res: Response, maxBytes: number): Promise<
   return text;
 }
 
-export async function* sseEvents(
-  body: ReadableStream<Uint8Array>,
-  limits: { total: number; event: number },
-): AsyncGenerator<McpSseEvent> {
+export async function* sseEvents(body: ReadableStream<Uint8Array>, limits: { total: number; event: number }): AsyncGenerator<McpSseEvent> {
   let buffer = "";
   let event = "";
   let data: string[] = [];

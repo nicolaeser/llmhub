@@ -4,7 +4,4 @@ import { connectedAppParamsSchema } from "@/schemas/app/mcp-tokens";
 
 export const dynamic = "force-dynamic";
 
-export const DELETE = appRoute(
-  { permission: null, params: connectedAppParamsSchema },
-  ({ params }) => revokeConnectedApp(params.id),
-);
+export const DELETE = appRoute({ permission: null, params: connectedAppParamsSchema }, ({ params }) => revokeConnectedApp(params.id));

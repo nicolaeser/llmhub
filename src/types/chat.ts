@@ -107,13 +107,7 @@ export type ChatCitationPart = {
   snippet: string | null;
 };
 
-export type ChatMessagePart =
-  | ChatTextPart
-  | ChatReasoningPart
-  | ChatToolPart
-  | ChatImagePart
-  | ChatFilePart
-  | ChatCitationPart;
+export type ChatMessagePart = ChatTextPart | ChatReasoningPart | ChatToolPart | ChatImagePart | ChatFilePart | ChatCitationPart;
 
 export type ChatRole = "user" | "assistant";
 

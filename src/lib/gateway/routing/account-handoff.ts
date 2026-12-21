@@ -36,12 +36,7 @@ export function dropAccountReasoning(body: JsonMap | null | undefined, before = 
   return changed;
 }
 
-export function nextPin(
-  providerId: string,
-  pinned: AccountPin | null,
-  switchedInRequest: boolean,
-  history: number,
-): AccountPin {
+export function nextPin(providerId: string, pinned: AccountPin | null, switchedInRequest: boolean, history: number): AccountPin {
   if (pinned?.providerId === providerId && !switchedInRequest) return pinned;
   if (!pinned && !switchedInRequest) return { providerId, handoffAt: 0 };
   return { providerId, handoffAt: history };

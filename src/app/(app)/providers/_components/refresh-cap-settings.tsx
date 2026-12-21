@@ -14,15 +14,7 @@ function validCap(value: number | null): value is number {
   return value !== null && Number.isInteger(value) && value >= 0 && value <= REFRESH_CAP_MAX;
 }
 
-export default function RefreshCapSettings({
-  kind,
-  cap,
-  onSaved,
-}: {
-  kind: SignInKind;
-  cap: number;
-  onSaved: (caps: RefreshCaps) => void;
-}) {
+export default function RefreshCapSettings({ kind, cap, onSaved }: { kind: SignInKind; cap: number; onSaved: (caps: RefreshCaps) => void }) {
   const t = useTranslations("Subscriptions.refreshCap");
   const tProviders = useTranslations("Providers");
   const showError = useErrorToast();

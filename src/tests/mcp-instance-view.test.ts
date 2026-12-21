@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   chooseInstancePerCall,
   companyConnectionOf,
@@ -51,7 +51,17 @@ function instance(change: Partial<McpInstanceView> = {}): McpInstanceView {
 }
 
 function credential(change: Partial<McpPersonalCredentialView> = {}): McpPersonalCredentialView {
-  return { id: "c1", authType: "bearer", authHeader: "", hasSecret: true, enabled: true, oauth: null, lastError: "", checkedAt: null, ...change };
+  return {
+    id: "c1",
+    authType: "bearer",
+    authHeader: "",
+    hasSecret: true,
+    enabled: true,
+    oauth: null,
+    lastError: "",
+    checkedAt: null,
+    ...change,
+  };
 }
 
 const login = { status: "active" as const, scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-12-09T10:00:00.000Z" };
@@ -158,9 +168,15 @@ test("sortedInstances lists platform instances before company ones", () => {
 test("list updates replace, append, remove and apply a test result", () => {
   const first = instance();
   const second = instance({ id: "i2", slug: "pve-02" });
-  assert.deepEqual(withInstance([first], second).map((row) => row.id), ["i1", "i2"]);
+  assert.deepEqual(
+    withInstance([first], second).map((row) => row.id),
+    ["i1", "i2"],
+  );
   assert.equal(withInstance([first, second], { ...second, name: "renamed" })[1]!.name, "renamed");
-  assert.deepEqual(withoutInstance([first, second], "i1").map((row) => row.id), ["i2"]);
+  assert.deepEqual(
+    withoutInstance([first, second], "i1").map((row) => row.id),
+    ["i2"],
+  );
   const failed = withTest(first, { connected: false, error: "MCP_UNREACHABLE", checkedAt: "2026-12-09T11:00:00.000Z" });
   assert.equal(failed.lastError, "MCP_UNREACHABLE");
   assert.equal(withTest(failed, { connected: true, error: "MCP_FAILED", checkedAt: "2026-12-09T11:05:00.000Z" }).lastError, "");
@@ -175,7 +191,12 @@ test("chooseInstancePerCall and serverHasDefault decide when clients see the ins
   assert.equal(chooseInstancePerCall({ enabled: 1 }, false), false);
   assert.equal(chooseInstancePerCall({ enabled: 1 }, true), true);
   assert.equal(chooseInstancePerCall({ enabled: 2 }, false), true);
-  const base = { credentialMode: "shared" as const, credentialFallback: "none" as const, kind: "remote" as const, url: "https://mcp.example.com" };
+  const base = {
+    credentialMode: "shared" as const,
+    credentialFallback: "none" as const,
+    kind: "remote" as const,
+    url: "https://mcp.example.com",
+  };
   assert.equal(serverHasDefault(base), true);
   assert.equal(serverHasDefault({ ...base, url: "" }), false);
   assert.equal(serverHasDefault({ ...base, credentialMode: "company" }), false);
@@ -191,7 +212,10 @@ test("company helpers map instances to installations and summarize connection st
   const other: McpInstallationStatusView = { ...installationOf(instance({ id: "x", orgId: "org2", orgLabel: "Globex" }))! };
   const server = { installations: [other] };
   const next = withCompanyInstances(server, "org1", [instance(), own]);
-  assert.deepEqual(next.installations.map((row) => row.id), ["x", "c1"]);
+  assert.deepEqual(
+    next.installations.map((row) => row.id),
+    ["x", "c1"],
+  );
   assert.equal(companyConnectionOf(next.installations, "org1"), "connected");
   assert.equal(companyConnectionOf([], "org1"), "missing");
   assert.equal(companyConnectionOf([{ ...installationOf(own)!, enabled: false }], "org1"), "paused");

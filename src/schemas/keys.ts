@@ -45,7 +45,14 @@ export const keyFieldTypes = {
   rpm: z.number().int().min(0).max(1_000_000),
   tpm: z.number().int().min(0).max(1_000_000_000),
   maxRequestCost: z.number().min(0).max(1_000_000),
-  allowedIps: z.array(z.string().trim().refine((ip) => isIP(ip) !== 0, "invalid IP address")).max(100),
+  allowedIps: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine((ip) => isIP(ip) !== 0, "invalid IP address"),
+    )
+    .max(100),
   allowedEndpoints: allowedEndpointsSchema,
   accessWindows: accessWindowsSchema,
   accessTimeZone: accessTimeZoneSchema,

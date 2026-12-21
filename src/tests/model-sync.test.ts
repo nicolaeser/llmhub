@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { fileURLToPath } from "node:url";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
@@ -259,7 +259,10 @@ test("TypeSafe discovery recognizes the native named models and aliases", async 
   const models = await fetchProviderModels("typesafe", "", "provider-key");
   assert.equal(calls[0].url, "https://api.typesafe.ai/v1/models");
   assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer provider-key");
-  assert.deepEqual(models.map((entry) => entry.id), ["jev-latest", "jev-1.14"]);
+  assert.deepEqual(
+    models.map((entry) => entry.id),
+    ["jev-latest", "jev-1.14"],
+  );
   assert.deepEqual(models[1].systemOne, { releaseDate: "2026-10-01", text: false });
 });
 
@@ -335,14 +338,11 @@ test("fetchProviderModels reads the context window of every list shape but never
     Response.json({ models: [{ slug: "gpt-x-codex", visibility: "list", context_window: 272_000, max_context_window: 400_000 }] }),
   );
   assert.deepEqual(windows(await fetchProviderModels("codex", "", "token")), [["gpt-x-codex", 400_000]]);
-  assert.deepEqual(
-    windows(withMuseWindows([model("muse-spark-1.3"), model("muse-new"), model("muse-wonder-1.0", { contextLength: 5 })])),
-    [
-      ["muse-spark-1.3", 1_048_576],
-      ["muse-new", 0],
-      ["muse-wonder-1.0", 5],
-    ],
-  );
+  assert.deepEqual(windows(withMuseWindows([model("muse-spark-1.3"), model("muse-new"), model("muse-wonder-1.0", { contextLength: 5 })])), [
+    ["muse-spark-1.3", 1_048_576],
+    ["muse-new", 0],
+    ["muse-wonder-1.0", 5],
+  ]);
 });
 
 test("first refresh records a baseline without listing every model", async () => {
@@ -434,11 +434,7 @@ test("runModelSync keeps going when one provider fails", async () => {
   const { runModelSync } = await import("@/worker/model-sync");
   seedProvider([model("a")], { name: "Broken", baseUrl: "https://broken.example.test/v1" });
   seedProvider([model("a")], { name: "Healthy", baseUrl: "https://healthy.example.test/v1" });
-  respondWith((url) =>
-    url.startsWith("https://broken.")
-      ? new Response("{}", { status: 503 })
-      : modelsResponse(["a", "b"]),
-  );
+  respondWith((url) => (url.startsWith("https://broken.") ? new Response("{}", { status: 503 }) : modelsResponse(["a", "b"])));
   const result = await runModelSync();
   assert.deepEqual(result, { providers: 2, changed: 1, failed: 1, skipped: false });
   assert.equal(db.audit.filter((a) => a.action === "provider.models_changed").length, 1);
@@ -494,9 +490,7 @@ test("the catalog groups the same model across providers and keeps routes and al
     baseUrl: "https://anthropic.example.test",
   });
   respondWith((url) =>
-    url.startsWith("https://anthropic.")
-      ? modelsResponse(["claude-sonnet-4-5-20250929"])
-      : modelsResponse(["anthropic/claude-sonnet-4.5"]),
+    url.startsWith("https://anthropic.") ? modelsResponse(["claude-sonnet-4-5-20250929"]) : modelsResponse(["anthropic/claude-sonnet-4.5"]),
   );
   await refreshCatalog({ actor: "worker", force: true });
   const entry = db.entries.get(`${direct.id}|claude-sonnet-4-5-20250929`);
@@ -515,9 +509,7 @@ test("aliases with automatic routing take in trusted new providers only", async 
     kind: "openai_compat",
     baseUrl: "https://local.example.test/v1",
   });
-  respondWith((url) =>
-    url.startsWith("https://local.") ? modelsResponse(["gpt-4o"]) : modelsResponse(["openai/gpt-4o"]),
-  );
+  respondWith((url) => (url.startsWith("https://local.") ? modelsResponse(["gpt-4o"]) : modelsResponse(["openai/gpt-4o"])));
   await refreshCatalog({ actor: "worker", force: true });
   assert.deepEqual(
     db.deployments.map((d) => [d.groupAlias, d.providerId, d.model]),
@@ -567,7 +559,7 @@ test("Jev groups differently named models on its own OpenRouter key", async () =
   const { state } = await refreshCatalog({ actor: "worker", force: true });
   const jevCall = calls.find((call) => call.url.endsWith("/systemone"));
   assert.equal(jevCall?.url, "https://openrouter.ai/api/v1/systemone");
-  assert.equal((jevCall?.init?.headers as Record<string, string>).Authorization, "Bearer sk-or-jev");
+  assert.equal((jevCall!.init!.headers as Record<string, string>).Authorization, "Bearer sk-or-jev");
   assert.equal(jevBody.model, "jev-latest");
   assert.deepEqual(Object.keys((jevBody.questions as { same_model: { criteria: object } }).same_model.criteria), [
     "llama-3.3-70b-instruct",
@@ -628,9 +620,7 @@ test("a rejected Jev key stops the run and is reported", async () => {
   db.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: "sk-or-bad" } };
   db.groups.push({ alias: "llama-3.3-70b-instruct", vendor: "", displayName: "", autoRoutes: false, enabled: true });
   seedProvider([], { name: "Groq", kind: "openai_compat", baseUrl: "https://groq.example.test/v1" });
-  respondWith((url) =>
-    url.endsWith("/systemone") ? new Response("{}", { status: 401 }) : modelsResponse(["llama-3.3-70b-versatile"]),
-  );
+  respondWith((url) => (url.endsWith("/systemone") ? new Response("{}", { status: 401 }) : modelsResponse(["llama-3.3-70b-versatile"])));
   const { state } = await refreshCatalog({ actor: "worker", force: true });
   assert.equal(state?.jev.error, "JEV_AUTH");
   assert.equal(state?.jev.pending, 1);
@@ -646,8 +636,14 @@ test("turning a provider off removes its route and keeps it off across refreshes
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o:free`)?.alias, "gpt-4o:free");
 
   await setGroupActive("user-1", "gpt-4o", true);
-  assert.deepEqual(db.groups.map((g) => [g.alias, g.vendor, g.autoRoutes]), [["gpt-4o", "openai", null]]);
-  assert.deepEqual(db.deployments.map((d) => d.model), ["openai/gpt-4o"]);
+  assert.deepEqual(
+    db.groups.map((g) => [g.alias, g.vendor, g.autoRoutes]),
+    [["gpt-4o", "openai", null]],
+  );
+  assert.deepEqual(
+    db.deployments.map((d) => d.model),
+    ["openai/gpt-4o"],
+  );
 
   await setEntryActive("user-1", { providerId: router.id, upstreamId: "openai/gpt-4o" }, false);
   assert.equal(db.deployments.length, 0);
@@ -657,7 +653,10 @@ test("turning a provider off removes its route and keeps it off across refreshes
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o`)?.alias, "gpt-4o");
 
   await setEntryActive("user-1", { providerId: router.id, upstreamId: "openai/gpt-4o" }, true);
-  assert.deepEqual(db.deployments.map((d) => d.model), ["openai/gpt-4o"]);
+  assert.deepEqual(
+    db.deployments.map((d) => d.model),
+    ["openai/gpt-4o"],
+  );
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o`)?.disabled, false);
 
   await setGroupActive("user-1", "gpt-4o", false);
@@ -672,10 +671,16 @@ test("moving a provider model to another alias carries its active route along", 
   await refreshCatalog({ actor: "worker", force: true });
   const ref = { providerId: router.id, upstreamId: "openai/gpt-4o" };
   await setEntryActive("user-1", ref, true);
-  assert.deepEqual(db.deployments.map((d) => d.groupAlias), ["gpt-4o"]);
+  assert.deepEqual(
+    db.deployments.map((d) => d.groupAlias),
+    ["gpt-4o"],
+  );
 
   await assignEntry("user-1", ref, "chat-default");
-  assert.deepEqual(db.deployments.map((d) => [d.groupAlias, d.model]), [["chat-default", "openai/gpt-4o"]]);
+  assert.deepEqual(
+    db.deployments.map((d) => [d.groupAlias, d.model]),
+    [["chat-default", "openai/gpt-4o"]],
+  );
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o`)?.alias, "chat-default");
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o`)?.source, "route");
   await assert.rejects(assignEntry("user-1", ref, "auto"), { message: "ALIAS_RESERVED" });
@@ -733,12 +738,15 @@ test("provider discovery in the console runs the shared refresh as the signed-in
   const row = seedProvider([]);
   respondWith(() => modelsResponse(["openai/gpt-x", "anthropic/claude-x"]));
   const first = await runAsPrincipal(admin, () => discoverProvider(row.id));
-  assert.deepEqual(first.models.map((candidate) => candidate.id), ["openai/gpt-x", "anthropic/claude-x"]);
+  assert.deepEqual(
+    first.models.map((candidate) => candidate.id),
+    ["openai/gpt-x", "anthropic/claude-x"],
+  );
   assert.deepEqual(
     calls.map((call) => call.url),
     ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
-  assert.equal((calls[0].init?.headers as Record<string, string>)["X-Title"], "LLM Hub");
+  assert.equal((calls[0].init!.headers as Record<string, string>)["X-Title"], "LLM Hub");
   assert.equal((db.providers.get(row.id)!.discovered as DiscoveredModel[]).length, 2);
   assert.deepEqual(
     db.audit.map((entry) => [entry.action, entry.actor]),
@@ -816,10 +824,9 @@ test("routes keep their price when the provider stops publishing one", async () 
   const { followingRoutes } = await load();
   const routes = [{ id: "d1", model: "m", costInput: 0.001, costOutput: 0.002 }];
   assert.deepEqual(followingRoutes(routes, [{ id: "m", from: { in: 0.001, out: 0.002 }, to: { in: 0, out: 0 } }]), []);
-  assert.deepEqual(
-    followingRoutes(routes, [{ id: "m", from: { in: 0.0010000000000000002, out: 0.002 }, to: { in: 0.003, out: 0.004 } }]),
-    [{ id: "d1", model: "m", to: { in: 0.003, out: 0.004 } }],
-  );
+  assert.deepEqual(followingRoutes(routes, [{ id: "m", from: { in: 0.0010000000000000002, out: 0.002 }, to: { in: 0.003, out: 0.004 } }]), [
+    { id: "d1", model: "m", to: { in: 0.003, out: 0.004 } },
+  ]);
 });
 
 test("a provider task fetches only that provider and keeps the regular refresh schedule", async () => {
@@ -852,14 +859,11 @@ test("a provider task fetches only that provider and keeps the regular refresh s
 });
 
 test("Jev works through long lists in steps and stops on a rejected key", async () => {
-  const { jevFollowUpDelay, JEV_STEP_DELAY_MS, JEV_RATE_LIMIT_DELAY_MS, stopLocalCatalogTasks } = await import(
-    "@/lib/gateway/catalog/catalog-tasks"
-  );
+  const { jevFollowUpDelay, JEV_STEP_DELAY_MS, JEV_RATE_LIMIT_DELAY_MS, stopLocalCatalogTasks } =
+    await import("@/lib/gateway/catalog/catalog-tasks");
   const { runModelSync } = await import("@/worker/model-sync");
   const jev = (extra: Record<string, unknown>) =>
-    ({ jev: { configured: true, asked: 100, matched: 0, pending: 5, cost: 0, error: "", ...extra } }) as Parameters<
-      typeof jevFollowUpDelay
-    >[0];
+    ({ jev: { configured: true, asked: 100, matched: 0, pending: 5, cost: 0, error: "", ...extra } }) as Parameters<typeof jevFollowUpDelay>[0];
   assert.equal(jevFollowUpDelay(jev({})), JEV_STEP_DELAY_MS);
   assert.equal(jevFollowUpDelay(jev({ error: "JEV_RATE_LIMITED" })), JEV_RATE_LIMIT_DELAY_MS);
   assert.equal(jevFollowUpDelay(jev({ error: "JEV_CREDITS" })), null);
@@ -920,9 +924,7 @@ test("a rejected Jev key stays visible until the key changes, then Jev runs agai
   db.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: "sk-or-bad" } };
   db.groups.push({ alias: "llama-3.3-70b-instruct", vendor: "", displayName: "", autoRoutes: false, enabled: true });
   seedProvider([], { name: "Groq", kind: "openai_compat", baseUrl: "https://groq.example.test/v1" });
-  respondWith((url) =>
-    url.endsWith("/systemone") ? new Response("{}", { status: 401 }) : modelsResponse(["llama-3.3-70b-versatile"]),
-  );
+  respondWith((url) => (url.endsWith("/systemone") ? new Response("{}", { status: 401 }) : modelsResponse(["llama-3.3-70b-versatile"])));
   await refreshCatalog({ actor: "worker", force: true });
   try {
     assert.equal((await loadCatalogView()).state?.jev.error, "JEV_AUTH");
@@ -986,7 +988,10 @@ test("a provider that adds new models turned off keeps them out of aliases that 
 
   await setEntryActive("user-1", { providerId: router.id, upstreamId: "openai/gpt-4o" }, true);
   await refreshCatalog({ actor: "worker", force: true });
-  assert.deepEqual(db.deployments.map((d) => d.model), ["openai/gpt-4o"]);
+  assert.deepEqual(
+    db.deployments.map((d) => d.model),
+    ["openai/gpt-4o"],
+  );
   assert.equal(db.entries.get(`${router.id}|openai/gpt-4o`)?.disabled, false);
   assert.equal(db.entries.get(`${router.id}|openai/gpt-5`)?.disabled, true);
 });
@@ -1008,7 +1013,10 @@ test("a provider that turns new models on waits for Jev before routing a model J
   });
   const { state } = await refreshCatalog({ actor: "worker", force: true });
   assert.equal(state?.jev.error, "JEV_AUTH");
-  assert.deepEqual(db.deployments.map((d) => [d.groupAlias, d.model]), [["whisper-large-v3", "whisper-large-v3"]]);
+  assert.deepEqual(
+    db.deployments.map((d) => [d.groupAlias, d.model]),
+    [["whisper-large-v3", "whisper-large-v3"]],
+  );
   assert.equal(db.entries.get(`${groq.id}|llama-3.3-70b-versatile`)?.source, "");
 
   db.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: "sk-or-jev" } };
@@ -1053,9 +1061,12 @@ test("OpenRouter discovery adds the models of its separate embeddings list", asy
     calls.map((call) => call.url),
     ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
-  assert.equal((calls[1].init?.headers as Record<string, string>).Authorization, "Bearer sk-test");
+  assert.equal((calls[1].init!.headers as Record<string, string>).Authorization, "Bearer sk-test");
   const models = provider.discovered as DiscoveredModel[];
-  assert.deepEqual(models.map((item) => item.id), ["openai/gpt-4o", "openai/text-embedding-3-small"]);
+  assert.deepEqual(
+    models.map((item) => item.id),
+    ["openai/gpt-4o", "openai/text-embedding-3-small"],
+  );
   assert.equal(models[1].costInputPer1k, 0.00002);
 });
 

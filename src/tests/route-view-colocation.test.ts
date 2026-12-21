@@ -1,16 +1,8 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { fileURLToPath } from "node:url";
 import {
   importersOf,
@@ -58,43 +50,19 @@ test("allows Next special files and route actions only", () => {
   assert.equal(isForbiddenAppViewTsx("account-shell.tsx"), true);
 });
 
-test("walker allows _components and flags other view modules", (t) => {
+test("walker allows _components and flags other view modules", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "route-view-policy-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(tmp, { recursive: true, force: true }));
   mkdirSync(path.join(tmp, "projects", "_components"), { recursive: true });
-  writeFileSync(
-    path.join(tmp, "page.tsx"),
-    "export default function Page() {}",
-  );
+  writeFileSync(path.join(tmp, "page.tsx"), "export default function Page() {}");
   writeFileSync(path.join(tmp, "_action.ts"), "export async function action() {}");
-  writeFileSync(
-    path.join(tmp, "_action.tsx"),
-    "export async function action() {}",
-  );
-  writeFileSync(
-    path.join(tmp, "projects", "_components", "projects-view.tsx"),
-    "export function ProjectsView() { return null; }",
-  );
-  writeFileSync(
-    path.join(tmp, "projects", "Extra.tsx"),
-    "export function Extra() { return null; }",
-  );
-  const violations = listForbiddenAppViewFiles(tmp).map((file) =>
-    path.relative(tmp, file),
-  );
+  writeFileSync(path.join(tmp, "_action.tsx"), "export async function action() {}");
+  writeFileSync(path.join(tmp, "projects", "_components", "projects-view.tsx"), "export function ProjectsView() { return null; }");
+  writeFileSync(path.join(tmp, "projects", "Extra.tsx"), "export function Extra() { return null; }");
+  const violations = listForbiddenAppViewFiles(tmp).map((file) => path.relative(tmp, file));
   assert.deepEqual(violations, ["_action.tsx", path.join("projects", "Extra.tsx")]);
-  assert.equal(
-    isRouteColocatedView(
-      path.join(tmp, "projects", "_components", "projects-view.tsx"),
-    ),
-    true,
-  );
-  assert.equal(
-    isForbiddenAppViewFile(
-      path.join(tmp, "projects", "_components", "projects-view.tsx"),
-    ),
-    false,
-  );
+  assert.equal(isRouteColocatedView(path.join(tmp, "projects", "_components", "projects-view.tsx")), true);
+  assert.equal(isForbiddenAppViewFile(path.join(tmp, "projects", "_components", "projects-view.tsx")), false);
   assert.equal(isForbiddenAppViewFile(path.join(tmp, "_action.ts")), false);
   for (const name of ["_actions.ts", "actions.ts", "helpers.ts", "view.ts", "route.tsx"]) {
     assert.equal(isForbiddenAppViewFile(path.join(tmp, name)), true, name);
@@ -105,17 +73,13 @@ test("walker allows _components and flags other view modules", (t) => {
 });
 
 test("src/app keeps route-only source inside Next special files, _action.ts and _components", () => {
-  const violations = listForbiddenAppViewFiles(appRoot).map((file) =>
-    path.relative(root, file),
-  );
+  const violations = listForbiddenAppViewFiles(appRoot).map((file) => path.relative(root, file));
   assert.deepEqual(violations, []);
 });
 
 test("colocated _components files use kebab-case names", () => {
   const kebab = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:ts|tsx)$/;
-  const files = walkFiles(appRoot).filter((file) =>
-    file.split(path.sep).includes("_components"),
-  );
+  const files = walkFiles(appRoot).filter((file) => file.split(path.sep).includes("_components"));
   assert.ok(files.length > 0);
   for (const file of files) {
     assert.match(path.basename(file), kebab);
@@ -129,72 +93,36 @@ test("predicate flags whole-page extracts in _components", () => {
   assert.equal(isWholePageExtractName("account-shell.tsx"), false);
 });
 
-test("walker flags colocated *-page modules", (t) => {
+test("walker flags colocated *-page modules", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "route-view-page-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(tmp, { recursive: true, force: true }));
   mkdirSync(path.join(tmp, "projects", "_components"), { recursive: true });
-  writeFileSync(
-    path.join(tmp, "projects", "_components", "projects-page.tsx"),
-    "export default function ProjectsPage() { return null; }",
-  );
-  writeFileSync(
-    path.join(tmp, "projects", "_components", "project-form.tsx"),
-    "export default function ProjectForm() { return null; }",
-  );
-  const extracts = listWholePageExtractFiles(tmp).map((file) =>
-    path.relative(tmp, file),
-  );
-  assert.deepEqual(extracts, [
-    path.join("projects", "_components", "projects-page.tsx"),
-  ]);
+  writeFileSync(path.join(tmp, "projects", "_components", "projects-page.tsx"), "export default function ProjectsPage() { return null; }");
+  writeFileSync(path.join(tmp, "projects", "_components", "project-form.tsx"), "export default function ProjectForm() { return null; }");
+  const extracts = listWholePageExtractFiles(tmp).map((file) => path.relative(tmp, file));
+  assert.deepEqual(extracts, [path.join("projects", "_components", "projects-page.tsx")]);
 });
 
 test("src/app _components has no whole-page *-page modules", () => {
-  const extracts = listWholePageExtractFiles(appRoot).map((file) =>
-    path.relative(root, file),
-  );
+  const extracts = listWholePageExtractFiles(appRoot).map((file) => path.relative(root, file));
   assert.deepEqual(extracts, []);
 });
 
 test("console layout wraps Sidebar from colocated _components", () => {
-  const layout = readFileSync(
-    path.join(appRoot, "(app)", "layout.tsx"),
-    "utf8",
-  );
+  const layout = readFileSync(path.join(appRoot, "(app)", "layout.tsx"), "utf8");
   assert.match(layout, /from "\.\/_components\/sidebar"/);
   assert.match(layout, /<Sidebar[\s>]/);
   assert.doesNotMatch(layout, /function Sidebar/);
 });
 
 test("pages import colocated views and keep auth/data/composition", () => {
-  const login = readFileSync(
-    path.join(appRoot, "account", "login", "page.tsx"),
-    "utf8",
-  );
-  const register = readFileSync(
-    path.join(appRoot, "account", "register", "page.tsx"),
-    "utf8",
-  );
-  const forgot = readFileSync(
-    path.join(appRoot, "account", "forgot-password", "page.tsx"),
-    "utf8",
-  );
-  const reset = readFileSync(
-    path.join(appRoot, "account", "reset-password", "page.tsx"),
-    "utf8",
-  );
-  const setup = readFileSync(
-    path.join(appRoot, "internal-api", "setup", "page.tsx"),
-    "utf8",
-  );
-  const apiRef = readFileSync(
-    path.join(appRoot, "(app)", "developer", "_components", "api-tab.tsx"),
-    "utf8",
-  );
-  const usage = readFileSync(
-    path.join(appRoot, "(app)", "usage", "_components", "overview-tab.tsx"),
-    "utf8",
-  );
+  const login = readFileSync(path.join(appRoot, "account", "login", "page.tsx"), "utf8");
+  const register = readFileSync(path.join(appRoot, "account", "register", "page.tsx"), "utf8");
+  const forgot = readFileSync(path.join(appRoot, "account", "forgot-password", "page.tsx"), "utf8");
+  const reset = readFileSync(path.join(appRoot, "account", "reset-password", "page.tsx"), "utf8");
+  const setup = readFileSync(path.join(appRoot, "internal-api", "setup", "page.tsx"), "utf8");
+  const apiRef = readFileSync(path.join(appRoot, "(app)", "developer", "_components", "api-tab.tsx"), "utf8");
+  const usage = readFileSync(path.join(appRoot, "(app)", "usage", "_components", "overview-tab.tsx"), "utf8");
 
   assert.match(login, /"use client"/);
   assert.match(login, /from "\.\/_components\/password-step"/);
@@ -221,29 +149,18 @@ test("pages import colocated views and keep auth/data/composition", () => {
 });
 
 test("pages do not stub an EntirePage from src/components", () => {
-  const pages = walkFiles(appRoot).filter(
-    (file) => path.basename(file) === "page.tsx",
-  );
+  const pages = walkFiles(appRoot).filter((file) => path.basename(file) === "page.tsx");
   assert.ok(pages.length > 0);
   for (const file of pages) {
     const source = readFileSync(file, "utf8");
     assert.doesNotMatch(source, /export \{ default \} from/);
-    assert.doesNotMatch(
-      source,
-      /from ["']@\/components\/[^"']*(?:Page|page)["']/,
-    );
+    assert.doesNotMatch(source, /from ["']@\/components\/[^"']*(?:Page|page)["']/);
   }
 });
 
 test("shared shells stay in app _components, not src/components", () => {
-  assert.equal(
-    existsSync(path.join(appRoot, "account", "_components", "account-shell.tsx")),
-    true,
-  );
-  assert.equal(
-    existsSync(path.join(appRoot, "(app)", "_components", "sidebar.tsx")),
-    true,
-  );
+  assert.equal(existsSync(path.join(appRoot, "account", "_components", "account-shell.tsx")), true);
+  assert.equal(existsSync(path.join(appRoot, "(app)", "_components", "sidebar.tsx")), true);
   const componentsRoot = path.join(root, "src", "components");
   for (const name of [
     "AccountShell.tsx",
@@ -259,23 +176,14 @@ test("shared shells stay in app _components, not src/components", () => {
 
 test("route-only views are not in src/components", () => {
   const componentsRoot = path.join(root, "src", "components");
-  for (const name of [
-    "login-form.tsx",
-    "register-form.tsx",
-    "setup-form.tsx",
-    "copy-button.tsx",
-    "filter-select.tsx",
-    "try-endpoint.tsx",
-  ]) {
+  for (const name of ["login-form.tsx", "register-form.tsx", "setup-form.tsx", "copy-button.tsx", "filter-select.tsx", "try-endpoint.tsx"]) {
     assert.equal(existsSync(path.join(componentsRoot, name)), false, name);
   }
 });
 
 test("one shared CopyButton owns clipboard writes", () => {
   assert.equal(existsSync(path.join(appRoot, "(app)", "developer", "_components", "copy-button.tsx")), false);
-  const writers = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)].filter((file) =>
-    read(file).includes("navigator.clipboard"),
-  );
+  const writers = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)].filter((file) => read(file).includes("navigator.clipboard"));
   assert.deepEqual(
     writers.map((file) => path.relative(root, file)),
     [path.join("src", "components", "console", "copy-button.tsx")],
@@ -325,19 +233,14 @@ test("src/components domain folders are lowercase when present", () => {
 
 test("routeKey groups a route with its colocated _components", () => {
   assert.equal(routeKey(srcRoot, path.join(appRoot, "(app)", "users", "page.tsx")), "app/(app)/users");
-  assert.equal(
-    routeKey(srcRoot, path.join(appRoot, "(app)", "users", "_components", "user-dialogs.tsx")),
-    "app/(app)/users",
-  );
+  assert.equal(routeKey(srcRoot, path.join(appRoot, "(app)", "users", "_components", "user-dialogs.tsx")), "app/(app)/users");
   assert.equal(routeKey(srcRoot, path.join(appRoot, "(app)", "_components", "sidebar.tsx")), "app/(app)");
   assert.equal(routeKey(srcRoot, path.join(componentsRoot, "console", "page-header.tsx")), "components");
 });
 
 test("moduleSpecifiers reads static, re-export, and dynamic imports", () => {
   assert.deepEqual(
-    moduleSpecifiers(
-      'import A from "@/a";\nimport { b } from "./b";\nexport { c } from "../c";\nconst d = await import("@/d");',
-    ),
+    moduleSpecifiers('import A from "@/a";\nimport { b } from "./b";\nexport { c } from "../c";\nconst d = await import("@/d");'),
     ["@/a", "./b", "../c", "@/d"],
   );
 });
@@ -350,10 +253,7 @@ test("src/components holds only UI shared by more than one route", () => {
   for (const file of files) {
     const owners = new Set(ownersOf(file));
     const shared = owners.size >= 2;
-    assert.ok(
-      shared,
-      `${path.relative(root, file)} is used by ${[...owners].join(", ") || "nothing"}; move it into that route's _components/`,
-    );
+    assert.ok(shared, `${path.relative(root, file)} is used by ${[...owners].join(", ") || "nothing"}; move it into that route's _components/`);
   }
 });
 
@@ -410,14 +310,7 @@ test("moved shared UI lives in src/components domain folders", () => {
   for (const name of ["key-dialog.tsx", "key-mcp-dialog.tsx", "access-window-fields.tsx", "key-binding.ts"]) {
     assert.equal(existsSync(path.join(appRoot, "(app)", "keys", "_components", name)), false, name);
   }
-  for (const name of [
-    "brand-mark.tsx",
-    "page-header.tsx",
-    "empty-state.tsx",
-    "stat-card.tsx",
-    "confirm-dialog.tsx",
-    "budget-dialog.tsx",
-  ]) {
+  for (const name of ["brand-mark.tsx", "page-header.tsx", "empty-state.tsx", "stat-card.tsx", "confirm-dialog.tsx", "budget-dialog.tsx"]) {
     assert.equal(existsSync(path.join(appRoot, "_components", name)), false, name);
   }
   assert.equal(existsSync(path.join(appRoot, "(app)", "companies", "_components", "boost-dialog.tsx")), false);
@@ -444,22 +337,28 @@ test("every console page has a loading view and every route group has an error b
   }
 });
 
-
 test("moduleSpecifiers parses actual dependencies rather than comments or strings", () => {
-  assert.deepEqual(moduleSpecifiers(`
+  assert.deepEqual(
+    moduleSpecifiers(
+      `
     // import Ignored from "./comment";
     const example = 'import Ignored from "./string"';
     import "./side-effect";
     import type { Props } from "./types";
     export * as things from "./things";
-    const view = import(` + "`./lazy`" + `);
+    const view = import(` +
+        "`./lazy`" +
+        `);
     const unknown = import(variable);
-  `), ["./side-effect", "./types", "./things", "./lazy"]);
+  `,
+    ),
+    ["./side-effect", "./types", "./things", "./lazy"],
+  );
 });
 
-test("import graph resolves aliases, relative paths, extensions and directory indexes", (t) => {
+test("import graph resolves aliases, relative paths, extensions and directory indexes", () => {
   const src = mkdtempSync(path.join(os.tmpdir(), "route-owners-"));
-  t.after(() => rmSync(src, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(src, { recursive: true, force: true }));
   const put = (file: string, source: string) => {
     const full = path.join(src, file);
     mkdirSync(path.dirname(full), { recursive: true });
@@ -475,10 +374,12 @@ test("import graph resolves aliases, relative paths, extensions and directory in
   put("tests/ignored.ts", 'import "@/components/domain/unused";');
   put("generated/ignored.ts", 'import "@/components/domain/unused";');
   let importers = importersOf(src, read);
-  assert.deepEqual(importers(index).map((file) => path.relative(src, file)).sort(), [
-    path.join("app", "projects", "_components", "form.tsx"),
-    path.join("app", "projects", "page.tsx"),
-  ]);
+  assert.deepEqual(
+    importers(index)
+      .map((file) => path.relative(src, file))
+      .sort(),
+    [path.join("app", "projects", "_components", "form.tsx"), path.join("app", "projects", "page.tsx")],
+  );
   assert.deepEqual(routeOwnersOf(src, importers)(leaf), ["app/projects"]);
   assert.deepEqual(routeOwnersOf(src, importers)(unused), []);
   put("app/teams/page.tsx", 'const leaf = import("@/components/domain/leaf.tsx");');
@@ -492,42 +393,51 @@ test("re-export detection handles directives, comments and imported aliases", ()
     'export * as Views from "./view";',
     'import View from "./view"; export default View;',
     'import { View } from "./view"; export { View };',
-  ]) assert.equal(isReExportOnly(source), true, source);
+  ])
+    assert.equal(isReExportOnly(source), true, source);
   for (const source of [
     'import View from "./view"; export default function Page() { return <View />; }',
     'export const title = "Projects";',
-    'export type Props = { id: string };',
+    "export type Props = { id: string };",
     '"use client";',
-  ]) assert.equal(isReExportOnly(source), false, source);
+  ])
+    assert.equal(isReExportOnly(source), false, source);
 });
 
 test("pass-through detection catches pages and mapping-only components", () => {
-  assert.deepEqual(passThroughComponents(`
+  assert.deepEqual(
+    passThroughComponents(`
     export default function Page(props: Props) { return (<Dashboard {...props} />); }
     export const AgentTile = ({ agent }: Props) => <IconTile icon={icons[agent]} />;
     const Hint = function () { return <Notice />; };
-  `), ["Page", "AgentTile", "Hint"]);
-  assert.deepEqual(passThroughComponents(`
+  `),
+    ["Page", "AgentTile", "Hint"],
+  );
+  assert.deepEqual(
+    passThroughComponents(`
     export default function Page() { const data = useData(); return <List data={data} />; }
     function Shell({ children }: Props) { return <Card>{children}</Card>; }
     function Section() { return <section />; }
     function Redirect() { return redirect("/"); }
-  `), []);
+  `),
+    [],
+  );
 });
 
 test("pages and UI modules contain no trivial component forwarding", () => {
-  const files = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)]
-    .filter((file) => path.basename(file) === "page.tsx" || isRouteColocatedView(file) || file.startsWith(componentsRoot));
-  const violations = files.flatMap((file) =>
-    passThroughComponents(read(file)).map((name) => `${path.relative(root, file)}: ${name}`),
+  const files = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)].filter(
+    (file) => path.basename(file) === "page.tsx" || isRouteColocatedView(file) || file.startsWith(componentsRoot),
   );
+  const violations = files.flatMap((file) => passThroughComponents(read(file)).map((name) => `${path.relative(root, file)}: ${name}`));
   assert.deepEqual(violations, []);
 });
 
 test("route actions use only the canonical _action.ts filename outside private UI", () => {
-  const violations = listSourceFiles(appRoot).filter((file) =>
-    /^_?actions?\.tsx?$/.test(path.basename(file)) &&
-    (path.basename(file) !== "_action.ts" || isRouteColocatedView(file)),
+  const violations = listSourceFiles(appRoot).filter(
+    (file) => /^_?actions?\.tsx?$/.test(path.basename(file)) && (path.basename(file) !== "_action.ts" || isRouteColocatedView(file)),
   );
-  assert.deepEqual(violations.map((file) => path.relative(root, file)), []);
+  assert.deepEqual(
+    violations.map((file) => path.relative(root, file)),
+    [],
+  );
 });

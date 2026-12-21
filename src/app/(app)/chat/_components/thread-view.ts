@@ -1,13 +1,6 @@
 import { CHAT_DISPLAY_BYTES } from "@/lib/chat/constants";
 import { parseJsonOrNull } from "@/lib/utils/json";
-import type {
-  ChatAttachment,
-  ChatCitationPart,
-  ChatMessage,
-  ChatMessagePart,
-  ChatReasoningPart,
-  ChatToolPart,
-} from "@/types/chat";
+import type { ChatAttachment, ChatCitationPart, ChatMessage, ChatMessagePart, ChatReasoningPart, ChatToolPart } from "@/types/chat";
 
 export type GalleryItem = { attachment: ChatAttachment; prompt: string | null };
 
@@ -22,10 +15,7 @@ export type CitationItem = Omit<ChatCitationPart, "type">;
 
 export type DocumentKind = "pdf" | "sheet" | "document" | "code" | "text" | "image" | "generic";
 
-export type DurationParts =
-  | { unit: "ms"; value: number }
-  | { unit: "s"; value: number }
-  | { unit: "min"; minutes: number; seconds: number };
+export type DurationParts = { unit: "ms"; value: number } | { unit: "s"; value: number } | { unit: "min"; minutes: number; seconds: number };
 
 export type SuggestionId = "tools" | "knowledge" | "image" | "document" | "write" | "explain" | "code" | "plan";
 
@@ -99,9 +89,7 @@ export function cutOffToolCall(message: Pick<ChatMessage, "finish" | "parts">): 
 }
 
 export function answerText(parts: readonly ChatMessagePart[]): string {
-  return parts
-    .flatMap((part) => (part.type === "text" && part.text.trim() ? [part.text.trim()] : []))
-    .join("\n\n");
+  return parts.flatMap((part) => (part.type === "text" && part.text.trim() ? [part.text.trim()] : [])).join("\n\n");
 }
 
 export function streamStage(parts: readonly ChatMessagePart[]): StreamStage {
@@ -119,12 +107,7 @@ export function galleryColumns(count: number): 1 | 2 | 3 {
   return 3;
 }
 
-export function fitBox(
-  width: number | null,
-  height: number | null,
-  maxWidth: number,
-  maxHeight: number,
-): { width: number; height: number } {
+export function fitBox(width: number | null, height: number | null, maxWidth: number, maxHeight: number): { width: number; height: number } {
   if (!width || !height || width <= 0 || height <= 0) {
     const side = Math.min(maxWidth, maxHeight);
     return { width: side, height: side };

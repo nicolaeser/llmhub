@@ -43,9 +43,7 @@ export function activityMatches(filters: LogFilterValues, scope: SpendScope, dim
   return !filters.session || dims.sessionId === filters.session;
 }
 
-export function blocksRunning(
-  filters: Pick<LogFilterValues, "status" | "pii" | "guardrail" | "guardrailHit" | "label" | "to">,
-): boolean {
+export function blocksRunning(filters: Pick<LogFilterValues, "status" | "pii" | "guardrail" | "guardrailHit" | "label" | "to">): boolean {
   return Boolean(filters.status || filters.pii || filters.guardrail || filters.guardrailHit || filters.label || filters.to);
 }
 
@@ -153,10 +151,7 @@ export function liveOutputOf(data: unknown): LiveOutputEvent | null {
   return { id, entries, clipped: event.clipped === true };
 }
 
-export function retainLiveBuffer(
-  buffer: Record<string, LiveOutput>,
-  running: RunningRequest[],
-): Record<string, LiveOutput> {
+export function retainLiveBuffer(buffer: Record<string, LiveOutput>, running: RunningRequest[]): Record<string, LiveOutput> {
   const ids = new Set(running.filter((item) => item.output === "live").map((item) => item.id));
   let changed = false;
   const next: Record<string, LiveOutput> = {};
@@ -170,10 +165,7 @@ export function retainLiveBuffer(
   return changed ? next : buffer;
 }
 
-export function projectLiveOutput(
-  buffer: Record<string, LiveOutput>,
-  running: RunningRequest[],
-): Record<string, LiveOutput> {
+export function projectLiveOutput(buffer: Record<string, LiveOutput>, running: RunningRequest[]): Record<string, LiveOutput> {
   const next: Record<string, LiveOutput> = {};
   for (const item of running) {
     if (item.output !== "live") continue;
@@ -218,11 +210,7 @@ function newestFirst(a: RequestLogRow, b: RequestLogRow): number {
   return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id);
 }
 
-export function mergeLiveRows(
-  current: RequestLogRow[],
-  incoming: RequestLogRow[],
-  limit: number,
-): { rows: RequestLogRow[]; added: number } {
+export function mergeLiveRows(current: RequestLogRow[], incoming: RequestLogRow[], limit: number): { rows: RequestLogRow[]; added: number } {
   const known = new Set(current.map((row) => row.id));
   const fresh = incoming.filter((row, index) => !known.has(row.id) && incoming.findIndex((item) => item.id === row.id) === index);
   if (!fresh.length) return { rows: current, added: 0 };

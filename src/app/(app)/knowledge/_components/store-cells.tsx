@@ -101,9 +101,7 @@ export function StoreFiles({ store }: { store: VectorStoreView }) {
       {store.fileCounts.in_progress > 0 ? (
         <p className="text-xs text-muted">{t("indexingCount", { count: store.fileCounts.in_progress })}</p>
       ) : null}
-      {store.fileCounts.failed > 0 ? (
-        <p className="text-xs text-danger">{t("failedCount", { count: store.fileCounts.failed })}</p>
-      ) : null}
+      {store.fileCounts.failed > 0 ? <p className="text-xs text-danger">{t("failedCount", { count: store.fileCounts.failed })}</p> : null}
     </div>
   );
 }
@@ -140,12 +138,7 @@ export function StoreActions({
   const router = useRouter();
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <Button
-        size="sm"
-        variant="secondary"
-        onPress={() => router.push(storeHref(store))}
-        aria-label={t("filesFor", { name: store.name })}
-      >
+      <Button size="sm" variant="secondary" onPress={() => router.push(storeHref(store))} aria-label={t("filesFor", { name: store.name })}>
         <FolderOpen size={14} aria-hidden />
         {t("filesButton", { count: store.fileCounts.total })}
       </Button>
@@ -162,13 +155,7 @@ export function StoreActions({
             pending={deleting}
             onConfirm={onDelete}
           >
-            <Button
-              isIconOnly
-              size="sm"
-              variant="danger-soft"
-              aria-label={t("deleteFor", { name: store.name })}
-              isPending={deleting}
-            >
+            <Button isIconOnly size="sm" variant="danger-soft" aria-label={t("deleteFor", { name: store.name })} isPending={deleting}>
               <Trash2 size={14} aria-hidden />
             </Button>
           </ConfirmDialog>

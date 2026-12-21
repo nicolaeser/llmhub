@@ -97,23 +97,17 @@ export default function ArchiveRuns({ runs }: { runs: ArchiveRunView[] }) {
               </Table.Column>
               <Table.Column allowsSorting id="dataset">
                 {({ sortDirection }) => (
-                  <Table.SortableColumnHeader sortDirection={sortDirection}>
-                    {t("columns.dataset")}
-                  </Table.SortableColumnHeader>
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.dataset")}</Table.SortableColumnHeader>
                 )}
               </Table.Column>
               <Table.Column allowsSorting id="status">
                 {({ sortDirection }) => (
-                  <Table.SortableColumnHeader sortDirection={sortDirection}>
-                    {t("columns.status")}
-                  </Table.SortableColumnHeader>
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.status")}</Table.SortableColumnHeader>
                 )}
               </Table.Column>
               <Table.Column allowsSorting id="records">
                 {({ sortDirection }) => (
-                  <Table.SortableColumnHeader sortDirection={sortDirection}>
-                    {t("columns.records")}
-                  </Table.SortableColumnHeader>
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.records")}</Table.SortableColumnHeader>
                 )}
               </Table.Column>
               <Table.Column allowsSorting id="size">
@@ -123,9 +117,7 @@ export default function ArchiveRuns({ runs }: { runs: ArchiveRunView[] }) {
               </Table.Column>
               <Table.Column allowsSorting id="object">
                 {({ sortDirection }) => (
-                  <Table.SortableColumnHeader sortDirection={sortDirection}>
-                    {t("columns.object")}
-                  </Table.SortableColumnHeader>
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.object")}</Table.SortableColumnHeader>
                 )}
               </Table.Column>
             </Table.Header>

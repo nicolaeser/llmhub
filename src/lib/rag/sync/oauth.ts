@@ -170,7 +170,13 @@ export function scopesOf(value: unknown): string[] {
     .filter(Boolean);
 }
 
-function grantOf(descriptor: OAuthDescriptor | null, json: Record<string, unknown>, now: number, status: number, accessExpires: boolean): TokenGrant {
+function grantOf(
+  descriptor: OAuthDescriptor | null,
+  json: Record<string, unknown>,
+  now: number,
+  status: number,
+  accessExpires: boolean,
+): TokenGrant {
   const accessToken = textOf(json.access_token);
   if (!accessToken) throw new SyncError("CONNECTION_RESPONSE_INVALID", status);
   const expiresIn = seconds(json.expires_in);
@@ -188,7 +194,13 @@ function grantOf(descriptor: OAuthDescriptor | null, json: Record<string, unknow
 
 type TokenCall = { url: string; fields: Record<string, string>; headers?: Record<string, string>; body: "form" | "json" };
 
-async function tokenRequest(http: SyncHttp, call: TokenCall, descriptor: OAuthDescriptor | null, now: number, accessExpires: boolean): Promise<TokenGrant> {
+async function tokenRequest(
+  http: SyncHttp,
+  call: TokenCall,
+  descriptor: OAuthDescriptor | null,
+  now: number,
+  accessExpires: boolean,
+): Promise<TokenGrant> {
   const response = await http.request(call.url, {
     method: "POST",
     headers: {
@@ -243,7 +255,11 @@ export function exchangeCode(
   );
 }
 
-function appGrant(http: SyncHttp, input: { target: OAuthTarget; secret: SyncSecret; now: number }, mode: ConnectionAuthMode): Promise<TokenGrant> {
+function appGrant(
+  http: SyncHttp,
+  input: { target: OAuthTarget; secret: SyncSecret; now: number },
+  mode: ConnectionAuthMode,
+): Promise<TokenGrant> {
   const descriptor = descriptorOf(input.target);
   const url = descriptor.tokenUrl(input.target.config);
   const clientId = textOf(input.target.config.clientId);
@@ -258,7 +274,13 @@ function appGrant(http: SyncHttp, input: { target: OAuthTarget; secret: SyncSecr
       {
         url,
         body: "form",
-        fields: { grant_type: "client_credentials", client_id: clientId, client_assertion_type: CLIENT_ASSERTION_TYPE, client_assertion: assertion, scope },
+        fields: {
+          grant_type: "client_credentials",
+          client_id: clientId,
+          client_assertion_type: CLIENT_ASSERTION_TYPE,
+          client_assertion: assertion,
+          scope,
+        },
       },
       descriptor,
       input.now,
@@ -267,7 +289,11 @@ function appGrant(http: SyncHttp, input: { target: OAuthTarget; secret: SyncSecr
   }
   return tokenRequest(
     http,
-    { url, body: "form", fields: { grant_type: "client_credentials", client_id: clientId, client_secret: input.secret.clientSecret ?? "", scope } },
+    {
+      url,
+      body: "form",
+      fields: { grant_type: "client_credentials", client_id: clientId, client_secret: input.secret.clientSecret ?? "", scope },
+    },
     descriptor,
     input.now,
     true,

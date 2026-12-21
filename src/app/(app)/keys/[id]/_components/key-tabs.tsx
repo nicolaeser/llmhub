@@ -44,13 +44,10 @@ export function OverviewTab({ data, now, onEdit }: TabProps) {
         <StatCard
           icon={CircleDollarSign}
           label={t("spendPeriod")}
-          value={key.spend} format="money"
+          value={key.spend}
+          format="money"
           tone={key.max_budget > 0 && key.spend >= key.max_budget ? "danger" : "accent"}
-          hint={
-            key.max_budget > 0
-              ? t("spendOf", { cap: key.max_budget })
-              : t("noOwnLimit")
-          }
+          hint={key.max_budget > 0 ? t("spendOf", { cap: key.max_budget }) : t("noOwnLimit")}
         />
         {activity ? (
           <>
@@ -67,12 +64,7 @@ export function OverviewTab({ data, now, onEdit }: TabProps) {
               label={tKeys("overview.errors")}
               value={activity.errors7d}
             />
-            <StatCard
-              icon={Clock}
-              tone="neutral"
-              label={t("lastUsed")}
-              value={lastUsed ? format.relativeTime(lastUsed, now) : t("neverUsed")}
-            />
+            <StatCard icon={Clock} tone="neutral" label={t("lastUsed")} value={lastUsed ? format.relativeTime(lastUsed, now) : t("neverUsed")} />
           </>
         ) : null}
       </div>
@@ -228,20 +220,12 @@ function AccountsCard({ data, onEdit }: Omit<TabProps, "now">) {
           ))}
         </span>
       ) : null}
-      {restricted && !options.canAccounts ? (
-        <p className="text-sm text-muted">{t("accountsCount", { count: key.account_ids.length })}</p>
-      ) : null}
+      {restricted && !options.canAccounts ? <p className="text-sm text-muted">{t("accountsCount", { count: key.account_ids.length })}</p> : null}
     </SectionCard>
   );
 }
 
-export function LimitsTab({
-  data,
-  now,
-  onEdit,
-  onBudget,
-  onBoost,
-}: TabProps & { onBudget: () => void; onBoost: () => void }) {
+export function LimitsTab({ data, now, onEdit, onBudget, onBoost }: TabProps & { onBudget: () => void; onBoost: () => void }) {
   const t = useTranslations("Keys.detail");
   const tKeys = useTranslations("Keys");
   const format = useFormatter();

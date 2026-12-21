@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildMeter, coverageRows, reviewCategories, reviewedTotal } from "@/app/(app)/mcp/_components/builder-build-view";
 import { openApiHref, paramRows, summaryTone, verificationCounts } from "@/app/(app)/mcp/[id]/_components/hosted-tool-view";
 import { verificationOf } from "@/lib/mcp/server-view";
@@ -54,7 +54,10 @@ test("parameter rows show wire names, locations, styles, and body fields", () =>
     inputSchema: { type: "object", properties: { issueTitle: { type: "string" } } },
     body: { encoding: "form", fields: { issueTitle: "title" } },
   });
-  assert.deepEqual(paramRows(post).map((row) => [row.arg, row.name, row.location]), [["issueTitle", "title", "body"]]);
+  assert.deepEqual(
+    paramRows(post).map((row) => [row.arg, row.name, row.location]),
+    [["issueTitle", "title", "body"]],
+  );
 });
 
 test("parameter rows follow the path, then query, header, and body, required first", () => {
@@ -65,7 +68,13 @@ test("parameter rows follow the path, then query, header, and body, required fir
     params: [],
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" }, page: { type: "integer" }, repo: { type: "string" }, color: { type: "string" }, org: { type: "string" } },
+      properties: {
+        name: { type: "string" },
+        page: { type: "integer" },
+        repo: { type: "string" },
+        color: { type: "string" },
+        org: { type: "string" },
+      },
     },
     required: ["org", "repo", "color"],
   });
@@ -149,8 +158,14 @@ test("coverage filters unresolved reviews and the summary sorts categories by co
       operation("c"),
     ],
   } as unknown as McpCoverage;
-  assert.deepEqual(coverageRows(coverage, "unresolved", "").map((row) => row.id), ["b"]);
-  assert.deepEqual(coverageRows(coverage, "covered", "").map((row) => row.id), ["a", "b", "c"]);
+  assert.deepEqual(
+    coverageRows(coverage, "unresolved", "").map((row) => row.id),
+    ["b"],
+  );
+  assert.deepEqual(
+    coverageRows(coverage, "covered", "").map((row) => row.id),
+    ["a", "b", "c"],
+  );
   const summary: McpReviewSummary = {
     enabled: true,
     model: "judge",

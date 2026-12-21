@@ -4,7 +4,7 @@ import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NextRequest } from "next/server";
 import { homePath, NAV, navItemFor, visibleNav } from "@/app/(app)/_components/nav-data";
@@ -146,7 +146,10 @@ test("every console section checks its navigation permission on the server", asy
     .filter((entry) => existsSync(path.join(consoleRoot, entry.name, "page.tsx")))
     .map((entry) => entry.name);
   const navSections = new Set(NAV.flatMap((section) => section.items.map((item) => item.href.slice(1))));
-  assert.deepEqual([...navSections].filter((href) => !sections.includes(href)), []);
+  assert.deepEqual(
+    [...navSections].filter((href) => !sections.includes(href)),
+    [],
+  );
   for (const section of sections) {
     if (SELF_SECTIONS[section]) continue;
     assert.ok(navSections.has(section), `${section} has no navigation entry`);
@@ -174,9 +177,7 @@ test("every console section checks its navigation permission on the server", asy
 test("every route handler refuses callers without credentials before touching data", async () => {
   const routes = await routeHandlers();
   assert.ok(routes.length > 100);
-  const unlisted = [...Object.keys(PUBLIC_ROUTES), ...Object.keys(SESSION_ROUTES)].filter(
-    (key) => !routes.some((route) => route.key === key),
-  );
+  const unlisted = [...Object.keys(PUBLIC_ROUTES), ...Object.keys(SESSION_ROUTES)].filter((key) => !routes.some((route) => route.key === key));
   assert.deepEqual(unlisted, []);
   for (const route of routes) {
     if (PUBLIC_ROUTES[route.key]) continue;
@@ -213,8 +214,8 @@ async function serverActions() {
   for (const file of files) {
     const key = path.relative(appRoot, file).split(path.sep).join("/");
     const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
-    const actions = Object.entries(mod).filter((entry): entry is [string, (...args: unknown[]) => Promise<unknown>] =>
-      typeof entry[1] === "function",
+    const actions = Object.entries(mod).filter(
+      (entry): entry is [string, (...args: unknown[]) => Promise<unknown>] => typeof entry[1] === "function",
     );
     loaded.push({ key, actions });
   }
@@ -231,9 +232,7 @@ async function refusalOf(action: (...args: unknown[]) => Promise<unknown>, grant
 test("every server action refuses a signed-in person without permissions before touching data", async () => {
   const files = await serverActions();
   assert.ok(files.length >= 15);
-  const unlisted = [...Object.keys(PUBLIC_ACTION_FILES), ...Object.keys(SELF_ACTIONS)].filter(
-    (key) => !files.some((file) => file.key === key),
-  );
+  const unlisted = [...Object.keys(PUBLIC_ACTION_FILES), ...Object.keys(SELF_ACTIONS)].filter((key) => !files.some((file) => file.key === key));
   assert.deepEqual(unlisted, []);
   let checked = 0;
   const failures: string[] = [];

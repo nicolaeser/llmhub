@@ -32,9 +32,9 @@ List every route that shares the component, action, or message namespace.
 
 ## Validation
 
-- `npm run styles:check`
-- `npm run heroui:check`
-- `npm run i18n:check` if copy changed
+- `bun run styles:check`
+- `bun run heroui:check`
+- `bun run i18n:check` if copy changed
 - Inspect mobile and desktop; both themes if chrome/color changed; both locales if text reflows
 
 ## Rollback

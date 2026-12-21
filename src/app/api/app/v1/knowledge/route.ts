@@ -7,6 +7,4 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.KNOWLEDGE_READ }, () => loadKnowledge());
 
-export const POST = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, body: knowledgeCreateSchema }, ({ body }) =>
-  createKnowledge(body),
-);
+export const POST = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, body: knowledgeCreateSchema }, ({ body }) => createKnowledge(body));

@@ -42,7 +42,14 @@ export function buildFileIndex(
     termHashes,
     termFreqs,
     lengths,
-    bytes: vectors.byteLength + scales.byteLength + positions.byteLength + lengths.byteLength +
-      termStarts.byteLength + termHashes.byteLength + termFreqs.byteLength + ids.length * 40,
+    bytes:
+      vectors.byteLength +
+      scales.byteLength +
+      positions.byteLength +
+      lengths.byteLength +
+      termStarts.byteLength +
+      termHashes.byteLength +
+      termFreqs.byteLength +
+      ids.length * 40,
   };
 }

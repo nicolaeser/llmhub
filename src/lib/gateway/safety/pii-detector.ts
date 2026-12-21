@@ -154,7 +154,12 @@ export async function detectPiiSpans(
   );
   await Promise.all(
     batchesOf(pieces).map(async (batch) => {
-      const lists = await classify(model, principal, batch.map((piece) => piece.text), deadline);
+      const lists = await classify(
+        model,
+        principal,
+        batch.map((piece) => piece.text),
+        deadline,
+      );
       batch.forEach((piece, index) => {
         const spans = found.get(piece.owner);
         for (const span of lists[index] ?? []) {
@@ -191,12 +196,7 @@ function entitiesOf(pii: PiiPolicy): string[] {
   return pii.entities.length ? pii.entities : defaultEntityIds();
 }
 
-async function scanWithPolicy(
-  value: unknown,
-  pii: PiiPolicy,
-  found: Set<string>,
-  vault: PiiVault | null,
-): Promise<PolicyScan> {
+async function scanWithPolicy(value: unknown, pii: PiiPolicy, found: Set<string>, vault: PiiVault | null): Promise<PolicyScan> {
   const entities = entitiesOf(pii);
   const byPatterns = (): PolicyScan => ({ value: redactJSON(value, entities, "", found, vault), via: "patterns", known: [] });
   if (pii.detector !== "model" && pii.detector !== "both") return byPatterns();
@@ -248,22 +248,11 @@ async function scanWithPolicy(
   return { value: redacted, via: pii.detector, known: [...known.values()] };
 }
 
-export async function redactWithPolicy(
-  value: unknown,
-  pii: PiiPolicy,
-  found: Set<string>,
-  vault: PiiVault | null,
-): Promise<unknown> {
+export async function redactWithPolicy(value: unknown, pii: PiiPolicy, found: Set<string>, vault: PiiVault | null): Promise<unknown> {
   return (await scanWithPolicy(value, pii, found, vault)).value;
 }
 
-function redactSafeguards(
-  safeguards: unknown,
-  entities: string[],
-  scan: PolicyScan,
-  found: Set<string>,
-  vault: PiiVault | null,
-): unknown {
+function redactSafeguards(safeguards: unknown, entities: string[], scan: PolicyScan, found: Set<string>, vault: PiiVault | null): unknown {
   return withActiveVault(vault, () =>
     mapSessionStrings(safeguards, (text) => {
       if (scan.via === "patterns") return redactPii(text, entities, found);

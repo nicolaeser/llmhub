@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { REQUEST_PATH_HEADER } from "@/lib/auth/return-path";

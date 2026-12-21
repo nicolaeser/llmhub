@@ -17,15 +17,7 @@ import { matchesKey, nodeAlias, nodePause } from "./tree-model";
 
 const SEARCH_FROM = 6;
 
-export default function KeysTab({
-  data,
-  creating,
-  onCreate,
-}: {
-  data: StructurePayload;
-  creating: boolean;
-  onCreate: (() => void) | null;
-}) {
+export default function KeysTab({ data, creating, onCreate }: { data: StructurePayload; creating: boolean; onCreate: (() => void) | null }) {
   const t = useTranslations("Companies.keys");
   const tCommon = useTranslations("Common");
   const now = useClock(60_000);
@@ -153,30 +145,22 @@ export default function KeysTab({
                 <Table.Header>
                   <Table.Column isRowHeader allowsSorting id="key">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.key")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.key")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="owner">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.owner")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.owner")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="status">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {tCommon("status")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{tCommon("status")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="budget">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.budget")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.budget")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column>

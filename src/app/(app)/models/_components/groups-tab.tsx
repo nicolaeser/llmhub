@@ -85,9 +85,7 @@ export default function GroupsTab() {
     if (column === "routing") return row.text.summary.endpoints;
     if (column === "enabled") return row.group.enabled;
     if (column === "context") {
-      const range = contextRange(
-        row.group.deployments.map((dep) => contextWindowOf(providers, dep.providerId, dep.model)),
-      );
+      const range = contextRange(row.group.deployments.map((dep) => contextWindowOf(providers, dep.providerId, dep.model)));
       return range.range === "none" ? null : range.max;
     }
     return null;
@@ -110,8 +108,7 @@ export default function GroupsTab() {
     const routes = pooledRoutes(group);
     const internal = hiddenFrom("api", routes);
     const subscription = routes.some((route) => routePool(route) === "subscription");
-    const subscriptionDirect =
-      group.subscriptionDirect && !subscription && !internal && routes.some((route) => routePool(route) === "api");
+    const subscriptionDirect = group.subscriptionDirect && !subscription && !internal && routes.some((route) => routePool(route) === "api");
     if (!tag && !internal && !subscription && !subscriptionDirect) return null;
     return (
       <>
@@ -147,13 +144,7 @@ export default function GroupsTab() {
               ...g,
               overflowGroup: g.overflowGroup === renamedFrom ? group.alias : g.overflowGroup,
               fallbackGroups: g.fallbackGroups.includes(renamedFrom)
-                ? [
-                    ...new Set(
-                      g.fallbackGroups
-                        .map((item) => (item === renamedFrom ? group.alias : item))
-                        .filter((item) => item !== g.alias),
-                    ),
-                  ]
+                ? [...new Set(g.fallbackGroups.map((item) => (item === renamedFrom ? group.alias : item)).filter((item) => item !== g.alias))]
                 : g.fallbackGroups,
             }))
         : cur.filter((g) => g.alias !== group.alias);
@@ -205,9 +196,7 @@ export default function GroupsTab() {
 
   function extraNamesLine(group: ModelGroupView) {
     if (!group.extraNames.length) return null;
-    return (
-      <p className="text-xs break-words text-muted">{t("alsoKnownAs", { names: extraNamesList(group) })}</p>
-    );
+    return <p className="text-xs break-words text-muted">{t("alsoKnownAs", { names: extraNamesList(group) })}</p>;
   }
 
   function statusChip(group: ModelGroupView) {
@@ -255,12 +244,8 @@ export default function GroupsTab() {
     const range = contextRange(group.deployments.map((dep) => contextWindowOf(providers, dep.providerId, dep.model)));
     return (
       <div className="min-w-0">
-        <span className={range.range === "none" ? "text-sm text-muted" : "text-sm whitespace-nowrap"}>
-          {t("contextSummary", range)}
-        </span>
-        {range.borrowed === "none" ? null : (
-          <p className="text-xs text-muted">{t("contextEstimated", { borrowed: range.borrowed })}</p>
-        )}
+        <span className={range.range === "none" ? "text-sm text-muted" : "text-sm whitespace-nowrap"}>{t("contextSummary", range)}</span>
+        {range.borrowed === "none" ? null : <p className="text-xs text-muted">{t("contextEstimated", { borrowed: range.borrowed })}</p>}
       </div>
     );
   }
@@ -341,9 +326,7 @@ export default function GroupsTab() {
                     }
                     chips={groupChips(row.group)}
                     details={[
-                      ...(row.group.extraNames.length
-                        ? [{ label: t("fields.extraNames"), value: extraNamesList(row.group), wide: true }]
-                        : []),
+                      ...(row.group.extraNames.length ? [{ label: t("fields.extraNames"), value: extraNamesList(row.group), wide: true }] : []),
                       { label: t("columns.routing"), value: routing(row), wide: true },
                       { label: t("columns.context"), value: contextLabel(row.group), wide: true },
                     ]}
@@ -361,30 +344,22 @@ export default function GroupsTab() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="alias">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.alias")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.alias")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="routing">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.routing")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.routing")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="context">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.context")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.context")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="enabled">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.enabled")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.enabled")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       {canManage ? <Table.Column>{tCommon("actions")}</Table.Column> : null}
@@ -394,16 +369,12 @@ export default function GroupsTab() {
                         <Table.Row key={row.group.alias} id={row.group.alias}>
                           <Table.Cell>
                             <div className="min-w-0 space-y-1">
-                              <p className="font-mono text-sm font-medium break-words text-foreground">
-                                {row.group.alias}
-                              </p>
+                              <p className="font-mono text-sm font-medium break-words text-foreground">{row.group.alias}</p>
                               {row.group.vendor || row.group.displayName ? (
                                 <p className="text-xs break-words text-muted">{groupDetail(row.group)}</p>
                               ) : null}
                               {extraNamesLine(row.group)}
-                              {groupChips(row.group) ? (
-                                <div className="flex flex-wrap gap-1">{groupChips(row.group)}</div>
-                              ) : null}
+                              {groupChips(row.group) ? <div className="flex flex-wrap gap-1">{groupChips(row.group)}</div> : null}
                             </div>
                           </Table.Cell>
                           <Table.Cell>

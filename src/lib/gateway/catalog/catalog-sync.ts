@@ -6,12 +6,7 @@ import { catalogInputs, entryKey, persist } from "@/lib/gateway/catalog/catalog-
 import { addRoute } from "@/lib/gateway/catalog/catalog-routes";
 import { acquireLock, CATALOG_REFRESH_MS, getCatalogState, releaseLock, saveState } from "@/lib/gateway/catalog/catalog-state";
 import { askJevStaged, jevFingerprint, jevRoute } from "@/lib/gateway/catalog/jev";
-import {
-  activeProviderEntries,
-  autoRouteEntries,
-  JEV_SUGGEST_CONFIDENCE,
-  newModelMode,
-} from "@/lib/gateway/catalog/model-catalog";
+import { activeProviderEntries, autoRouteEntries, JEV_SUGGEST_CONFIDENCE, newModelMode } from "@/lib/gateway/catalog/model-catalog";
 import { catalogRouting, getEnterprise } from "@/lib/settings/enterprise";
 import { logger } from "@/lib/logging/logger";
 import type {
@@ -36,11 +31,7 @@ async function runLimited<T>(items: T[], limit: number, run: (item: T) => Promis
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
-async function classify(
-  entries: CatalogEntryPlan[],
-  tasks: JevTask[],
-  settings: JevSettings | undefined,
-): Promise<CatalogState["jev"]> {
+async function classify(entries: CatalogEntryPlan[], tasks: JevTask[], settings: JevSettings | undefined): Promise<CatalogState["jev"]> {
   const route = await jevRoute(settings);
   const result = {
     configured: Boolean(route),
@@ -91,9 +82,7 @@ async function applyAutoRoutes(
   waiting: Set<string>,
 ): Promise<number> {
   const internal = new Set(inputs.providers.filter((provider) => provider.internal).map((provider) => provider.id));
-  const active = new Set(
-    inputs.providers.filter((provider) => newModelMode(provider.newModels) === "active").map((provider) => provider.id),
-  );
+  const active = new Set(inputs.providers.filter((provider) => newModelMode(provider.newModels) === "active").map((provider) => provider.id));
   const due = new Set([
     ...autoRouteEntries(entries, inputs.groups, routing).filter((entry) => !internal.has(entry.providerId)),
     ...activeProviderEntries(entries, inputs.groups, { active, waiting, minConfidence: routing.minConfidence }),
@@ -141,10 +130,7 @@ function partialState(
   return {
     ...previous,
     providers: providers.length,
-    failed: [
-      ...previous.failed.filter((row) => present.has(row.providerId) && !refreshed.has(row.providerId)),
-      ...failed,
-    ],
+    failed: [...previous.failed.filter((row) => present.has(row.providerId) && !refreshed.has(row.providerId)), ...failed],
     ...rebuilt,
   };
 }
@@ -156,12 +142,7 @@ export async function refreshCatalog(input: {
 }): Promise<{ state: CatalogState | null; skipped: boolean; changed: number }> {
   const previous = await getCatalogState();
   const partial = input.providers !== undefined && previous !== null;
-  if (
-    !input.force &&
-    !partial &&
-    previous &&
-    Date.now() - Date.parse(previous.refreshedAt) < CATALOG_REFRESH_MS - FRESH_SLACK_MS
-  ) {
+  if (!input.force && !partial && previous && Date.now() - Date.parse(previous.refreshedAt) < CATALOG_REFRESH_MS - FRESH_SLACK_MS) {
     return { state: previous, skipped: true, changed: 0 };
   }
   const lock = await acquireLock();

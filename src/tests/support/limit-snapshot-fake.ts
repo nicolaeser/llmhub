@@ -83,7 +83,9 @@ export function limitSnapshotModel(provider: Provider = () => ({})): Record<stri
       return rows.length;
     },
     upsertIncrement: (call) => {
-      const [input] = call.args as [{ create: Row; conflictOn: Record<string, unknown>; set?: Record<string, unknown>; add: Record<string, unknown> }];
+      const [input] = call.args as [
+        { create: Row; conflictOn: Record<string, unknown>; set?: Record<string, unknown>; add: Record<string, unknown> },
+      ];
       if (insert(input.create, provider)) return "created";
       const row = snapshotRows.get(input.create.providerId)!;
       write(row, input.add, input.set ?? {});

@@ -1,9 +1,20 @@
-import { API_KEY, chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, type UpstreamCall } from "./support/gateway-harness";
+import {
+  API_KEY,
+  chatReply,
+  gateway,
+  gatewayRequest,
+  groupRow,
+  MODEL,
+  resetGateway,
+  UPSTREAM,
+  type UpstreamCall,
+} from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { signingSecret } from "@/lib/crypto";
 import { PII_CATALOG, redactPii } from "@/lib/gateway/safety/pii";
 import { MCP_LEGACY_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION, McpClient } from "@/lib/mcp/client";
@@ -110,14 +121,16 @@ function mediaServers(row: JsonMap) {
 async function toolNames(): Promise<Map<string, string>> {
   const listed = await hub({ method: "tools/list" }, [200, 404]);
   const names = (((listed.result as JsonMap | undefined)?.tools ?? []) as JsonMap[]).map((tool) => String(tool.name));
-  return new Map(names.map((name) => [name.replace(/^.*?(generate_image|text_to_speech|generate_video|get_video|transcribe_audio)$/, "$1"), name]));
+  return new Map(
+    names.map((name) => [name.replace(/^.*?(generate_image|text_to_speech|generate_video|get_video|transcribe_audio)$/, "$1"), name]),
+  );
 }
 
 async function callTool(tool: string, args: JsonMap): Promise<{ isError: boolean; text: string; json: JsonMap }> {
   const name = (await toolNames()).get(tool) ?? tool;
   const result = (await hub({ method: "tools/call", params: { name, arguments: args } })).result as JsonMap;
   const text = String(((result.content as JsonMap[])[0] as JsonMap).text);
-  return { isError: result.isError === true, text, json: (JSON.parse(text.startsWith("{") ? text : "{}") as JsonMap) };
+  return { isError: result.isError === true, text, json: JSON.parse(text.startsWith("{") ? text : "{}") as JsonMap };
 }
 
 async function download(url: string, id: string): Promise<Response> {
@@ -309,7 +322,9 @@ test("videos start, report progress, and become a stored download once", async (
 
 test("transcribe_audio reads own files and media links and refuses private urls", async () => {
   const stored = setup((call) =>
-    call.url.endsWith("/audio/transcriptions") ? Response.json({ text: "Hallo Welt", language: "de" }) : new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }),
+    call.url.endsWith("/audio/transcriptions")
+      ? Response.json({ text: "Hallo Welt", language: "de" })
+      : new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }),
   );
   const speech = await callTool(TEXT_TO_SPEECH_TOOL, { text: "Hallo Welt" });
   const audio = speech.json.audio as JsonMap;
@@ -362,7 +377,9 @@ async function bookedLogs(count: number) {
 
 test("transcribe_audio checks ownership of file_id even when a valid media link is passed too", async () => {
   const stored = setup((call) =>
-    call.url.endsWith("/audio/transcriptions") ? Response.json({ text: "secret" }) : new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }),
+    call.url.endsWith("/audio/transcriptions")
+      ? Response.json({ text: "secret" })
+      : new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }),
   );
   const own = (await callTool(TEXT_TO_SPEECH_TOOL, { text: "mine" })).json.audio as JsonMap;
   const other = (await callTool(TEXT_TO_SPEECH_TOOL, { text: "theirs" })).json.audio as JsonMap;
@@ -400,7 +417,10 @@ test("media tools respect the key's endpoint allow list", async () => {
   const speech = await callMedia(mediaSpec(FULL_SPEC), TEXT_TO_SPEECH_TOOL, { text: "hi" }, limited);
   assert.equal(speech.isError, true);
   assert.match(speech.text, /endpoint not allowed/);
-  assert.equal(gateway.upstream.some((call) => call.url.endsWith("/audio/speech")), false);
+  assert.equal(
+    gateway.upstream.some((call) => call.url.endsWith("/audio/speech")),
+    false,
+  );
   const image = await callMedia(mediaSpec(FULL_SPEC), GENERATE_IMAGE_TOOL, { prompt: "a fox" }, limited);
   assert.equal(image.isError, false, image.text);
 });
@@ -491,7 +511,17 @@ test("transcribe_audio logs plain-text upstream responses", async () => {
   gateway.key = { ...gateway.key, logContent: true };
   recordedDb.handlers.User = {
     first: (call: DbCall) => {
-      const user = { id: gateway.key.userId, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true };
+      const user = {
+        id: gateway.key.userId,
+        blocked: false,
+        orgId: null,
+        spend: 0,
+        maxBudget: 0,
+        budgetDuration: "",
+        spendResetAt: null,
+        createdAt: new Date(0),
+        logContent: true,
+      };
       return matchesWhere(user, call.where) ? user : null;
     },
   };
@@ -614,8 +644,8 @@ function answerText(path: string, json: JsonMap): string {
   return String(json.output_text);
 }
 
-test("the gateway MCP loop hands the model working media links under PII masking and blocking", async (t) => {
-  t.mock.method(Date, "now", cardLikeExpiryMoment);
+test("the gateway MCP loop hands the model working media links under PII masking and blocking", async () => {
+  spyDuringTest(Date, "now").mockImplementation(cardLikeExpiryMoment);
   const cases: [string, JsonMap, string][] = [
     ["/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "Draw a fox" }] }, "mask"],
     ["/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "Draw a fox" }] }, "block"],
@@ -684,7 +714,8 @@ function hubFetch(): McpFetch {
     const req = new Request(url, { method: init.method, headers, body: init.body, signal: init.signal });
     const path = new URL(url).pathname;
     if (path === MEDIA_PATH && init.method === "POST") return (await import("@/app/api/v1/mcp/[serverId]/route")).POST(req, MEDIA_PARAMS);
-    if (path === `${MEDIA_PATH}/sse` && init.method === "GET") return (await import("@/app/api/v1/mcp/[serverId]/sse/route")).GET(req, MEDIA_PARAMS);
+    if (path === `${MEDIA_PATH}/sse` && init.method === "GET")
+      return (await import("@/app/api/v1/mcp/[serverId]/sse/route")).GET(req, MEDIA_PARAMS);
     if (path === `${MEDIA_PATH}/messages` && init.method === "POST") {
       return (await import("@/app/api/v1/mcp/[serverId]/messages/route")).POST(req, MEDIA_PARAMS);
     }
@@ -706,7 +737,10 @@ test("every MCP protocol era lists the media tools on the server endpoint and ge
     const client = new McpClient({ url: `http://hub.local${path}`, fetch: hubFetch(), connection });
     try {
       assert.equal(await client.discover(), "media");
-      assert.deepEqual((await client.listTools()).map((tool) => tool.name), expected);
+      assert.deepEqual(
+        (await client.listTools()).map((tool) => tool.name),
+        expected,
+      );
       const outcome = await client.callTool(GENERATE_IMAGE_TOOL, { prompt: "a fox" });
       assert.equal(outcome.isError, false, outcome.text);
       negotiated.push(`${client.connection?.transport}:${client.connection?.protocolVersion}`);
@@ -719,7 +753,11 @@ test("every MCP protocol era lists the media tools on the server endpoint and ge
       await client.close();
     }
   }
-  assert.deepEqual(negotiated, [`streamable_http:${MCP_PROTOCOL_VERSION}`, `streamable_http:${MCP_LEGACY_PROTOCOL_VERSION}`, `sse:${MCP_LEGACY_PROTOCOL_VERSION}`]);
+  assert.deepEqual(negotiated, [
+    `streamable_http:${MCP_PROTOCOL_VERSION}`,
+    `streamable_http:${MCP_LEGACY_PROTOCOL_VERSION}`,
+    `sse:${MCP_LEGACY_PROTOCOL_VERSION}`,
+  ]);
 
   const { POST } = await import("@/app/api/v1/mcp/[serverId]/route");
   for (const version of MCP_LEGACY_PROTOCOL_VERSIONS) {
@@ -732,7 +770,10 @@ test("every MCP protocol era lists the media tools on the server endpoint and ge
     };
     const init = await rpc("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "lab", version: "1" } });
     assert.equal(init.protocolVersion, version);
-    assert.deepEqual(((await rpc("tools/list", {})).tools as JsonMap[]).map((tool) => tool.name), expected);
+    assert.deepEqual(
+      ((await rpc("tools/list", {})).tools as JsonMap[]).map((tool) => tool.name),
+      expected,
+    );
     const called = await rpc("tools/call", { name: GENERATE_IMAGE_TOOL, arguments: { prompt: "a fox" } });
     assert.equal(called.isError, false, version);
   }
@@ -746,15 +787,38 @@ test("access levels reach the media tools by their read and write classes", asyn
   ];
   for (const [access, tools] of levels) {
     setup(imageReply);
-    const rule = { serverId: "media1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: gateway.key.id, access, extraTools: [], blockedTools: [] };
+    const rule = {
+      serverId: "media1",
+      orgId: null,
+      teamId: null,
+      projectId: null,
+      memberId: null,
+      keyId: gateway.key.id,
+      access,
+      extraTools: [],
+      blockedTools: [],
+    };
     recordedDb.handlers.McpServer = mediaServers({ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] });
     assert.deepEqual([...(await toolNames()).keys()], tools, access);
   }
   setup(imageReply);
-  const rule = { serverId: "media1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: gateway.key.id, access: "read", extraTools: [GENERATE_IMAGE_TOOL], blockedTools: [TRANSCRIBE_AUDIO_TOOL] };
+  const rule = {
+    serverId: "media1",
+    orgId: null,
+    teamId: null,
+    projectId: null,
+    memberId: null,
+    keyId: gateway.key.id,
+    access: "read",
+    extraTools: [GENERATE_IMAGE_TOOL],
+    blockedTools: [TRANSCRIBE_AUDIO_TOOL],
+  };
   recordedDb.handlers.McpServer = mediaServers({ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] });
   assert.deepEqual([...(await toolNames()).keys()], [GENERATE_IMAGE_TOOL, GET_VIDEO_TOOL]);
-  const blocked = await hub({ method: "tools/call", params: { name: TRANSCRIBE_AUDIO_TOOL, arguments: { url: "https://cdn.example.com/a.wav" } } });
+  const blocked = await hub({
+    method: "tools/call",
+    params: { name: TRANSCRIBE_AUDIO_TOOL, arguments: { url: "https://cdn.example.com/a.wav" } },
+  });
   assert.match(String((blocked.error as JsonMap).message), /Unknown tool/);
   assert.equal(gateway.upstream.length, 0);
 });
@@ -774,9 +838,7 @@ test("media kinds come from aliases, display names, and upstream model ids", () 
 });
 
 test("the media download route serves safe headers, byte ranges, and refuses expired links", async () => {
-  setup((call) =>
-    call.url.endsWith("/audio/speech") ? new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }) : Response.json({}),
-  );
+  setup((call) => (call.url.endsWith("/audio/speech") ? new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } }) : Response.json({})));
   const audio = (await callTool(TEXT_TO_SPEECH_TOOL, { text: "Hallo" })).json.audio as JsonMap;
   const { GET } = await import("@/app/api/media/[id]/route");
   const fetchRange = (range?: string) =>
@@ -831,13 +893,18 @@ test("media tools report forbidden and removed models as tool errors without cal
   } finally {
     gateway.groups.set(IMAGE_MODEL, groupRow(IMAGE_MODEL));
   }
-  assert.equal(gateway.upstream.some((call) => call.url.endsWith("/images/generations")), false);
+  assert.equal(
+    gateway.upstream.some((call) => call.url.endsWith("/images/generations")),
+    false,
+  );
 });
 
 test("the media tool catalogue matches the served tools and the access levels that reach them", () => {
   assert.deepEqual(
     mediaToolSpecs(mediaSpec(FULL_SPEC)).map((tool) => [tool.name, tool.action]),
-    Object.values(MEDIA_KIND_TOOLS).flat().map((tool) => [tool.name, tool.action]),
+    Object.values(MEDIA_KIND_TOOLS)
+      .flat()
+      .map((tool) => [tool.name, tool.action]),
   );
   const kinds = ["image", "speech", "video", "transcription"] as const;
   assert.deepEqual(mediaToolsAt("none", kinds), []);
@@ -903,7 +970,12 @@ test("media calls get their own longer timeout and report a timeout as an upstre
   const { createExecutor, serverRecord } = await import("@/lib/mcp/toolset");
   const media = serverRecord({ ...mediaServerRow(), id: "media1" });
   const remote = serverRecord({ ...mediaServerRow(), id: "remote1", kind: "remote", url: "https://mcp.example.com/mcp" });
-  const executor = createExecutor(new Map([["media1", media], ["remote1", remote]]));
+  const executor = createExecutor(
+    new Map([
+      ["media1", media],
+      ["remote1", remote],
+    ]),
+  );
   const bound = (serverId: string) => ({ serverId, serverName: "x", name: "x", tool: { name: GENERATE_IMAGE_TOOL, inputSchema: {} } });
   assert.equal(executor.timeoutMs(bound("media1") as never), MEDIA_TOOL_TIMEOUT_MS);
   assert.equal(executor.timeoutMs(bound("remote1") as never), 30_000);
@@ -913,7 +985,14 @@ test("media calls get their own longer timeout and report a timeout as an upstre
   try {
     const { gateRequest } = await import("@/lib/gateway/access/gate");
     const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
-    const outcome = await callMedia(mediaSpec(FULL_SPEC), GENERATE_IMAGE_TOOL, { prompt: "a fox" }, principal, async () => new Response(null), AbortSignal.timeout(50));
+    const outcome = await callMedia(
+      mediaSpec(FULL_SPEC),
+      GENERATE_IMAGE_TOOL,
+      { prompt: "a fox" },
+      principal,
+      async () => new Response(null),
+      AbortSignal.timeout(50),
+    );
     assert.equal(outcome.isError, true);
     assert.equal(outcome.text, "generate_image failed with the image model image-test: upstream request timed out");
     const [log] = await bookedLogs(1);
@@ -929,7 +1008,14 @@ test("a caller that is already gone starts no media work", async () => {
   const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
   const gone = new AbortController();
   gone.abort();
-  const outcome = await callMedia(mediaSpec(FULL_SPEC), GENERATE_IMAGE_TOOL, { prompt: "a fox" }, principal, async () => new Response(null), gone.signal);
+  const outcome = await callMedia(
+    mediaSpec(FULL_SPEC),
+    GENERATE_IMAGE_TOOL,
+    { prompt: "a fox" },
+    principal,
+    async () => new Response(null),
+    gone.signal,
+  );
   assert.equal(outcome.isError, true);
   assert.equal(gateway.upstream.length, 0);
 });
@@ -948,7 +1034,14 @@ test("generate_video keeps the job it started when the caller hangs up during th
   const { gateRequest } = await import("@/lib/gateway/access/gate");
   const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
   const caller = new AbortController();
-  const pending = callMedia(mediaSpec(FULL_SPEC), GENERATE_VIDEO_TOOL, { prompt: "a fox" }, principal, async () => new Response(null), caller.signal);
+  const pending = callMedia(
+    mediaSpec(FULL_SPEC),
+    GENERATE_VIDEO_TOOL,
+    { prompt: "a fox" },
+    principal,
+    async () => new Response(null),
+    caller.signal,
+  );
   for (let wait = 0; wait < 200 && !gateway.upstream.length; wait++) await new Promise((resolve) => setTimeout(resolve, 5));
   caller.abort();
   release();
@@ -975,17 +1068,23 @@ test("get_video passes on string errors from providers that report them that way
 
 test("OpenRouter video requests send the length as an integer duration", async () => {
   const { prepareBody } = await import("@/lib/gateway/dispatch/upstream");
-  const dep = (kind: string) => ({ ...(groupRow(VIDEO_MODEL) as { deployments: JsonMap[] }).deployments[0], kind, model: "openai/sora-2" }) as never;
+  const dep = (kind: string) =>
+    ({ ...(groupRow(VIDEO_MODEL) as { deployments: JsonMap[] }).deployments[0], kind, model: "openai/sora-2" }) as never;
   const body = { model: VIDEO_MODEL, prompt: "a fox", seconds: "8", size: "1280x720" };
   assert.deepEqual(prepareBody(dep("openrouter"), "/videos", body), { model: "openai/sora-2", prompt: "a fox", duration: 8, size: "1280x720" });
-  assert.deepEqual(prepareBody(dep("openrouter_eu"), "/videos", { ...body, seconds: "long" }), { ...body, seconds: "long", model: "openai/sora-2" });
+  assert.deepEqual(prepareBody(dep("openrouter_eu"), "/videos", { ...body, seconds: "long" }), {
+    ...body,
+    seconds: "long",
+    model: "openai/sora-2",
+  });
   assert.deepEqual(prepareBody(dep("openai"), "/videos", body), { ...body, model: "openai/sora-2" });
 });
 
 test("media tools are priced and captured like the gateway routes", async () => {
   setup((call) => {
     if (call.url.endsWith("/audio/speech")) return new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } });
-    if (call.url.endsWith("/videos")) return Response.json({ id: "up-video", object: "video", status: "queued", seconds: "8", size: "1280x720" });
+    if (call.url.endsWith("/videos"))
+      return Response.json({ id: "up-video", object: "video", status: "queued", seconds: "8", size: "1280x720" });
     if (call.url.endsWith("/audio/transcriptions")) return Response.json({ text: "hello", usage: { type: "duration", seconds: 30 } });
     return Response.json({});
   });
@@ -1001,8 +1100,12 @@ test("media tools are priced and captured like the gateway routes", async () => 
   const spec = mediaSpec(FULL_SPEC);
   assert.equal((await callMedia(spec, TEXT_TO_SPEECH_TOOL, { text: "Hello there" }, principal)).isError, false);
   assert.equal((await callMedia(spec, GENERATE_VIDEO_TOOL, { prompt: "waves", seconds: "4" }, principal)).isError, false);
-  const transcript = await callMedia(spec, TRANSCRIBE_AUDIO_TOOL, { url: "https://cdn.example.com/a.wav" }, principal, async () =>
-    new Response(PIXEL, { headers: { "content-type": "audio/wav" } }),
+  const transcript = await callMedia(
+    spec,
+    TRANSCRIBE_AUDIO_TOOL,
+    { url: "https://cdn.example.com/a.wav" },
+    principal,
+    async () => new Response(PIXEL, { headers: { "content-type": "audio/wav" } }),
   );
   assert.equal(transcript.isError, false, transcript.text);
   const logs = await bookedLogs(3);

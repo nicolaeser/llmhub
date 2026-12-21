@@ -72,12 +72,5 @@ export default function UpdateStatus() {
   const { kind } = useConsoleScope();
   const live = build?.live;
   if (!build || !live?.canRead || !live.updater) return null;
-  return (
-    <UpdateBanner
-      updater={live.updater}
-      canManage={live.canManage}
-      onView={build.setUpdater}
-      withDetails={kind === "platform"}
-    />
-  );
+  return <UpdateBanner updater={live.updater} canManage={live.canManage} onView={build.setUpdater} withDetails={kind === "platform"} />;
 }

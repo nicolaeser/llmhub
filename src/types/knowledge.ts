@@ -12,15 +12,7 @@ export type SourceSchedule = "manual" | "daily" | "weekly" | "monthly";
 
 export type SourceStatus = "idle" | "queued" | "running" | "failed";
 
-export type ConnectionProvider =
-  | "s3"
-  | "webdav"
-  | "git"
-  | "google_drive"
-  | "onedrive"
-  | "confluence"
-  | "notion"
-  | "wikijs";
+export type ConnectionProvider = "s3" | "webdav" | "git" | "google_drive" | "onedrive" | "confluence" | "notion" | "wikijs";
 
 export type ConnectionAuthType = "static" | "oauth";
 

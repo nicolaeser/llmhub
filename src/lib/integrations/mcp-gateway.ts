@@ -41,9 +41,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function integrationMcpTools(principal: Principal, agentSlug: string): McpEndpointTools {
   const agentOf = async () => {
     if (!principal.orgId) throw new GateError(403, "permission_denied", "company context required");
-    const agent = agentSlug
-      ? await db.orm.public.HubAgent.where({ orgId: principal.orgId, slug: agentSlug }).first()
-      : null;
+    const agent = agentSlug ? await db.orm.public.HubAgent.where({ orgId: principal.orgId, slug: agentSlug }).first() : null;
     if (!agent) throw integrationError("AGENT_REQUIRED");
     return { agent, orgId: principal.orgId };
   };
@@ -106,20 +104,24 @@ async function callableFor(agentId: string, orgId: string): Promise<CallableTool
   const approvedIds = new Set(approved.map((row) => row.subjectId));
   const companyIds = bindings.map((row) => row.tool.companyIntegrationId).filter((id): id is string => Boolean(id));
   const blueprintIds = bindings.map((row) => row.tool.blueprintId).filter((id): id is string => Boolean(id));
-  const endpoints = companyIds.length || blueprintIds.length
-    ? await db.orm.public.EndpointDefinition.where((endpoint, { fns }) =>
-        fns.or(
-          ...(companyIds.length ? [endpoint.companyIntegrationId.in(companyIds)] : []),
-          ...(blueprintIds.length ? [endpoint.blueprintId.in(blueprintIds)] : []),
-        ),
-      )
-        .select("operationId", "sideEffect", "companyIntegrationId", "blueprintId")
-        .all()
-    : [];
+  const endpoints =
+    companyIds.length || blueprintIds.length
+      ? await db.orm.public.EndpointDefinition.where((endpoint, { fns }) =>
+          fns.or(
+            ...(companyIds.length ? [endpoint.companyIntegrationId.in(companyIds)] : []),
+            ...(blueprintIds.length ? [endpoint.blueprintId.in(blueprintIds)] : []),
+          ),
+        )
+          .select("operationId", "sideEffect", "companyIntegrationId", "blueprintId")
+          .all()
+      : [];
   return bindings.flatMap((binding) => {
     const version = binding.tool.versions.find((item) => item.version === binding.tool.publishedVersion);
     if (!version) return [];
-    const graph = version.graph && typeof version.graph === "object" ? (version.graph as { nodes?: { type?: string; endpointId?: string; method?: string }[] }) : {};
+    const graph =
+      version.graph && typeof version.graph === "object"
+        ? (version.graph as { nodes?: { type?: string; endpointId?: string; method?: string }[] })
+        : {};
     const request = graph.nodes?.find((node) => node.type === "request");
     const operation = request?.endpointId || binding.tool.slug;
     const related = endpoints.filter((endpoint) =>
@@ -130,19 +132,23 @@ async function callableFor(agentId: string, orgId: string): Promise<CallableTool
     const matched = related.find((endpoint) => endpoint.operationId === operation);
     const rules = rows.filter((row) => !row.toolId || row.toolId === binding.toolId).flatMap((row) => rulesOf(row.rules));
     const execution = policyOf(version.policySnapshot);
-    return [{
-      name: binding.tool.slug,
-      description: binding.tool.description || binding.tool.name,
-      inputSchema: (binding.tool.inputSchema && typeof binding.tool.inputSchema === "object" ? binding.tool.inputSchema : { type: "object" }) as Record<string, unknown>,
-      toolId: binding.toolId,
-      connectionId: binding.connectionId,
-      version: version.version,
-      operation,
-      sideEffect: sideOf(matched?.sideEffect, request?.method),
-      rules,
-      policyVersion: rows.reduce((max, row) => Math.max(max, row.version), 1),
-      execution,
-      approved: approvedIds.has(binding.toolId),
-    } satisfies CallableTool];
+    return [
+      {
+        name: binding.tool.slug,
+        description: binding.tool.description || binding.tool.name,
+        inputSchema: (binding.tool.inputSchema && typeof binding.tool.inputSchema === "object"
+          ? binding.tool.inputSchema
+          : { type: "object" }) as Record<string, unknown>,
+        toolId: binding.toolId,
+        connectionId: binding.connectionId,
+        version: version.version,
+        operation,
+        sideEffect: sideOf(matched?.sideEffect, request?.method),
+        rules,
+        policyVersion: rows.reduce((max, row) => Math.max(max, row.version), 1),
+        execution,
+        approved: approvedIds.has(binding.toolId),
+      } satisfies CallableTool,
+    ];
   });
 }

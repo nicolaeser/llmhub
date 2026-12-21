@@ -29,8 +29,7 @@ const METHOD_LINE = new RegExp(METHOD_PATH.source);
 const CURL = /(?<![A-Za-z0-9_-])curl\s/g;
 const CURL_METHOD = /(?:^|\s)(?:-X\s*|--request[\s=]+)["']?([A-Za-z]+)/;
 const CURL_DATA = /(?:^|\s)(?:-d|--data(?:-raw|-binary|-urlencode)?|-F|--form|--json|-T|--upload-file)(?=[\s=]|$)/;
-const CURL_URL =
-  /(?:^|\s)["']?((?:https?:\/\/[^\s/"']+|\{\{[^}\s]+\}\}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[A-Za-z_][\w-]*>)(\/[^\s"']*)?)["']?/g;
+const CURL_URL = /(?:^|\s)["']?((?:https?:\/\/[^\s/"']+|\{\{[^}\s]+\}\}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[A-Za-z_][\w-]*>)(\/[^\s"']*)?)["']?/g;
 const HEADING = /^#{1,6}\s+(.+)$/;
 const HEADING_ANCHOR = /\s*\{#([^}\s]+)\}\s*$/;
 const FILE_SEGMENT = /\.(?:html?|png|jpe?g|gif|svg|webp|ico|css|js|mjs|map|md|txt|pdf|woff2?|ttf|zip)$/i;
@@ -117,17 +116,24 @@ function lineAround(text: string, offset: number): { start: number; end: number 
 }
 
 function cleanLine(line: string): string {
-  return line.replace(HEADING, "$1").replace(HEADING_ANCHOR, "").replace(/[#*`|]+/g, " ").replace(/\s+/g, " ").trim();
+  return line
+    .replace(HEADING, "$1")
+    .replace(HEADING_ANCHOR, "")
+    .replace(/[#*`|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function titleNear(text: string, offset: number, matched: string, curl: boolean): string {
   const { start, end } = lineAround(text, offset);
-  const own = cleanLine(text.slice(start, offset) + " " + text.slice(offset + matched.length, end)).replace(/^[:\-–—]+|[:\-–—]+$/g, "").trim();
+  const own = cleanLine(text.slice(start, offset) + " " + text.slice(offset + matched.length, end))
+    .replace(/^[:\-–—]+|[:\-–—]+$/g, "")
+    .trim();
   const sentence = !curl && own.split(" ").length >= 3 && !/[\\$]|(?:^|\s)-{1,2}[A-Za-z]/.test(own);
   if (sentence) return own.slice(0, MAX_TITLE);
   let cursor = start - 1;
   let plain = "";
-  for (let scanned = 0; cursor > 0 && scanned < CONTEXT_BEFORE * 3; ) {
+  for (let scanned = 0; cursor > 0 && scanned < CONTEXT_BEFORE * 3;) {
     const previous = lineAround(text, cursor);
     const raw = text.slice(previous.start, previous.end);
     scanned += raw.length + 1;
@@ -427,7 +433,10 @@ export function inventoryCollector(): InventoryCollector {
       if (emptyPages.length >= MAX_EMPTY_PAGES) return;
       const headings = offsets.length
         ? emptySections(page, offsets)
-        : sections.map((section) => section.heading).filter(Boolean).slice(0, MAX_EMPTY_SECTIONS);
+        : sections
+            .map((section) => section.heading)
+            .filter(Boolean)
+            .slice(0, MAX_EMPTY_SECTIONS);
       if (!offsets.length || headings.length) {
         emptyPages.push({ url: page.url, title: page.title, sections: headings, signal: looksLikeApi(page.text), examined: false });
       }
@@ -473,7 +482,11 @@ export function buildInventory(input: {
 }): McpInventory {
   const collector = inventoryCollector();
   for (const spec of input.specs) collector.addSpec(spec);
-  for (const page of input.pages) collector.addPage(page, input.hints.filter((hint) => hint.pageUrl === page.url));
+  for (const page of input.pages)
+    collector.addPage(
+      page,
+      input.hints.filter((hint) => hint.pageUrl === page.url),
+    );
   return collector.finish(input.address);
 }
 

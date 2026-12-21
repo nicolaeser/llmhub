@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptMcpInstances, MCP_INSTANCES_ADOPTED } from "@/lib/bootstrap/mcp-instances";
@@ -19,7 +19,7 @@ import type { AuthenticatedSession } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = [{ name: "list_vms", title: "", description: "list", inputSchema: { type: "object" } }];
 
@@ -90,10 +90,22 @@ test("platform and company instances stay apart per company and only editors cha
     const b1 = await runAsPrincipal(adminB, () => createMcpInstance(instanceInput(server.id, orgB.id, "Beta Host")));
     assert.deepEqual([a1.instance.slug, a2.instance.slug, b1.instance.slug], ["acme", "acme-backup", "beta-host"]);
 
-    await assert.rejects(runAsPrincipal(adminA, () => createMcpInstance(instanceInput(server.id, orgB.id, "Intruder"))), /FORBIDDEN/);
-    await assert.rejects(runAsPrincipal(adminA, () => createMcpInstance(instanceInput(server.id, null, "Global"))), /FORBIDDEN/);
-    await assert.rejects(runAsPrincipal(ownerInA, () => createMcpInstance(instanceInput(server.id, null, "Global"))), /FORBIDDEN/);
-    await assert.rejects(runAsPrincipal(readerA, () => createMcpInstance(instanceInput(server.id, orgA.id, "Reader"))), /FORBIDDEN/);
+    await assert.rejects(
+      runAsPrincipal(adminA, () => createMcpInstance(instanceInput(server.id, orgB.id, "Intruder"))),
+      /FORBIDDEN/,
+    );
+    await assert.rejects(
+      runAsPrincipal(adminA, () => createMcpInstance(instanceInput(server.id, null, "Global"))),
+      /FORBIDDEN/,
+    );
+    await assert.rejects(
+      runAsPrincipal(ownerInA, () => createMcpInstance(instanceInput(server.id, null, "Global"))),
+      /FORBIDDEN/,
+    );
+    await assert.rejects(
+      runAsPrincipal(readerA, () => createMcpInstance(instanceInput(server.id, orgA.id, "Reader"))),
+      /FORBIDDEN/,
+    );
     await assert.rejects(
       runAsPrincipal(adminB, () => createMcpInstance(instanceInput(server.id, orgB.id, "Dup", { slug: "acme" }))),
       /MCP_INSTANCE_SLUG_TAKEN/,
@@ -103,7 +115,9 @@ test("platform and company instances stay apart per company and only editors cha
       /VALIDATION/,
     );
     await assert.rejects(
-      runAsPrincipal(adminA, () => createMcpInstance(instanceInput(server.id, orgA.id, "Metadata", { baseUrl: "http://169.254.169.254/latest" }))),
+      runAsPrincipal(adminA, () =>
+        createMcpInstance(instanceInput(server.id, orgA.id, "Metadata", { baseUrl: "http://169.254.169.254/latest" })),
+      ),
       /MCP_URL_BLOCKED/,
     );
     await assert.rejects(
@@ -112,10 +126,21 @@ test("platform and company instances stay apart per company and only editors cha
     );
 
     const slugs = (list: Awaited<ReturnType<typeof listMcpInstances>>) => list.instances.map((item) => item.slug).sort();
-    assert.deepEqual(slugs(await runAsPrincipal(adminA, () => listMcpInstances({ serverId: server.id }))), ["acme", "acme-backup", "pve-01-frankfurt"]);
+    assert.deepEqual(slugs(await runAsPrincipal(adminA, () => listMcpInstances({ serverId: server.id }))), [
+      "acme",
+      "acme-backup",
+      "pve-01-frankfurt",
+    ]);
     assert.deepEqual(slugs(await runAsPrincipal(adminB, () => listMcpInstances({ serverId: server.id }))), ["beta-host", "pve-01-frankfurt"]);
-    assert.deepEqual(slugs(await runAsPrincipal(ownerInA, () => listMcpInstances({ serverId: server.id }))), ["acme", "acme-backup", "pve-01-frankfurt"]);
-    await assert.rejects(runAsPrincipal(adminB, () => listMcpInstances({ serverId: server.id, orgId: orgA.id })), /FORBIDDEN/);
+    assert.deepEqual(slugs(await runAsPrincipal(ownerInA, () => listMcpInstances({ serverId: server.id }))), [
+      "acme",
+      "acme-backup",
+      "pve-01-frankfurt",
+    ]);
+    await assert.rejects(
+      runAsPrincipal(adminB, () => listMcpInstances({ serverId: server.id, orgId: orgA.id })),
+      /FORBIDDEN/,
+    );
     const all = await runAsPrincipal(platform, () => listMcpInstances({ serverId: server.id }));
     assert.equal(all.instances.length, 4);
     assert.equal(all.canManagePlatform, true);
@@ -128,18 +153,30 @@ test("platform and company instances stay apart per company and only editors cha
     assert.ok(forReader.instances.every((item) => !item.canEdit));
     assert.ok(!JSON.stringify([all, forA, forReader]).includes(secretOf("Acme Host")));
 
-    const visible = async (orgId: string) => (await loadVisibleInstances(server.id, { orgId, memberId: "", projectId: "", userId: "" })).map((item) => item.slug);
+    const visible = async (orgId: string) =>
+      (await loadVisibleInstances(server.id, { orgId, memberId: "", projectId: "", userId: "" })).map((item) => item.slug);
     assert.deepEqual(await visible(orgA.id), ["pve-01-frankfurt", "acme", "acme-backup"]);
     assert.deepEqual(await visible(orgB.id), ["pve-01-frankfurt", "beta-host"]);
     assert.deepEqual(await visible(""), ["pve-01-frankfurt"]);
 
     await assert.rejects(
-      runAsPrincipal(adminB, () => updateMcpInstance({ ...instanceInput(server.id, null, "Taken over"), instanceId: a1.instance.id, secret: "" })),
+      runAsPrincipal(adminB, () =>
+        updateMcpInstance({ ...instanceInput(server.id, null, "Taken over"), instanceId: a1.instance.id, secret: "" }),
+      ),
       /NOT_FOUND/,
     );
-    await assert.rejects(runAsPrincipal(adminB, () => deleteMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /NOT_FOUND/);
-    await assert.rejects(runAsPrincipal(adminB, () => testMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /NOT_FOUND/);
-    await assert.rejects(runAsPrincipal(adminA, () => deleteMcpInstance({ serverId: server.id, instanceId: shared.instance.id })), /FORBIDDEN/);
+    await assert.rejects(
+      runAsPrincipal(adminB, () => deleteMcpInstance({ serverId: server.id, instanceId: a1.instance.id })),
+      /NOT_FOUND/,
+    );
+    await assert.rejects(
+      runAsPrincipal(adminB, () => testMcpInstance({ serverId: server.id, instanceId: a1.instance.id })),
+      /NOT_FOUND/,
+    );
+    await assert.rejects(
+      runAsPrincipal(adminA, () => deleteMcpInstance({ serverId: server.id, instanceId: shared.instance.id })),
+      /FORBIDDEN/,
+    );
     const before = await db.orm.public.McpInstallation.where({ id: a1.instance.id }).firstOrThrow();
     const updated = await runAsPrincipal(adminA, () =>
       updateMcpInstance({ ...instanceInput(server.id, null, "Acme Primary"), instanceId: a1.instance.id, secret: "", slug: "acme-primary" }),
@@ -149,14 +186,20 @@ test("platform and company instances stay apart per company and only editors cha
     assert.equal(after.authSecret, before.authSecret);
     assert.equal(after.orgId, orgA.id);
     await assert.rejects(
-      runAsPrincipal(adminA, () => updateMcpInstance({ ...instanceInput(server.id, null, "Clash"), instanceId: a2.instance.id, slug: "beta-host" })),
+      runAsPrincipal(adminA, () =>
+        updateMcpInstance({ ...instanceInput(server.id, null, "Clash"), instanceId: a2.instance.id, slug: "beta-host" }),
+      ),
       /MCP_INSTANCE_SLUG_TAKEN/,
     );
 
     const tested = await runAsPrincipal(adminA, () => testMcpInstance({ serverId: server.id, instanceId: a2.instance.id }));
     assert.deepEqual([tested.instanceId, tested.connected, tested.error], [a2.instance.id, false, "MCP_UNREACHABLE"]);
     const draft = await runAsPrincipal(adminA, () =>
-      testMcpInstance({ serverId: server.id, orgId: orgA.id, draft: { authType: "bearer", secret: secretOf("draft"), baseUrl: "http://169.254.169.254/x" } }),
+      testMcpInstance({
+        serverId: server.id,
+        orgId: orgA.id,
+        draft: { authType: "bearer", secret: secretOf("draft"), baseUrl: "http://169.254.169.254/x" },
+      }),
     );
     assert.deepEqual([draft.connected, draft.error], [false, "MCP_URL_BLOCKED"]);
 
@@ -165,10 +208,7 @@ test("platform and company instances stay apart per company and only editors cha
 
     const audits = await auditsOf(server.id);
     const actions = audits.map((row) => row.action).sort();
-    assert.deepEqual(
-      [...new Set(actions)].sort(),
-      ["mcp_instance.create", "mcp_instance.delete", "mcp_instance.test", "mcp_instance.update"],
-    );
+    assert.deepEqual([...new Set(actions)].sort(), ["mcp_instance.create", "mcp_instance.delete", "mcp_instance.test", "mcp_instance.update"]);
     const text = JSON.stringify(audits);
     for (const name of ["pve-01 Frankfurt", "Acme Host", "Acme Backup", "Beta Host", "draft"]) assert.ok(!text.includes(secretOf(name)), name);
     assert.ok(!text.includes("enc1:"));
@@ -189,7 +229,15 @@ test("the company installation save keeps one primary instance per company", asy
     const owner = sessionOf(await data.user(), { owner: true });
     const save = (secret: string) =>
       runAsPrincipal(owner, () =>
-        saveCompanyMcpInstallation({ serverId: server.id, orgId: org.id, enabled: true, baseUrl: "", authType: "bearer", authHeader: "", secret }),
+        saveCompanyMcpInstallation({
+          serverId: server.id,
+          orgId: org.id,
+          enabled: true,
+          baseUrl: "",
+          authType: "bearer",
+          authHeader: "",
+          secret,
+        }),
       );
     await save(secretOf("first"));
     await save(secretOf("second"));
@@ -219,9 +267,17 @@ test("personal credentials are kept per instance", async () => {
       savePersonalMcpCredential({ serverId: server.id, authType: "bearer", secret: secretOf("mine-default"), enabled: true }),
     );
     await runAsPrincipal(person, () =>
-      savePersonalMcpCredential({ serverId: server.id, instanceId: pve.instance.id, authType: "bearer", secret: secretOf("mine-pve"), enabled: true }),
+      savePersonalMcpCredential({
+        serverId: server.id,
+        instanceId: pve.instance.id,
+        authType: "bearer",
+        secret: secretOf("mine-pve"),
+        enabled: true,
+      }),
     );
-    const credentials = await db.orm.public.McpUserCredential.where({ serverId: server.id, userId: user.id }).select("instanceKey", "installationId").all();
+    const credentials = await db.orm.public.McpUserCredential.where({ serverId: server.id, userId: user.id })
+      .select("instanceKey", "installationId")
+      .all();
     assert.deepEqual(credentials.map((row) => row.instanceKey).sort(), ["", pve.instance.id].sort());
     assert.ok(credentials.some((row) => row.installationId === pve.instance.id));
     const visible = await loadVisibleInstances(server.id, { orgId: org.id, memberId: "", projectId: "", userId: user.id });
@@ -275,4 +331,3 @@ test("boot adoption gives existing installations unique slugs and names from the
     await data.cleanup();
   }
 });
-

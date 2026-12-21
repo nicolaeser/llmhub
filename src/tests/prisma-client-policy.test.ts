@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const RAW_SQL_MODULES = new Set(["lib/db/sql.ts", "lib/db/rollups.ts"]);
-const RAW_SQL = /\.raw\s*\.\s*sql\b|\bfns\s*\.\s*raw\b|\braw\s*\([^)]*\)\s*`|relational-core\/expression|\$(?:queryRaw|executeRaw)(?:Unsafe|Typed)?\b/;
+const RAW_SQL =
+  /\.raw\s*\.\s*sql\b|\bfns\s*\.\s*raw\b|\braw\s*\([^)]*\)\s*`|relational-core\/expression|\$(?:queryRaw|executeRaw)(?:Unsafe|Typed)?\b/;
 const PRISMA_7 = /@prisma\/client|@prisma\/adapter-pg|generated\/prisma\/client|generated\/prisma\/sql|\bPrisma\.[A-Z]/;
 
 function sourceFiles(directory: string): string[] {

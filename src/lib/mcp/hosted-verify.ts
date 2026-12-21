@@ -124,7 +124,9 @@ export function sampleItem(tool: HostedTool, body: unknown): JsonMap | null {
     if (listed) return listed;
   }
   if (ID_FIELDS.some((field) => scalar(map[field]) !== null)) return map;
-  const nested = Object.values(map).map(firstObject).find((entry) => entry !== null);
+  const nested = Object.values(map)
+    .map(firstObject)
+    .find((entry) => entry !== null);
   return nested ?? map;
 }
 
@@ -222,7 +224,9 @@ function shapeOf(value: unknown, depth: number): Shape {
   if (!map) return {};
   if (depth <= 0) return nullable("object");
   if (looksLikeMap(map)) {
-    const values = Object.values(map).slice(0, SAMPLE_ITEMS).map((entry) => shapeOf(entry, depth - 1));
+    const values = Object.values(map)
+      .slice(0, SAMPLE_ITEMS)
+      .map((entry) => shapeOf(entry, depth - 1));
     return values.length ? { ...nullable("object"), additionalProperties: values.reduce(mergeShapes) } : nullable("object");
   }
   const properties: JsonMap = {};

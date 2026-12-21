@@ -39,13 +39,7 @@ export default function DeploymentCard({
   return (
     <Card variant="secondary" className="gap-3">
       <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
-        <ProviderSelect
-          dep={dep}
-          providers={providers}
-          withCatalog={withCatalog}
-          isDisabled={isDisabled}
-          onChange={onChange}
-        />
+        <ProviderSelect dep={dep} providers={providers} withCatalog={withCatalog} isDisabled={isDisabled} onChange={onChange} />
         <TextField fullWidth value={dep.model} onChange={(model) => onChange({ model })} isDisabled={isDisabled}>
           <Label>{t("fields.upstream")}</Label>
           <Input />
@@ -61,9 +55,7 @@ export default function DeploymentCard({
         >
           <Label>{t("fields.baseUrl")}</Label>
           <Input placeholder={dep.providerId ? provider?.baseUrl || "https://" : "https://"} />
-          {dep.providerId ? (
-            <Description>{t(lockedOverride ? "fields.baseUrlLockedHint" : "fields.baseUrlOverrideHint")}</Description>
-          ) : null}
+          {dep.providerId ? <Description>{t(lockedOverride ? "fields.baseUrlLockedHint" : "fields.baseUrlOverrideHint")}</Description> : null}
         </TextField>
       )}
       <div className={showWeight ? "grid gap-3 sm:grid-cols-3" : "grid gap-3 sm:grid-cols-2"}>
@@ -73,21 +65,11 @@ export default function DeploymentCard({
             <Input inputMode="numeric" />
           </TextField>
         ) : null}
-        <TextField
-          fullWidth
-          value={dep.costInput}
-          onChange={(costInput) => onChange({ costInput })}
-          isDisabled={isDisabled}
-        >
+        <TextField fullWidth value={dep.costInput} onChange={(costInput) => onChange({ costInput })} isDisabled={isDisabled}>
           <Label>{t("fields.costIn")}</Label>
           <Input inputMode="decimal" />
         </TextField>
-        <TextField
-          fullWidth
-          value={dep.costOutput}
-          onChange={(costOutput) => onChange({ costOutput })}
-          isDisabled={isDisabled}
-        >
+        <TextField fullWidth value={dep.costOutput} onChange={(costOutput) => onChange({ costOutput })} isDisabled={isDisabled}>
           <Label>{t("fields.costOut")}</Label>
           <Input inputMode="decimal" />
         </TextField>

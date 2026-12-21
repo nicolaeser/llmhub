@@ -22,12 +22,7 @@ export function allowInMemory(key: string, limit: number, windowMs: number, now 
   return entry.count <= limit;
 }
 
-export async function allowRequest(
-  key: string,
-  limit: number,
-  windowMs: number,
-  now = Date.now(),
-): Promise<boolean> {
+export async function allowRequest(key: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> {
   const slot = Math.floor(now / windowMs);
   const count = await redisCounter(`${KEY_PREFIX}:${key}:${slot}`, Math.ceil((windowMs * 2) / 1000));
   if (count !== null) return count <= limit;

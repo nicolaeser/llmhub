@@ -3,16 +3,7 @@ import { requirePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { assertCompanyChild } from "@/lib/tenancy/company-children";
 import { companySlice } from "@/lib/tenancy/company-view";
-import {
-  deleteNode,
-  pauseNode,
-  resumeNode,
-  saveCompanyLabelKeys,
-  saveMember,
-  saveOrg,
-  saveProject,
-  saveTeam,
-} from "@/lib/tenancy/structure";
+import { deleteNode, pauseNode, resumeNode, saveCompanyLabelKeys, saveMember, saveOrg, saveProject, saveTeam } from "@/lib/tenancy/structure";
 import type { PauseInput, StructurePayload, TenancyKind } from "@/types/structure";
 
 function companyView(payload: StructurePayload, orgId: string): StructurePayload {

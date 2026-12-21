@@ -4,7 +4,12 @@ import type { MediaUsageDays } from "@/lib/gateway/media/media-usage-report";
 const USAGE_DAYS = { "1": 1, "7": 7, "14": 14, "30": 30, "90": 90 } as const satisfies Record<string, MediaUsageDays>;
 
 export const mediaUsageQuerySchema = z
-  .object({ days: z.enum(["1", "7", "14", "30", "90"]).default("7").transform((value) => USAGE_DAYS[value]) })
+  .object({
+    days: z
+      .enum(["1", "7", "14", "30", "90"])
+      .default("7")
+      .transform((value) => USAGE_DAYS[value]),
+  })
   .strict();
 
 export const mediaRequestsQuerySchema = z

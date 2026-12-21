@@ -1,19 +1,7 @@
 "use client";
 
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import {
-  Alert,
-  Button,
-  Drawer,
-  Dropdown,
-  Kbd,
-  SearchField,
-  Separator,
-  Skeleton,
-  Spinner,
-  Tooltip,
-  useOverlayState,
-} from "@heroui/react";
+import { Alert, Button, Drawer, Dropdown, Kbd, SearchField, Separator, Skeleton, Spinner, Tooltip, useOverlayState } from "@heroui/react";
 import { MessagesSquare, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, SearchX, SquarePen, Trash2, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
@@ -113,9 +101,7 @@ const ConversationRow = memo(function ConversationRow({
             </>
           ) : null}
         </span>
-        <span className="truncate text-xs text-muted">
-          {preview ? t("meta", { time, preview }) : time}
-        </span>
+        <span className="truncate text-xs text-muted">{preview ? t("meta", { time, preview }) : time}</span>
       </a>
       <div
         className={`absolute top-1/2 right-1 -translate-y-1/2 group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 ${
@@ -247,7 +233,11 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
           <Skeleton aria-hidden className="h-9 w-full rounded-xl" />
         )}
       </div>
-      <nav aria-label={t("conversations")} aria-busy={list.pending} className={`min-h-0 flex-1 overflow-y-auto pb-3 ${onSelected ? "" : "px-3"}`}>
+      <nav
+        aria-label={t("conversations")}
+        aria-busy={list.pending}
+        className={`min-h-0 flex-1 overflow-y-auto pb-3 ${onSelected ? "" : "px-3"}`}
+      >
         {list.error && !list.data ? (
           <Alert status="danger" className="mt-2">
             <Alert.Indicator />
@@ -313,12 +303,7 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
         )}
       </nav>
       {target ? (
-        <RenameDialog
-          key={target.key}
-          state={renameState}
-          title={target.row.title}
-          onRename={(title) => chat.rename(target.row.id, title)}
-        />
+        <RenameDialog key={target.key} state={renameState} title={target.row.title} onRename={(title) => chat.rename(target.row.id, title)} />
       ) : null}
       <ConfirmDialog
         state={deleteState}

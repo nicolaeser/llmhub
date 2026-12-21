@@ -34,12 +34,7 @@ import type {
 import { createMcpServerAction, probeMcpServerAction } from "../_action";
 import ServerAuthFields, { type ServerAuth } from "./server-auth-fields";
 
-export function secretNeeded(
-  authType: McpAuthType,
-  grant: McpOAuthGrant,
-  mode: McpCredentialMode,
-  fallback: McpCredentialFallback,
-): boolean {
+export function secretNeeded(authType: McpAuthType, grant: McpOAuthGrant, mode: McpCredentialMode, fallback: McpCredentialFallback): boolean {
   if (authType === "oauth") return grant === "client_credentials";
   if (authType === "none") return false;
   return mode === "shared" || (mode === "person" && fallback === "shared");

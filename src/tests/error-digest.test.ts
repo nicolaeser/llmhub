@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { errorDigest } from "@/lib/utils/error-digest";
 
 test("errorDigest reads a non-empty string digest from thrown values", () => {

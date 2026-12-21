@@ -5,7 +5,6 @@ import { catalogEntryPatchSchema } from "@/schemas/app/models";
 
 export const dynamic = "force-dynamic";
 
-export const PATCH = appRoute(
-  { permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, body: catalogEntryPatchSchema },
-  ({ body }) => patchCatalogEntry(body),
+export const PATCH = appRoute({ permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, body: catalogEntryPatchSchema }, ({ body }) =>
+  patchCatalogEntry(body),
 );

@@ -255,11 +255,7 @@ export function continueYamlParts(plan: SetupPlan): {
   }
   const auth = mcpBearerHeader(plan);
   const mcpEntries = (plan.mcp?.entries ?? []).map((entry) => {
-    const lines = [
-      `  - name: ${JSON.stringify(entry.name)}`,
-      "    type: streamable-http",
-      `    url: ${JSON.stringify(entry.url)}`,
-    ];
+    const lines = [`  - name: ${JSON.stringify(entry.name)}`, "    type: streamable-http", `    url: ${JSON.stringify(entry.url)}`];
     if (auth) {
       lines.push("    requestOptions:", "      headers:", `        Authorization: ${JSON.stringify(auth)}`);
     }
@@ -291,7 +287,9 @@ export function zedPatch(plan: SetupPlan): Record<string, unknown> {
   }
   if (plan.mcp) {
     const auth = mcpBearerHeader(plan);
-    patch.context_servers = keyed(plan.mcp.entries, (entry) => (auth ? { url: entry.url, headers: { Authorization: auth } } : { url: entry.url }));
+    patch.context_servers = keyed(plan.mcp.entries, (entry) =>
+      auth ? { url: entry.url, headers: { Authorization: auth } } : { url: entry.url },
+    );
   }
   return patch;
 }
@@ -332,14 +330,7 @@ export function claudeDesktopMcpPatch(plan: SetupPlan): Record<string, unknown> 
   return {
     mcpServers: keyed(plan.mcp.entries, (entry) => ({
       command: "npx",
-      args: [
-        "-y",
-        "mcp-remote",
-        entry.url,
-        ...(remoteNeedsHttp(entry.url) ? ["--allow-http"] : []),
-        "--header",
-        "Authorization:${LLMHUB_AUTH}",
-      ],
+      args: ["-y", "mcp-remote", entry.url, ...(remoteNeedsHttp(entry.url) ? ["--allow-http"] : []), "--header", "Authorization:${LLMHUB_AUTH}"],
       env: { LLMHUB_AUTH: auth },
     })),
   };

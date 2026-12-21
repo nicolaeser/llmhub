@@ -23,13 +23,7 @@ import {
 import { OAuthError } from "@/lib/oauth/http";
 import { redirectKind } from "@/lib/oauth/redirect-uri";
 import { newClientSecret, newRegisteredClientId } from "@/lib/oauth/tokens";
-import type {
-  OAuthClientMetadata,
-  OAuthClientMetadataInput,
-  OAuthClientRecord,
-  OAuthClientSource,
-  OAuthTokenAuthMethod,
-} from "@/types/oauth";
+import type { OAuthClientMetadata, OAuthClientMetadataInput, OAuthClientRecord, OAuthClientSource, OAuthTokenAuthMethod } from "@/types/oauth";
 
 const LOGO_MAX_BYTES = 64 * 1024;
 const LOGO_TTL_MS = 60 * 60 * 1000;

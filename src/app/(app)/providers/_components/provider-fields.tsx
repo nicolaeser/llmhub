@@ -1,31 +1,13 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import {
-  Alert,
-  Description,
-  Disclosure,
-  Input,
-  Label,
-  ListBox,
-  Select,
-  Separator,
-  Slider,
-  Switch,
-  TextField,
-} from "@heroui/react";
+import { Alert, Description, Disclosure, Input, Label, ListBox, Select, Separator, Slider, Switch, TextField } from "@heroui/react";
 import { useFormatter, useTranslations } from "next-intl";
 import SignInPanel from "@/components/providers/sign-in-panel";
 import { DATA_REGIONS } from "@/lib/gateway/access/model-policy";
 import { defaultConcurrency, isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { NEW_MODEL_MODES, USAGE_CEILING_MAX, USAGE_CEILING_MIN } from "@/schemas/providers";
-import type {
-  ProviderDraft,
-  ProviderKindSpec,
-  ProviderView,
-  SignInFileResult,
-  SignInFlowActions,
-} from "@/types/providers";
+import type { ProviderDraft, ProviderKindSpec, ProviderView, SignInFileResult, SignInFlowActions } from "@/types/providers";
 import { completeSignInAction, importSignInFileAction, pollSignInAction, startSignInAction } from "../_action";
 import { concurrencyValid, retentionValid } from "./provider-draft";
 import VertexFields from "./vertex-fields";
@@ -37,17 +19,7 @@ export const SIGN_IN_ACTIONS: SignInFlowActions<SignInFileResult> = {
   importFile: importSignInFileAction,
 };
 
-function FieldSection({
-  title,
-  hint,
-  bare = false,
-  children,
-}: {
-  title: string;
-  hint: string;
-  bare?: boolean;
-  children: ReactNode;
-}) {
+function FieldSection({ title, hint, bare = false, children }: { title: string; hint: string; bare?: boolean; children: ReactNode }) {
   if (bare) return <div className="space-y-4">{children}</div>;
   return (
     <section className="space-y-4" aria-label={title}>
@@ -82,13 +54,7 @@ function NameField({ draft, isDisabled, onChange }: Pick<FieldsProps, "draft" | 
   const t = useTranslations("Providers");
   const set = patcher(onChange);
   return (
-    <TextField
-      fullWidth
-      value={draft.name}
-      onChange={(name) => set({ name })}
-      isDisabled={isDisabled}
-      aria-label={t("displayName")}
-    >
+    <TextField fullWidth value={draft.name} onChange={(name) => set({ name })} isDisabled={isDisabled} aria-label={t("displayName")}>
       <Label>{t("displayName")}</Label>
       <Input aria-label={t("displayName")} />
     </TextField>
@@ -161,13 +127,7 @@ export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, b
               <Input aria-label={t("baseUrl")} placeholder={spec.default_base_url || undefined} />
             </TextField>
           </div>
-          <TextField
-            fullWidth
-            value={draft.apiKey}
-            onChange={(apiKey) => set({ apiKey })}
-            isDisabled={isDisabled}
-            aria-label={t("apiKey")}
-          >
+          <TextField fullWidth value={draft.apiKey} onChange={(apiKey) => set({ apiKey })} isDisabled={isDisabled} aria-label={t("apiKey")}>
             <Label>{t("apiKey")}</Label>
             <Input
               type="password"
@@ -181,12 +141,7 @@ export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, b
   );
 }
 
-export function DataHandlingFields({
-  draft,
-  isDisabled,
-  onChange,
-  bare,
-}: Pick<FieldsProps, "draft" | "isDisabled" | "onChange" | "bare">) {
+export function DataHandlingFields({ draft, isDisabled, onChange, bare }: Pick<FieldsProps, "draft" | "isDisabled" | "onChange" | "bare">) {
   const t = useTranslations("Providers");
   const set = patcher(onChange);
 

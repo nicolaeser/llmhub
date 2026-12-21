@@ -49,9 +49,7 @@ export async function keyAccountUsage(keyIds: string[], since: Date): Promise<(k
 export async function accountUsage(providerIds: string[], since: Date): Promise<(providerId: string) => ConnectUsage> {
   const usage = new Map<string, ConnectUsage>();
   if (providerIds.length) {
-    const groups = await db.orm.public.RequestLog.where((log, { fns }) =>
-      fns.and(log.providerId.in(providerIds), log.createdAt.gte(since)),
-    )
+    const groups = await db.orm.public.RequestLog.where((log, { fns }) => fns.and(log.providerId.in(providerIds), log.createdAt.gte(since)))
       .groupBy("providerId")
       .aggregate((aggregate) => ({
         requests: aggregate.count(),
@@ -64,7 +62,6 @@ export async function accountUsage(providerIds: string[], since: Date): Promise<
         requests: group.requests,
         tokens: (group.promptTokens ?? 0) + (group.completionTokens ?? 0),
         cost: money(group.cost),
-
       });
     }
   }

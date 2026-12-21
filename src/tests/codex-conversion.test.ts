@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   chatToCodex,
   chatUsageFromResponses,
@@ -64,7 +64,7 @@ test("chatToCodex moves system prompts to instructions and keeps the conversatio
       {
         role: "assistant",
         content: "",
-        tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: "{\"q\":1}" } }],
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: '{"q":1}' } }],
       },
       { role: "tool", tool_call_id: "call_1", content: "found" },
     ],
@@ -78,7 +78,7 @@ test("chatToCodex moves system prompts to instructions and keeps the conversatio
   assert.equal(body.stream, true);
   assert.deepEqual(body.input, [
     { type: "message", role: "user", content: "Hi" },
-    { type: "function_call", call_id: "call_1", name: "lookup", arguments: "{\"q\":1}" },
+    { type: "function_call", call_id: "call_1", name: "lookup", arguments: '{"q":1}' },
     { type: "function_call_output", call_id: "call_1", output: "found" },
   ]);
   assert.equal("max_tokens" in body, false);
@@ -106,9 +106,7 @@ test("chatToCodex maps tools, tool choice, reasoning effort, and structured outp
     prompt_cache_key: "tenant-a",
   });
   assert.equal(body.instructions, CODEX_DEFAULT_INSTRUCTIONS);
-  assert.deepEqual(body.tools, [
-    { type: "function", name: "weather", parameters: { type: "object" }, description: "Forecast", strict: true },
-  ]);
+  assert.deepEqual(body.tools, [{ type: "function", name: "weather", parameters: { type: "object" }, description: "Forecast", strict: true }]);
   assert.deepEqual(body.tool_choice, { type: "function", name: "weather" });
   assert.equal(body.parallel_tool_calls, false);
   assert.deepEqual(body.reasoning, { effort: "xhigh", summary: "auto" });
@@ -140,7 +138,10 @@ test("Codex stream events become chat completion chunks with usage", () => {
   assert.deepEqual(last.usage, chatUsageFromResponses(completed.response.usage));
   assert.equal((last.usage as JsonMap).prompt_tokens, 120);
   assert.deepEqual((last.usage as JsonMap).prompt_tokens_details, { cached_tokens: 100 });
-  assert.equal(chunks.every((chunk) => chunk.model === "gpt-5.5"), true);
+  assert.equal(
+    chunks.every((chunk) => chunk.model === "gpt-5.5"),
+    true,
+  );
 });
 
 test("Codex function calls stream as indexed tool call deltas", () => {
@@ -148,9 +149,13 @@ test("Codex function calls stream as indexed tool call deltas", () => {
     sse([
       { type: "response.created", response: {} },
       { type: "response.output_item.added", output_index: 1, item: { type: "function_call", call_id: "call_a", name: "lookup", arguments: "" } },
-      { type: "response.function_call_arguments.delta", output_index: 1, delta: "{\"q\":" },
+      { type: "response.function_call_arguments.delta", output_index: 1, delta: '{"q":' },
       { type: "response.function_call_arguments.delta", output_index: 1, delta: "1}" },
-      { type: "response.output_item.done", output_index: 1, item: { type: "function_call", call_id: "call_a", name: "lookup", arguments: "{\"q\":1}" } },
+      {
+        type: "response.output_item.done",
+        output_index: 1,
+        item: { type: "function_call", call_id: "call_a", name: "lookup", arguments: '{"q":1}' },
+      },
       { type: "response.output_item.done", output_index: 2, item: { type: "function_call", call_id: "call_b", name: "other", arguments: "{}" } },
       completed,
     ]),
@@ -158,7 +163,7 @@ test("Codex function calls stream as indexed tool call deltas", () => {
   const calls = chunks.flatMap((chunk) => (delta(chunk).tool_calls as JsonMap[] | undefined) ?? []);
   assert.deepEqual(calls, [
     { index: 0, function: { name: "lookup", arguments: "" }, id: "call_a", type: "function" },
-    { index: 0, function: { arguments: "{\"q\":" } },
+    { index: 0, function: { arguments: '{"q":' } },
     { index: 0, function: { arguments: "1}" } },
     { index: 1, function: { name: "other", arguments: "{}" }, id: "call_b", type: "function" },
   ]);

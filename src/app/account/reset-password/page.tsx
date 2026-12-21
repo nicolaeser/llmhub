@@ -1,18 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Description,
-  FieldError,
-  Form,
-  Input,
-  Label,
-  Spinner,
-  TextField,
-  toast,
-} from "@heroui/react";
+import { Alert, Button, Description, FieldError, Form, Input, Label, Spinner, TextField, toast } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/routing";
 import AccountShell from "@/app/account/_components/account-shell";
@@ -62,9 +51,7 @@ export default function ResetPasswordPage() {
                 body: JSON.stringify({ token, password }),
               }).catch(() => null);
               if (!response?.ok) {
-                const body = response
-                  ? ((await response.json().catch(() => ({}))) as { code?: string })
-                  : {};
+                const body = response ? ((await response.json().catch(() => ({}))) as { code?: string }) : {};
                 const code = body.code ?? "REQUEST_FAILED";
                 toast.danger(code === "INVALID_TOKEN" ? t("invalid") : errorText(code));
                 return;
@@ -89,12 +76,7 @@ export default function ResetPasswordPage() {
             <Description>{t("rules")}</Description>
             <FieldError />
           </TextField>
-          <Button
-            type="submit"
-            fullWidth
-            size="lg"
-            isPending={pending}
-          >
+          <Button type="submit" fullWidth size="lg" isPending={pending}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : null}

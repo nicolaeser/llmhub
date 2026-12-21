@@ -1,7 +1,7 @@
 import { gateway, groupRow, MODEL, resetGateway, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { forgetMediaCatalog, loadMediaCatalog, mediaModelFor } from "@/lib/gateway/media/media-catalog";
 import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
@@ -158,7 +158,7 @@ test("setting and clearing an operator price validates, audits, and answers the 
     assert.equal(saved.pricing.source, "operator");
     assert.deepEqual(saved.pricing.rates, [{ unit: "image", price: 0.05, match: { size: "1024x1024" } }]);
     const [upsert] = recordedDb.called("MediaPrice", "upsert");
-    assert.deepEqual((upsert?.data as { create: JsonMap }).create.updatedBy, "u1");
+    assert.deepEqual((upsert!.data as { create: JsonMap }).create.updatedBy, "u1");
     const audits = recordedDb.called("GatewayAuditLog", "create").map((call) => call.data as JsonMap);
     assert.equal(audits.at(-1)?.action, "media_price.create");
     assert.equal(audits.at(-1)?.objectId, "imagen");
@@ -236,7 +236,10 @@ test("output_modalities lists only permitted media models of the asked modalitie
   const unfiltered = await listModels("?output_modalities=text,image");
   assert.ok(unfiltered.some((entry) => entry.id === MODEL));
   gateway.key = virtualKeyRow({ models: ["painter"] });
-  assert.deepEqual((await listModels("?output_modalities=image")).map((entry) => entry.id), ["painter"]);
+  assert.deepEqual(
+    (await listModels("?output_modalities=image")).map((entry) => entry.id),
+    ["painter"],
+  );
 });
 
 test("retrieving a media model adds its media fields", async () => {
@@ -262,7 +265,16 @@ test("discovery keeps reported modalities and leaves models without them unchang
   assert.deepEqual(reportedModalities({ id: "gpt-4o" }), {});
   const stored = [
     { id: "a", name: "A", ownedBy: "x", contextLength: 0, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none" },
-    { id: "b", name: "B", ownedBy: "x", contextLength: 0, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none", outputModalities: ["image"] },
+    {
+      id: "b",
+      name: "B",
+      ownedBy: "x",
+      contextLength: 0,
+      costInputPer1k: 0,
+      costOutputPer1k: 0,
+      priceSource: "none",
+      outputModalities: ["image"],
+    },
   ];
   const read = discoveredOf(stored);
   assert.equal("outputModalities" in read[0]!, false);

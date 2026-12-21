@@ -102,7 +102,10 @@ export const googleDriveConnector: SyncConnector = {
     }
     const parent = folderId || driveId;
     const response = jsonOf(
-      await ctx.http.request(filesUrl(driveId, `${quoted(parent)} in parents and mimeType = '${FOLDER_TYPE}' and trashed = false`, "", BROWSE_LIMIT), { headers }),
+      await ctx.http.request(
+        filesUrl(driveId, `${quoted(parent)} in parents and mimeType = '${FOLDER_TYPE}' and trashed = false`, "", BROWSE_LIMIT),
+        { headers },
+      ),
     );
     return listOf(response.files).map((file): BrowseEntry => ({
       id: textOf(file.id),
@@ -117,18 +120,24 @@ export const googleDriveConnector: SyncConnector = {
   async listPage(ctx, source, state) {
     const saved = recordOf(state);
     const driveId = textOf(source.driveId);
-    const queue: Folder[] = state === null ? [{ id: rootFolder(source), path: "" }] : listOf(saved.queue).map((entry) => ({ id: textOf(entry.id), path: textOf(entry.path) }));
+    const queue: Folder[] =
+      state === null
+        ? [{ id: rootFolder(source), path: "" }]
+        : listOf(saved.queue).map((entry) => ({ id: textOf(entry.id), path: textOf(entry.path) }));
     let visited = typeof saved.visited === "number" ? saved.visited : 0;
     const current = queue[0];
     if (!current) return { items: [], next: null };
     const pageToken = textOf(saved.pageToken);
     const response = jsonOf(
-      await ctx.http.request(filesUrl(driveId, `${quoted(current.id)} in parents and trashed = false`, pageToken, PAGE_SIZE), { headers: await authorized(ctx) }),
+      await ctx.http.request(filesUrl(driveId, `${quoted(current.id)} in parents and trashed = false`, pageToken, PAGE_SIZE), {
+        headers: await authorized(ctx),
+      }),
     );
     const items: SyncItem[] = [];
     for (const file of listOf(response.files)) {
       if (textOf(file.mimeType) === FOLDER_TYPE) {
-        if (visited + queue.length < MAX_FOLDERS) queue.push({ id: textOf(file.id), path: current.path ? `${current.path}/${textOf(file.name)}` : textOf(file.name) });
+        if (visited + queue.length < MAX_FOLDERS)
+          queue.push({ id: textOf(file.id), path: current.path ? `${current.path}/${textOf(file.name)}` : textOf(file.name) });
         continue;
       }
       const item = driveItem(file, current.path);

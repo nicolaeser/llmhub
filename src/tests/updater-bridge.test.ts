@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { settingTable } from "./support/setting-table";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { claimCommand, clearCommand } from "@/lib/updates/updater-store";
 import { receiveUpdaterReport, requestUpdaterCommand } from "@/lib/updates/updater";
@@ -11,10 +11,21 @@ import type { StoredUpdaterStatus, UpdaterCommand } from "@/types/updates";
 
 function status(): StoredUpdaterStatus {
   return {
-    version: "test", state: "idle", issue: null, image: null, tag: null,
-    pinned: false, targets: 1, currentDigest: null, latestDigest: null,
-    available: false, checkedAt: null, failedDigest: null, lastResult: null,
-    ackCommandId: null, seenAt: new Date().toISOString(),
+    version: "test",
+    state: "idle",
+    issue: null,
+    image: null,
+    tag: null,
+    pinned: false,
+    targets: 1,
+    currentDigest: null,
+    latestDigest: null,
+    available: false,
+    checkedAt: null,
+    failedDigest: null,
+    lastResult: null,
+    ackCommandId: null,
+    seenAt: new Date().toISOString(),
   };
 }
 
@@ -29,10 +40,16 @@ function store(initial: Record<string, string> = {}, onWrite?: (rows: Map<string
 }
 
 const manager: AuthenticatedSession = {
-  error: false, sessionId: "bridge-session",
+  error: false,
+  sessionId: "bridge-session",
   user: { id: "operator", orgId: null } as AuthenticatedSession["user"],
-  isOwner: false, role: null, permissions: ["settings:manage"], secondFactor: "TOTP",
-  ipAddress: null, userAgent: null, workspaceOrgId: null,
+  isOwner: false,
+  role: null,
+  permissions: ["settings:manage"],
+  secondFactor: "TOTP",
+  ipAddress: null,
+  userAgent: null,
+  workspaceOrgId: null,
 };
 
 test("concurrent requests retain one command and one audit instead of replacing each other", async () => {
@@ -70,7 +87,8 @@ test("acknowledging an old command returns its concurrently queued successor", a
   const next = command("command-successor");
   const rows = store({ updater_command: JSON.stringify(old) }, (rows) => rows.set("updater_command", JSON.stringify(next)));
   assert.deepEqual(await receiveUpdaterReport({ ...status(), ackCommandId: old.id }), {
-    auto: false, command: { id: next.id, action: next.action },
+    auto: false,
+    command: { id: next.id, action: next.action },
   });
   assert.deepEqual(JSON.parse(rows.get("updater_command")!), next);
 });
@@ -84,7 +102,10 @@ test("expired commands are cleared and cannot be returned to the agent", async (
 
 test("unauthorized commands fail before any database access", async () => {
   store();
-  await assert.rejects(runAsPrincipal({ ...manager, permissions: [] }, () => requestUpdaterCommand("update")), /FORBIDDEN/);
+  await assert.rejects(
+    runAsPrincipal({ ...manager, permissions: [] }, () => requestUpdaterCommand("update")),
+    /FORBIDDEN/,
+  );
   assert.equal(recordedDb.calls.length, 0);
 });
 
@@ -104,15 +125,24 @@ test("new requests replace expired commands but reject disconnected or pinned up
   assert.notEqual(saved.id, expired.id);
   assert.equal(saved.action, "update");
   store({ updater_status: JSON.stringify({ ...status(), pinned: true }) });
-  await assert.rejects(runAsPrincipal(manager, () => requestUpdaterCommand("update")), /UPDATER_PINNED/);
+  await assert.rejects(
+    runAsPrincipal(manager, () => requestUpdaterCommand("update")),
+    /UPDATER_PINNED/,
+  );
   store({ updater_status: JSON.stringify({ ...status(), seenAt: new Date(0).toISOString() }) });
-  await assert.rejects(runAsPrincipal(manager, () => requestUpdaterCommand("check")), /UPDATER_OFFLINE/);
+  await assert.rejects(
+    runAsPrincipal(manager, () => requestUpdaterCommand("check")),
+    /UPDATER_OFFLINE/,
+  );
 });
 
 test("progress survives the stored report and console view round trip", async () => {
   const progress = {
-    startedAt: new Date().toISOString(), phaseStartedAt: new Date().toISOString(),
-    service: "app", completed: 1, total: 3,
+    startedAt: new Date().toISOString(),
+    phaseStartedAt: new Date().toISOString(),
+    service: "app",
+    completed: 1,
+    total: 3,
   };
   const rows = store();
   await receiveUpdaterReport({ ...status(), progress });
@@ -121,12 +151,25 @@ test("progress survives the stored report and console view round trip", async ()
 });
 
 test("manual migration recovery refuses new commands without queueing them", async () => {
-  const rows = store({ updater_status: JSON.stringify({ ...status(), state: "failed", progress: {
-    startedAt: new Date().toISOString(), phaseStartedAt: new Date().toISOString(),
-    service: "app", completed: 0, total: 1, startup: "manual_recovery",
-  } }) });
+  const rows = store({
+    updater_status: JSON.stringify({
+      ...status(),
+      state: "failed",
+      progress: {
+        startedAt: new Date().toISOString(),
+        phaseStartedAt: new Date().toISOString(),
+        service: "app",
+        completed: 0,
+        total: 1,
+        startup: "manual_recovery",
+      },
+    }),
+  });
   for (const action of ["check", "update"]) {
-    await assert.rejects(runAsPrincipal(manager, () => requestUpdaterCommand(action)), /UPDATER_RECOVERY_REQUIRED/);
+    await assert.rejects(
+      runAsPrincipal(manager, () => requestUpdaterCommand(action)),
+      /UPDATER_RECOVERY_REQUIRED/,
+    );
   }
   assert.equal(rows.has("updater_command"), false);
   assert.equal(recordedDb.called("GatewayAuditLog", "create").length, 0);

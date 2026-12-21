@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import {
   addCrawlUrls,
@@ -37,13 +37,18 @@ function answer(req: IncomingMessage, res: ServerResponse) {
     res.end(body);
   };
   if (url.pathname.startsWith("/slow/")) {
-    if (url.pathname === "/slow/") send(200, "text/html", page("Slow", '<p>Slow start page with links to wait on for a while.</p><a href="/slow/wait.html">wait</a>'));
+    if (url.pathname === "/slow/")
+      send(200, "text/html", page("Slow", '<p>Slow start page with links to wait on for a while.</p><a href="/slow/wait.html">wait</a>'));
     else hanging.push({ path: url.pathname, res, closed: new Promise((resolve) => res.on("close", () => resolve())) });
     return;
   }
   if (req.headers.authorization !== `Bearer ${token}`) return send(401, "text/plain", "no");
   if (url.pathname === "/docs/") {
-    return send(200, "text/html", page("Docs", `<p>Start page of the node API. The key ${token} is never stored.</p><a href="/openapi.json">spec</a>`));
+    return send(
+      200,
+      "text/html",
+      page("Docs", `<p>Start page of the node API. The key ${token} is never stored.</p><a href="/openapi.json">spec</a>`),
+    );
   }
   if (url.pathname === "/docs/nodes.html") {
     return send(
@@ -57,23 +62,29 @@ function answer(req: IncomingMessage, res: ServerResponse) {
     );
   }
   if (url.pathname === "/docs/flaky.html") {
-    return flakyUp ? send(200, "text/html", page("Flaky", "<p>Back again after the outage and readable now.</p>")) : send(404, "text/plain", "gone");
+    return flakyUp
+      ? send(200, "text/html", page("Flaky", "<p>Back again after the outage and readable now.</p>"))
+      : send(404, "text/plain", "gone");
   }
   if (url.pathname === "/docs/extra.html") return send(200, "text/html", page("Extra", "<p>Only reachable when added by hand later on.</p>"));
   if (url.pathname === "/openapi.json") {
-    return send(200, "application/json", JSON.stringify({ openapi: "3.0.0", info: { title: "Nodes", version: "1" }, paths: { "/nodes": { get: { responses: {} } } } }));
+    return send(
+      200,
+      "application/json",
+      JSON.stringify({ openapi: "3.0.0", info: { title: "Nodes", version: "1" }, paths: { "/nodes": { get: { responses: {} } } } }),
+    );
   }
   send(404, "text/plain", "missing");
 }
 
 const server = createServer(answer);
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   for (const entry of hanging) entry.res.destroy();
   await new Promise((resolve) => setTimeout(resolve, 300));
   await data.cleanup();
@@ -100,7 +111,10 @@ test("a docs crawl runs as a background job, reports every page, and can be retr
   const other = await data.user();
   const actor = { userId: owner.id };
   const id = await startCrawl(
-    { links: [link("/docs/#/nodes")], pages: [{ name: "notes.md", kind: "file", text: "Uploaded notes about POST /api2/json/nodes/{node}/qemu." }] },
+    {
+      links: [link("/docs/#/nodes")],
+      pages: [{ name: "notes.md", kind: "file", text: "Uploaded notes about POST /api2/json/nodes/{node}/qemu." }],
+    },
     actor,
   );
   const stored = await db.orm.public.McpDocsCrawl.where({ id }).first();
@@ -125,14 +139,26 @@ test("a docs crawl runs as a background job, reports every page, and can be retr
   assert.doesNotMatch(start!.text, new RegExp(token));
   assert.doesNotMatch(start!.text, /Footer/);
   const nodes = await readCrawlPage(id, actor, `${origin}/docs/nodes.html`);
-  assert.deepEqual(nodes!.sections.map((section) => section.anchor), ["nodes", "list-nodes"]);
+  assert.deepEqual(
+    nodes!.sections.map((section) => section.anchor),
+    ["nodes", "list-nodes"],
+  );
   assert.equal(nodes!.hints[0]!.path, "/api2/json/nodes/{node}/status");
   const hints = await crawlEndpointHints(id, actor);
-  assert.deepEqual(hints!.map((hint) => `${hint.method} ${hint.path}`).sort(), ["GET /api2/json/nodes/{node}/status", "POST /api2/json/nodes/{node}/qemu"]);
+  assert.deepEqual(hints!.map((hint) => `${hint.method} ${hint.path}`).sort(), [
+    "GET /api2/json/nodes/{node}/status",
+    "POST /api2/json/nodes/{node}/qemu",
+  ]);
   const specs = await crawlSpecs(id, actor);
-  assert.deepEqual(specs!.map((spec) => [spec.url, spec.title]), [[`${origin}/openapi.json`, "Nodes"]]);
+  assert.deepEqual(
+    specs!.map((spec) => [spec.url, spec.title]),
+    [[`${origin}/openapi.json`, "Nodes"]],
+  );
   const uploads = await listCrawlPages(id, actor, { query: "notes" });
-  assert.deepEqual(uploads!.pages.map((entry) => [entry.url, entry.kind, entry.status]), [["upload:1/notes.md", "file", "indexed"]]);
+  assert.deepEqual(
+    uploads!.pages.map((entry) => [entry.url, entry.kind, entry.status]),
+    [["upload:1/notes.md", "file", "indexed"]],
+  );
   const paged = await listCrawlPages(id, actor, { limit: 2 });
   assert.equal(paged!.pages.length, 2);
   const rest = await listCrawlPages(id, actor, { limit: 500, cursor: paged!.next! });

@@ -17,16 +17,7 @@ import {
   newKeyDraft,
 } from "@/lib/keys/draft";
 import type { ActionFail } from "@/types/actions";
-import type {
-  IssuedKey,
-  KeyBindingKind,
-  KeyCreateInput,
-  KeyDraft,
-  KeyOptions,
-  KeyPreset,
-  KeyUpdateInput,
-  VirtualKeyView,
-} from "@/types/keys";
+import type { IssuedKey, KeyBindingKind, KeyCreateInput, KeyDraft, KeyOptions, KeyPreset, KeyUpdateInput, VirtualKeyView } from "@/types/keys";
 import type { BudgetInput, BudgetResult } from "@/types/structure";
 import AccessWindowFields from "./access-window-fields";
 import {

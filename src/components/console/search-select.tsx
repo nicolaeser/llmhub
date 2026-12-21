@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  Autocomplete,
-  Description,
-  EmptyState,
-  Label,
-  ListBox,
-  SearchField,
-  useFilter,
-} from "@heroui/react";
+import { Autocomplete, Description, EmptyState, Label, ListBox, SearchField, useFilter } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { PickerItem } from "@/types/console";
@@ -82,11 +74,7 @@ export default function SearchSelect({
           </SearchField>
           <ListBox aria-label={label} renderEmptyState={() => <EmptyState>{t("noResults")}</EmptyState>}>
             {items.map((item) => (
-              <ListBox.Item
-                key={item.id}
-                id={item.id}
-                textValue={item.detail ? `${item.label} ${item.detail}` : item.label}
-              >
+              <ListBox.Item key={item.id} id={item.id} textValue={item.detail ? `${item.label} ${item.detail}` : item.label}>
                 <div className="flex min-w-0 flex-col">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate">{item.label}</span>

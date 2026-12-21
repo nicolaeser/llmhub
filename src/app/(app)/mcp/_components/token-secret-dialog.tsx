@@ -29,9 +29,7 @@ function tokenEndpoints(token: Pick<McpTokenView, "servers" | "knowledgeBases" |
       target: { kind: "kb" as const, storeId: base.id },
       icon: LibraryBig,
     })),
-    ...(token.systemPermissions.length
-      ? [{ id: "system", title: systemTitle, target: { kind: "system" as const }, icon: ShieldCheck }]
-      : []),
+    ...(token.systemPermissions.length ? [{ id: "system", title: systemTitle, target: { kind: "system" as const }, icon: ShieldCheck }] : []),
   ];
 }
 

@@ -5,11 +5,7 @@ import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, seesAllSpend, spendScope } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
-import {
-  findRequestLogDetail,
-  requestLogLabels,
-  requestLogRow,
-} from "@/lib/gateway/request-logs/request-log-detail";
+import { findRequestLogDetail, requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
 import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
 import { auditLogWhere, requestLogWhere, spendEventWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { keyBudgetUsage } from "@/lib/tenancy/budgets";
@@ -56,7 +52,11 @@ export async function loadLogs(input?: { page?: number; pageSize?: number; filte
   const actorIds = [...new Set(audit.map((row) => row.actor))];
   const [names, actors] = await Promise.all([
     requestLogLabels(requests),
-    actorIds.length ? db.orm.public.User.select("id", "username").where((user) => user.id.in(actorIds)).all() : [],
+    actorIds.length
+      ? db.orm.public.User.select("id", "username")
+          .where((user) => user.id.in(actorIds))
+          .all()
+      : [],
   ]);
   const actorNames = new Map(actors.map((user) => [user.id, user.username]));
   return {

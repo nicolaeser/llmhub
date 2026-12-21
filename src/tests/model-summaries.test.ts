@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { groupMatches, groupSummary, type SummaryRoute } from "@/app/(app)/models/_components/group-summary";
 import { presetMatches, presetSummary } from "@/app/(app)/models/_components/preset-summary";
 import type { ModelPolicy, ProviderPolicy, TemplateRules } from "@/types/model-templates";
@@ -58,10 +58,7 @@ test("group summary counts named endpoints and keeps unique targets", () => {
 });
 
 test("group summary reports a group without endpoints", () => {
-  const summary = groupSummary(
-    { deployments: [], strategy: "priority", fallbackGroups: [], overflowGroup: "", billingMode: "nope" },
-    nameOf,
-  );
+  const summary = groupSummary({ deployments: [], strategy: "priority", fallbackGroups: [], overflowGroup: "", billingMode: "nope" }, nameOf);
   assert.equal(summary.spread, "none");
   assert.equal(summary.billing, "routed");
   assert.equal(groupMatches({ alias: "gpt-4o", vendor: "openai", displayName: "" }, ["OpenAI API"], "api"), true);

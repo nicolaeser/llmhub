@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { settingTable } from "./support/setting-table";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 
@@ -31,12 +31,13 @@ test("the global PII policy is validated before it is stored", async () => {
     { enabled: true, mode: "mask", output: true, entities: ["x".repeat(65)] },
     null,
   ]) {
-    await assert.rejects(runAsPrincipal(manager, () => savePii(invalid)), /VALIDATION/);
+    await assert.rejects(
+      runAsPrincipal(manager, () => savePii(invalid)),
+      /VALIDATION/,
+    );
   }
   assert.equal(audits().length, 0);
-  const saved = await runAsPrincipal(manager, () =>
-    savePii({ enabled: true, mode: "block", output: false, entities: ["EMAIL_ADDRESS"] }),
-  );
+  const saved = await runAsPrincipal(manager, () => savePii({ enabled: true, mode: "block", output: false, entities: ["EMAIL_ADDRESS"] }));
   assert.deepEqual(saved.pii, {
     enabled: true,
     mode: "block",
@@ -51,9 +52,7 @@ test("the global PII policy is validated before it is stored", async () => {
 test("saving the global PII policy needs settings:manage", async () => {
   const { savePii } = await import("@/lib/settings/guardrail-policies");
   await assert.rejects(
-    runAsPrincipal(operator(["settings:read"]), () =>
-      savePii({ enabled: true, mode: "mask", output: true, entities: [] }),
-    ),
+    runAsPrincipal(operator(["settings:read"]), () => savePii({ enabled: true, mode: "mask", output: true, entities: [] })),
     /FORBIDDEN/,
   );
 });

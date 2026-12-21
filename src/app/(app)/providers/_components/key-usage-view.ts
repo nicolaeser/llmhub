@@ -103,9 +103,7 @@ export function barSegments(window: WindowView, ranks: Map<string, number>, name
 }
 
 function windowRanks(window: WindowView): Map<string, number> {
-  const ordered = [...window.slices].sort(
-    (a, b) => b.percent - a.percent || b.requests - a.requests || a.keyId.localeCompare(b.keyId),
-  );
+  const ordered = [...window.slices].sort((a, b) => b.percent - a.percent || b.requests - a.requests || a.keyId.localeCompare(b.keyId));
   return new Map(ordered.map((slice, rank) => [slice.keyId, rank]));
 }
 
@@ -125,9 +123,7 @@ export function barSpans(percents: number[]): BarSpan[] {
   for (;;) {
     const open = values.reduce((sum, value, index) => (floored.has(index) ? sum : sum + value), 0);
     scale = open > 0 ? (FULL_PERCENT - floor * floored.size) / open : 0;
-    const short = values.flatMap((value, index) =>
-      value > 0 && !floored.has(index) && value * scale < floor ? [index] : [],
-    );
+    const short = values.flatMap((value, index) => (value > 0 && !floored.has(index) && value * scale < floor ? [index] : []));
     if (short.length === 0) break;
     short.forEach((index) => floored.add(index));
   }

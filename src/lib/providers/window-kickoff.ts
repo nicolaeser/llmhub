@@ -117,7 +117,10 @@ async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
     .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt", "kickoffAt", "version"))
     .all();
   const groups = await kickoffGroups([...models.values()]);
-  const cooling = await cooldownEnds([...groups.values()].flatMap((group) => group.mapped.map((dep) => dep.id)), now);
+  const cooling = await cooldownEnds(
+    [...groups.values()].flatMap((group) => group.mapped.map((dep) => dep.id)),
+    now,
+  );
   const due: KickoffTarget[] = [];
   for (const account of accounts) {
     const model = models.get(account.kind)!;
@@ -161,9 +164,7 @@ async function sendKickoff(target: KickoffTarget): Promise<boolean> {
 
 export async function runWindowKickoffs(now = Date.now()): Promise<number> {
   const due = await dueKickoffs(now);
-  const sent = await Promise.all(
-    due.map(async (target) => ((await claimKickoff(target, now)) ? sendKickoff(target) : false)),
-  );
+  const sent = await Promise.all(due.map(async (target) => ((await claimKickoff(target, now)) ? sendKickoff(target) : false)));
   return sent.filter(Boolean).length;
 }
 
@@ -229,5 +230,5 @@ export async function testWindowKickoff(input: { id: string; model: string; last
     objectId: input.id,
     after: { model: target.model, sent },
   });
-  return { result: sent ? "sent" as const : "failed" as const, view: (await inspectKickoff(input.id)).view };
+  return { result: sent ? ("sent" as const) : ("failed" as const), view: (await inspectKickoff(input.id)).view };
 }

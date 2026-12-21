@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   KNOWLEDGE_CLIENTS,
   knowledgeCallRequest,
@@ -60,9 +60,15 @@ test("MCP snippets add one entry per picked knowledge base, or the all-knowledge
   );
   assert.equal(codeOf("codex", "key", { ...values, shell: "windows" }), `$env:LLMHUB_API_KEY = "${values.key}"`);
   const fields = knowledgeGuide("mcpClient", values).steps.find((step) => step.id === "fields")?.fields;
-  assert.deepEqual(fields?.map((field) => field.value), ["kb-product-docs", docs, "kb-hr", hr, "Authorization", `Bearer ${values.key}`]);
+  assert.deepEqual(
+    fields?.map((field) => field.value),
+    ["kb-product-docs", docs, "kb-hr", hr, "Authorization", `Bearer ${values.key}`],
+  );
   const single = knowledgeGuide("mcpClient", { ...values, stores: [] }).steps.find((step) => step.id === "fields")?.fields;
-  assert.deepEqual(single?.map((field) => field.value), [all, "Authorization", `Bearer ${values.key}`]);
+  assert.deepEqual(
+    single?.map((field) => field.value),
+    [all, "Authorization", `Bearer ${values.key}`],
+  );
   const call = knowledgeCallRequest(values, "search_knowledge");
   assert.match(call, /^curl https:\/\/hub\.example\/api\/v1\/mcpkb\/vs_docs \\/);
   const body = JSON.parse(/-d '(.+)'$/m.exec(call)![1]!) as { method: string; params: { name: string } };
@@ -107,7 +113,11 @@ test("the playground adds the knowledge tool, strips sources from requests, and 
     "",
   ].join("\n");
   const found: unknown[] = [];
-  const text = await readAssistantStream(new Response(lines), () => undefined, (sources) => found.push(sources));
+  const text = await readAssistantStream(
+    new Response(lines),
+    () => undefined,
+    (sources) => found.push(sources),
+  );
   assert.equal(text, "Trains are fine.");
   assert.deepEqual(found, [[source]]);
 });

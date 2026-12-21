@@ -25,14 +25,7 @@ import { companyAlias, companyHref, companyTabOf } from "@/lib/tenancy/company-v
 import { usageHref } from "@/lib/usage/usage-query";
 import type { KeyChoices, KeyPreset } from "@/types/keys";
 import type { PolicyOverrideSummary } from "@/types/guardrails";
-import type {
-  BudgetResult,
-  BudgetTarget,
-  CompanyTab,
-  SetupStep,
-  StructurePayload,
-  TenancyKind,
-} from "@/types/structure";
+import type { BudgetResult, BudgetTarget, CompanyTab, SetupStep, StructurePayload, TenancyKind } from "@/types/structure";
 import { useConsoleScope } from "../../_components/console-scope";
 import {
   addBoostAction,
@@ -162,15 +155,7 @@ export default function CompanyDetail({ orgId, back }: { orgId: string; back?: P
   if (!data) {
     if (!knownAlias && page.error === null) return <PageLoading header tabs stats={4} layout="panels" />;
     return (
-      <PageStatus
-        icon={Building2}
-        title={knownAlias ?? t("detail.fallbackTitle")}
-        back={back}
-        state={page}
-        tabs
-        stats={4}
-        layout="panels"
-      />
+      <PageStatus icon={Building2} title={knownAlias ?? t("detail.fallbackTitle")} back={back} state={page} tabs stats={4} layout="panels" />
     );
   }
 
@@ -357,28 +342,14 @@ export default function CompanyDetail({ orgId, back }: { orgId: string; back?: P
     {
       id: "people",
       label: t("tabs", { tab: "people" }),
-      panel: (
-        <PeopleTab
-          data={data}
-          flags={flags}
-          focus={shownFocus}
-          onAdd={() => openNode("member", null)}
-          onAction={onNodeAction}
-        />
-      ),
+      panel: <PeopleTab data={data} flags={flags} focus={shownFocus} onAdd={() => openNode("member", null)} onAction={onNodeAction} />,
     },
     ...(data.canSeeKeys
       ? [
           {
             id: "keys",
             label: t("tabs", { tab: "keys" }),
-            panel: (
-              <KeysTab
-                data={data}
-                creating={creatingKey}
-                onCreate={data.canCreateKeys ? () => createKey(null) : null}
-              />
-            ),
+            panel: <KeysTab data={data} creating={creatingKey} onCreate={data.canCreateKeys ? () => createKey(null) : null} />,
           },
         ]
       : []),
@@ -403,9 +374,7 @@ export default function CompanyDetail({ orgId, back }: { orgId: string; back?: P
           {
             id: "integrations",
             label: t("tabs", { tab: "integrations" }),
-            panel: (
-              <McpConnectionsCard orgId={org.id} load={loadCompanyMcpAction} />
-            ),
+            panel: <McpConnectionsCard orgId={org.id} load={loadCompanyMcpAction} />,
           },
         ]
       : []),
@@ -422,9 +391,7 @@ export default function CompanyDetail({ orgId, back }: { orgId: string; back?: P
               people={data.members}
               canReport={data.canReport}
               mailEnabled={data.mailEnabled}
-              onChange={(reports) =>
-                setData((current) => ({ ...current, reports: reports.filter((row) => row.orgId === orgId) }))
-              }
+              onChange={(reports) => setData((current) => ({ ...current, reports: reports.filter((row) => row.orgId === orgId) }))}
             />
           ) : null}
           <LabelKeysCard

@@ -3,12 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
-import {
-  appRequestCookieOptions,
-  APP_REQUEST_COOKIE,
-  clearedSessionCookieOptions,
-  SESSION_COOKIE,
-} from "@/lib/auth/cookie";
+import { appRequestCookieOptions, APP_REQUEST_COOKIE, clearedSessionCookieOptions, SESSION_COOKIE } from "@/lib/auth/cookie";
 import { requireAppSession } from "@/lib/auth/guards";
 import {
   providerById,
@@ -20,24 +15,13 @@ import {
   soleReadyProvider,
 } from "@/lib/auth/identity-providers";
 import { localSignInAccess } from "@/lib/auth/local-sign-in";
-import {
-  buildAuthorizationUrl,
-  exchangeOidcGrant,
-  fetchOidcDiscovery,
-  oidcStateCookieOptions,
-  signOidcState,
-} from "@/lib/auth/oidc";
+import { buildAuthorizationUrl, exchangeOidcGrant, fetchOidcDiscovery, oidcStateCookieOptions, signOidcState } from "@/lib/auth/oidc";
 import { withReturnQuery } from "@/lib/auth/return-path";
 import { recordSecurityEvent } from "@/lib/auth/security-events";
 import { getSession } from "@/lib/auth/session";
 import { APP_PLATFORMS } from "@/lib/auth/session-kind";
 import { appSignIn } from "@/lib/auth/sign-in-transport";
-import {
-  recordSsoSession,
-  sessionProvider,
-  SSO_REFUSAL_ENDS_ACCESS,
-  SSO_REFUSAL_ENDS_SESSION,
-} from "@/lib/auth/sso-sessions";
+import { recordSsoSession, sessionProvider, SSO_REFUSAL_ENDS_ACCESS, SSO_REFUSAL_ENDS_SESSION } from "@/lib/auth/sso-sessions";
 import { signInWithSso, SsoError } from "@/lib/auth/sso-user";
 import { digest, open, pkceChallenge, randomToken, seal } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -47,14 +31,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { appAccessEnabled, mobileAppSettings, roleAllowed } from "@/lib/settings/mobile-app";
 import { APP_CALLBACK_URI, appAuthorizeQuerySchema } from "@/schemas/app/authorize";
-import type {
-  AppConfirmation,
-  AppConfirmationProblem,
-  AppReturnError,
-  AppReturnResult,
-  AppSessionGrant,
-  StoredAppGrant,
-} from "@/types/app-api";
+import type { AppConfirmation, AppConfirmationProblem, AppReturnError, AppReturnResult, AppSessionGrant, StoredAppGrant } from "@/types/app-api";
 import type { OidcGrant } from "@/types/auth";
 import type { ProviderSettings } from "@/types/identity-providers";
 import type { SessionFactor } from "@/types/security";
@@ -130,12 +107,7 @@ async function appSessionProvider(sessionId: string): Promise<ProviderSettings |
   return link ? providerForStoredLink(link, await readyProviders()) : null;
 }
 
-async function oidcRedirect(
-  state: string,
-  silent: boolean,
-  provider: ProviderSettings | null,
-  requestToken?: string,
-): Promise<NextResponse> {
+async function oidcRedirect(state: string, silent: boolean, provider: ProviderSettings | null, requestToken?: string): Promise<NextResponse> {
   if (!provider) {
     if (requestToken) {
       await db.orm.public.AppAuthorization.where({ requestHash: digest(requestToken) }).deleteAndCount();
@@ -290,15 +262,9 @@ export async function finishAppSso(
     throw err;
   }
   if (recheck) {
-    const linked = await db.orm.public.SsoSession.where({ sessionId: recheck })
-      .select("issuer", "subject", "providerId")
-      .first();
+    const linked = await db.orm.public.SsoSession.where({ sessionId: recheck }).select("issuer", "subject", "providerId").first();
     const sameProvider = linked ? (await providerForStoredLink(linked, [provider]))?.id === provider.id : false;
-    const same =
-      sameProvider &&
-      linked?.issuer === grant.identity.issuer &&
-      linked.subject === grant.identity.subject &&
-      user.id === row.userId;
+    const same = sameProvider && linked?.issuer === grant.identity.issuer && linked.subject === grant.identity.subject && user.id === row.userId;
     if (!same || user.blocked) {
       if (row.userId) await revokeAppSession(recheck, row.userId);
       return refuse("access_denied");
@@ -478,8 +444,7 @@ export async function exchangeAppCode(input: {
 
 export async function startSsoRecheck(input: { codeChallenge: string; state: string }) {
   const principal = await requireAppSession();
-  if (principal.secondFactor !== "SSO")
-    throw new ApiProblem("FORBIDDEN", "only identity-provider app sessions are re-checked");
+  if (principal.secondFactor !== "SSO") throw new ApiProblem("FORBIDDEN", "only identity-provider app sessions are re-checked");
   const session = await db.orm.public.Session.where({ id: principal.sessionId })
     .select("deviceName", "platform", "installationId", "appVersion")
     .first();

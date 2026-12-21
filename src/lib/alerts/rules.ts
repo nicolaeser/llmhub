@@ -191,10 +191,7 @@ export function latencySpike(p95: number, baseline: number, rule: TrafficAlertRu
   };
 }
 
-export function trafficScopes(
-  rows: { model: string; status: number; count: number }[],
-  limit = TRAFFIC_ALERT_MODELS,
-): TrafficScope[] {
+export function trafficScopes(rows: { model: string; status: number; count: number }[], limit = TRAFFIC_ALERT_MODELS): TrafficScope[] {
   const all = new Map<number, number>();
   const models = new Map<string, Map<number, number>>();
   for (const { model, status, count } of rows) {

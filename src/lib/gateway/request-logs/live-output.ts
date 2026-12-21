@@ -33,10 +33,7 @@ export function clipLiveOutput(entries: TranscriptEntry[]): LiveOutput {
   });
   let start = 0;
   let chars = capped.reduce((sum, entry) => sum + entry.text.length, 0);
-  while (
-    start < capped.length - 1 &&
-    (capped.length - start > LIVE_MAX_ENTRIES || chars > LIVE_MAX_CHARS)
-  ) {
+  while (start < capped.length - 1 && (capped.length - start > LIVE_MAX_ENTRIES || chars > LIVE_MAX_CHARS)) {
     chars -= capped[start]?.text.length ?? 0;
     start += 1;
     clipped = true;

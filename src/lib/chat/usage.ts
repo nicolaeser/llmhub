@@ -42,9 +42,15 @@ export function summarizeTurn(rows: readonly TurnLogRow[], expectedRounds: numbe
   const cached = rounds.reduce((sum, row) => sum + row.cacheReadTokens, 0);
   return {
     costUsd: complete && Number.isFinite(cost) ? cost : null,
-    usage: prompt + completion > 0
-      ? { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, prompt_tokens_details: { cached_tokens: cached } }
-      : null,
+    usage:
+      prompt + completion > 0
+        ? {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            total_tokens: prompt + completion,
+            prompt_tokens_details: { cached_tokens: cached },
+          }
+        : null,
   };
 }
 

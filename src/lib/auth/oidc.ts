@@ -35,8 +35,7 @@ import type {
   OidcTokenAuth,
 } from "@/types/auth";
 
-export const OIDC_STATE_COOKIE =
-  process.env.NODE_ENV === "production" ? "__Host-llmhub-oidc" : "llmhub_oidc";
+export const OIDC_STATE_COOKIE = process.env.NODE_ENV === "production" ? "__Host-llmhub-oidc" : "llmhub_oidc";
 const STATE_PURPOSES: readonly OidcStatePurpose[] = ["sign_in", "role_check", "silent", "app"];
 const OIDC_STATE_TTL_SECONDS = 600;
 const STATE_PART = /^[A-Za-z0-9_-]{16,128}$/;
@@ -76,12 +75,7 @@ export function oidcFailureFields(err: unknown): LogMeta {
 export function entraTenantIdIssuer(configured: string, discovered: string): boolean {
   const tenant = ENTRA_V2_ISSUER.exec(configured)?.[1] ?? "";
   const tenantId = ENTRA_V2_ISSUER.exec(discovered)?.[1] ?? "";
-  return (
-    Boolean(tenant) &&
-    !ENTRA_TENANT_ID.test(tenant) &&
-    !ENTRA_SHARED_TENANTS.has(tenant.toLowerCase()) &&
-    ENTRA_TENANT_ID.test(tenantId)
-  );
+  return Boolean(tenant) && !ENTRA_TENANT_ID.test(tenant) && !ENTRA_SHARED_TENANTS.has(tenant.toLowerCase()) && ENTRA_TENANT_ID.test(tenantId);
 }
 
 function assertDiscoveredIssuer(configured: string, discovered: string): void {
@@ -112,10 +106,7 @@ export function oidcBackchannelLogoutUrl(appUrl: string = env.NEXT_PUBLIC_APP_UR
   return `${appUrl.replace(/\/+$/, "")}/sso/backchannel-logout`;
 }
 
-export function resolveOidc(
-  cfg: Partial<OidcSettings> | undefined,
-  envOverride: OidcEnv = {},
-): ResolvedOidc {
+export function resolveOidc(cfg: Partial<OidcSettings> | undefined, envOverride: OidcEnv = {}): ResolvedOidc {
   const clientSecret = envOverride.clientSecret ?? env.OIDC_CLIENT_SECRET ?? "";
   return {
     enabled: Boolean(cfg?.enabled),
@@ -129,23 +120,12 @@ export function resolveOidc(
   };
 }
 
-export function oidcIsReady(
-  cfg: Partial<OidcSettings> | undefined,
-  envOverride: OidcEnv = {},
-): boolean {
+export function oidcIsReady(cfg: Partial<OidcSettings> | undefined, envOverride: OidcEnv = {}): boolean {
   const resolved = resolveOidc(cfg, envOverride);
-  return (
-    resolved.enabled &&
-    Boolean(resolved.issuer) &&
-    Boolean(resolved.clientId) &&
-    Boolean(resolved.clientSecret)
-  );
+  return resolved.enabled && Boolean(resolved.issuer) && Boolean(resolved.clientId) && Boolean(resolved.clientSecret);
 }
 
-export function ssoOnlyActive(
-  cfg: Partial<OidcSettings> | undefined,
-  envOverride: OidcEnv = {},
-): boolean {
+export function ssoOnlyActive(cfg: Partial<OidcSettings> | undefined, envOverride: OidcEnv = {}): boolean {
   return cfg?.sso_only === true && oidcIsReady(cfg, envOverride);
 }
 
@@ -171,10 +151,7 @@ function rememberDiscovery(entry: OidcDiscoveryCache): void {
   }
 }
 
-export async function fetchOidcDiscovery(
-  issuer: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<OidcDiscovery> {
+export async function fetchOidcDiscovery(issuer: string, fetchFn: typeof fetch = fetch): Promise<OidcDiscovery> {
   const trimmed = trimIssuer(issuer);
   if (!trimmed) throw new Error("oidc issuer missing");
   const cached = cachedDiscovery(trimmed);
@@ -291,11 +268,7 @@ function hmacHex(secret: string, payload: string): string {
 }
 
 function b64url(value: string): string {
-  return Buffer.from(value, "utf8")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return Buffer.from(value, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function b64urlDecode(value: string): string | null {
@@ -342,12 +315,7 @@ function stateParts(cookie: string) {
   return { state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId, sig, legacy: false };
 }
 
-export function verifyOidcState(input: {
-  cookie: string;
-  state: string;
-  nowSeconds?: number;
-  secret?: string;
-}): VerifiedOidcState | null {
+export function verifyOidcState(input: { cookie: string; state: string; nowSeconds?: number; secret?: string }): VerifiedOidcState | null {
   const parts = stateParts(input.cookie);
   if (!parts) return null;
   const { state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId, sig, legacy } = parts;
@@ -389,9 +357,7 @@ export function emailFromOidcClaims(claims: JwtClaims): string {
 export function claimValues(claims: JwtClaims, name: string): string[] {
   const key = name.trim();
   if (!key) return [];
-  const value = Object.hasOwn(claims, key)
-    ? claims[key]
-    : key.split(".").reduce<unknown>((node, part) => asRecord(node)?.[part], claims);
+  const value = Object.hasOwn(claims, key) ? claims[key] : key.split(".").reduce<unknown>((node, part) => asRecord(node)?.[part], claims);
   const list = Array.isArray(value) ? value : [value];
   return list
     .flatMap((item) => (typeof item === "string" || typeof item === "number" ? [String(item).trim()] : []))
@@ -418,10 +384,7 @@ export function identityFromClaims(claims: JwtClaims, groupsClaim: string, appRo
   };
 }
 
-export function jwtConfigForOidc(
-  resolved: ResolvedOidc,
-  disc: OidcDiscovery,
-): JwtConfig {
+export function jwtConfigForOidc(resolved: ResolvedOidc, disc: OidcDiscovery): JwtConfig {
   return {
     issuer: disc.issuer || resolved.issuer,
     audience: resolved.clientId,
@@ -431,7 +394,10 @@ export function jwtConfigForOidc(
 
 function tokenFailureMessage(status: number, rec: Record<string, unknown>): string {
   const codes = Array.isArray(rec.error_codes) ? rec.error_codes.filter((code) => Number.isInteger(code)) : [];
-  const providerCodes = codes.slice(0, 3).map((code) => `AADSTS${code}`).join(",");
+  const providerCodes = codes
+    .slice(0, 3)
+    .map((code) => `AADSTS${code}`)
+    .join(",");
   return ["oidc token", String(status), asString(rec.error).slice(0, 80), providerCodes].filter(Boolean).join(" ");
 }
 
@@ -454,12 +420,7 @@ export async function exchangeOidcGrant(input: {
 }): Promise<OidcGrant> {
   const fetchFn = input.fetchFn ?? fetch;
   const disc = await fetchOidcDiscovery(input.resolved.issuer, fetchFn);
-  const request = tokenRequest(
-    input.resolved,
-    input.code,
-    input.verifier,
-    tokenAuthMethod(disc.token_endpoint_auth_methods_supported),
-  );
+  const request = tokenRequest(input.resolved, input.code, input.verifier, tokenAuthMethod(disc.token_endpoint_auth_methods_supported));
   const res = await fetchFn(disc.token_endpoint, {
     method: "POST",
     headers: request.headers,
@@ -528,10 +489,7 @@ export async function refreshOidcGrant(input: {
   };
 }
 
-export function logoutTokenClaims(
-  claims: JwtClaims,
-  nowSeconds = Math.floor(Date.now() / 1000),
-): { subject: string; sid: string } {
+export function logoutTokenClaims(claims: JwtClaims, nowSeconds = Math.floor(Date.now() / 1000)): { subject: string; sid: string } {
   if (!asRecord(asRecord(claims.events)?.[BACKCHANNEL_LOGOUT_EVENT])) throw new Error("logout token event");
   if (Object.hasOwn(claims, "nonce")) throw new Error("logout token nonce");
   if (!asString(claims.jti)) throw new Error("logout token jti");

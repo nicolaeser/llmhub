@@ -26,11 +26,7 @@ export default function InjectionFields({
 
   return (
     <div className="space-y-5">
-      <Switch
-        isSelected={value.enabled}
-        onChange={(enabled) => onChange({ ...value, enabled })}
-        isDisabled={isDisabled}
-      >
+      <Switch isSelected={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} isDisabled={isDisabled}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />

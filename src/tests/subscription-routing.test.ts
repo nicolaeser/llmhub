@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   latestRecovery,
   modelRecoveryAt,
@@ -10,12 +10,7 @@ import {
   quotaScore,
 } from "@/lib/gateway/routing/quota";
 import { accessOf, accountAllowed, isAccountStrategy } from "@/lib/gateway/routing/account-access";
-import {
-  pickQuotaBalanced,
-  pickQuotaExpiring,
-  pickQuotaSmart,
-  pickRoundRobin,
-} from "@/lib/gateway/routing/router";
+import { pickQuotaBalanced, pickQuotaExpiring, pickQuotaSmart, pickRoundRobin } from "@/lib/gateway/routing/router";
 import { antigravityLimits } from "@/lib/gateway/upstreams/antigravity";
 import { claudeLimits } from "@/lib/gateway/upstreams/subscription-limits";
 import { usageWindows, windowUsage } from "@/lib/providers/key-usage-shares";
@@ -57,10 +52,7 @@ test("an account is exhausted once a plan wide window is full and has not reset 
 });
 
 test("model scoped windows only count for the model they name", () => {
-  const opusFull = limits([
-    window({ usedPercent: 10 }),
-    window({ scope: "Opus", usedPercent: 100, limitReached: true, resetsAt: iso(30) }),
-  ]);
+  const opusFull = limits([window({ usedPercent: 10 }), window({ scope: "Opus", usedPercent: 100, limitReached: true, resetsAt: iso(30) })]);
   assert.equal(quotaExhausted(opusFull, "claude-opus-4", NOW), true);
   assert.equal(quotaExhausted(opusFull, "claude-sonnet-4-5", NOW), false);
   assert.equal(quotaExhausted(opusFull, "", NOW), false);
@@ -102,9 +94,7 @@ test("an Antigravity model window covers only the model it names", () => {
 });
 
 test("a snapshot stored before exact model scopes keeps matching by containment", () => {
-  const legacy = limits([
-    window({ scope: "gemini-2.5-flash", usedPercent: 100, windowSeconds: 0, resetsAt: iso(5), limitReached: true }),
-  ]);
+  const legacy = limits([window({ scope: "gemini-2.5-flash", usedPercent: 100, windowSeconds: 0, resetsAt: iso(5), limitReached: true })]);
   assert.equal(quotaExhausted(legacy, "gemini-2.5-flash", NOW), true);
   assert.equal(quotaExhausted(legacy, "gemini-2.5-flash-lite", NOW), true);
 });
@@ -118,14 +108,14 @@ test("Claude family scopes still cover every model of the family", () => {
     { keyId: "sonnet", upstreamModel: "claude-sonnet-4-5", requests: 1, tokens: 10, cost: 0 },
   ];
   const [scoped] = usageWindows("claude", opusFull, NOW);
-  assert.deepEqual(windowUsage(scoped!, rows).keys.map((key) => key.keyId), ["opus"]);
+  assert.deepEqual(
+    windowUsage(scoped!, rows).keys.map((key) => key.keyId),
+    ["opus"],
+  );
 });
 
 test("pressure is the tightest live window and a renewed window counts as empty", () => {
-  const mixed = limits([
-    window({ usedPercent: 30, resetsAt: iso(1) }),
-    window({ usedPercent: 80, windowSeconds: 604_800, resetsAt: iso(48) }),
-  ]);
+  const mixed = limits([window({ usedPercent: 30, resetsAt: iso(1) }), window({ usedPercent: 80, windowSeconds: 604_800, resetsAt: iso(48) })]);
   assert.equal(quotaPressure(mixed, "m", NOW), 80);
   assert.equal(quotaPressure(mixed, "m", NOW + 49 * 3_600_000), 0);
   assert.equal(quotaPressure(null, "m", NOW), 50);
@@ -133,10 +123,7 @@ test("pressure is the tightest live window and a renewed window counts as empty"
 });
 
 test("the bottleneck reset follows the tightest window", () => {
-  const mixed = limits([
-    window({ usedPercent: 30, resetsAt: iso(1) }),
-    window({ usedPercent: 80, windowSeconds: 604_800, resetsAt: iso(48) }),
-  ]);
+  const mixed = limits([window({ usedPercent: 30, resetsAt: iso(1) }), window({ usedPercent: 80, windowSeconds: 604_800, resetsAt: iso(48) })]);
   assert.equal(quotaBottleneckReset(mixed, "m", NOW), NOW + 48 * 3_600_000);
   assert.equal(quotaBottleneckReset(limits([window({ usedPercent: 0 })]), "m", NOW), Infinity);
   assert.equal(quotaBottleneckReset(null, "m", NOW), Infinity);
@@ -156,8 +143,14 @@ test("forecasts wait for a quarter of a known live window and reject stale readi
   const current = window({ usedPercent: 10, resetsAt: iso(3.75) });
   assert.equal(quotaForecast(current, NOW, NOW)?.unusedPercent, 60);
   for (const change of [
-    { resetsAt: iso(4) }, { resetsAt: iso(0) }, { resetsAt: null }, { resetsAt: "unknown" },
-    { windowSeconds: 0 }, { limitReached: true }, { usedPercent: NaN }, { usedPercent: 100 },
+    { resetsAt: iso(4) },
+    { resetsAt: iso(0) },
+    { resetsAt: null },
+    { resetsAt: "unknown" },
+    { windowSeconds: 0 },
+    { limitReached: true },
+    { usedPercent: NaN },
+    { usedPercent: 100 },
   ]) {
     assert.equal(quotaForecast({ ...current, ...change }, NOW, NOW), null);
   }
@@ -182,7 +175,10 @@ test("only applicable windows count and traffic readings only update plan foreca
   snapshot.fetchedAt = iso(-0.5);
   snapshot.observedAt = iso(0);
   const score = quotaScore(snapshot, "claude-opus-4", NOW);
-  assert.deepEqual(score.forecasts.map((forecast) => forecast.unusedPercent), [60, 50]);
+  assert.deepEqual(
+    score.forecasts.map((forecast) => forecast.unusedPercent),
+    [60, 50],
+  );
   snapshot.fetchedAt = iso(-2);
   assert.deepEqual(quotaScore(snapshot, "claude-opus-4", NOW).forecasts, [score.forecasts[0]]);
 });
@@ -320,10 +316,7 @@ test("smart treats unknown limits as average and breaks ties by load, then weigh
 });
 
 test("smart finds a short window behind a tighter weekly limit without changing soonest reset", () => {
-  const soon = limits([
-    window({ usedPercent: 20, resetsAt: iso(1) }),
-    window({ usedPercent: 65, windowSeconds: 604_800, resetsAt: iso(72) }),
-  ]);
+  const soon = limits([window({ usedPercent: 20, resetsAt: iso(1) }), window({ usedPercent: 65, windowSeconds: 604_800, resetsAt: iso(72) })]);
   const later = limits([window({ usedPercent: 30, resetsAt: iso(2) })]);
   const items = [deployment("later"), deployment("soon")];
   const scores: QuotaScores = new Map([
@@ -403,12 +396,6 @@ test("a key limited to chosen subscription accounts skips every other account bu
   assert.equal(accountAllowed(account("acct-2"), open), true);
   assert.equal(accountAllowed(account("acct-2"), null), true);
   assert.equal(accountAllowed({ ...account("acct-1"), restricted: true, assignments: [] }, limited), false);
-  assert.equal(
-    accountAllowed({ ...account("acct-1"), restricted: true, assignments: [{ ...none, keyId: "key-1" }] }, limited),
-    true,
-  );
-  assert.equal(
-    accountAllowed({ ...account("acct-2"), restricted: true, assignments: [{ ...none, keyId: "key-1" }] }, limited),
-    false,
-  );
+  assert.equal(accountAllowed({ ...account("acct-1"), restricted: true, assignments: [{ ...none, keyId: "key-1" }] }, limited), true);
+  assert.equal(accountAllowed({ ...account("acct-2"), restricted: true, assignments: [{ ...none, keyId: "key-1" }] }, limited), false);
 });

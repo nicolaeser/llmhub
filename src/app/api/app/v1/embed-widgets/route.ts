@@ -6,6 +6,4 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: null }, () => loadEmbedWidgets());
 
-export const POST = appRoute({ permission: null, body: embedWidgetCreateBodySchema }, ({ body }) =>
-  createEmbedWidget(body),
-);
+export const POST = appRoute({ permission: null, body: embedWidgetCreateBodySchema }, ({ body }) => createEmbedWidget(body));

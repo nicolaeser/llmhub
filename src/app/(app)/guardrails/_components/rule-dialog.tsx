@@ -27,9 +27,7 @@ export default function RuleDialog({
   const t = useTranslations("Guardrails");
   const showError = useErrorToast();
   const summary = useRuleSummary();
-  const [rule, setRule] = useState<GuardrailRule>(
-    () => editing ?? newRule(nextRuleName(policy.rules, (n) => t("rules.defaultName", { n }))),
-  );
+  const [rule, setRule] = useState<GuardrailRule>(() => editing ?? newRule(nextRuleName(policy.rules, (n) => t("rules.defaultName", { n }))));
   const [pending, start] = useTransition();
   const rules = upsertRule(policy.rules, rule);
   const invalid = Boolean(ruleIssue(rule, rules));

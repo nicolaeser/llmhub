@@ -2,15 +2,10 @@ import "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { APP_API_CATALOG } from "@/lib/app-api/catalog";
-import {
-  exampleRequestBody,
-  OPENAPI_PATHS,
-  openApiPathParams,
-  resolveTryTarget,
-} from "@/lib/gateway/endpoints/openapi";
+import { exampleRequestBody, OPENAPI_PATHS, openApiPathParams, resolveTryTarget } from "@/lib/gateway/endpoints/openapi";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const app = path.join(root, "src/app");
@@ -61,14 +56,8 @@ test("resolveTryTarget fills path params and rejects unknown routes", () => {
     error: "UNKNOWN_ENDPOINT",
   });
   assert.equal(exampleRequestBody("GET", "/api/v1/models", "gpt"), null);
-  assert.match(
-    exampleRequestBody("POST", "/api/v1/chat/completions", "gpt") ?? "",
-    /"model": "gpt"/,
-  );
-  assert.match(
-    exampleRequestBody("POST", "/api/subscription/v1/chat/completions", "gpt") ?? "",
-    /"model": "gpt"/,
-  );
+  assert.match(exampleRequestBody("POST", "/api/v1/chat/completions", "gpt") ?? "", /"model": "gpt"/);
+  assert.match(exampleRequestBody("POST", "/api/subscription/v1/chat/completions", "gpt") ?? "", /"model": "gpt"/);
   assert.match(exampleRequestBody("POST", "/api/mgmt/keys", "gpt") ?? "", /"alias": "ci-pipeline"/);
   assert.equal(exampleRequestBody("POST", "/api/mgmt/unknown", "gpt"), null);
   assert.deepEqual(resolveTryTarget("GET", "/api/app/v1/notifications", {}), { ok: false, error: "UNKNOWN_ENDPOINT" });
@@ -86,11 +75,7 @@ test("the app API surface is the catalog: same operations, same summaries, style
 test("chat completions, Responses, and Messages document the session affinity headers", () => {
   const affinity = OPENAPI_PATHS.filter((row) => row.headers?.some((header) => header.name === "x-session-affinity"));
   const documented = affinity.map((row) => `${row.method} ${row.path}`);
-  assert.deepEqual(documented.sort(), [
-    "POST /api/v1/chat/completions",
-    "POST /api/v1/messages",
-    "POST /api/v1/responses",
-  ]);
+  assert.deepEqual(documented.sort(), ["POST /api/v1/chat/completions", "POST /api/v1/messages", "POST /api/v1/responses"]);
   for (const row of affinity) {
     assert.deepEqual(row.headers, [
       { name: "x-session-affinity", direction: "request" },

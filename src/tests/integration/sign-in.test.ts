@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
@@ -20,7 +20,7 @@ import { documentationAddress, enrollTotp, givePassword, totpCode, wrongTotpCode
 import { TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
 
@@ -82,15 +82,9 @@ test("a sign-in challenge allows five second-factor attempts", async () => {
     fromClient();
     await passwordSignIn({ email: user.email, password });
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      await assert.rejects(
-        verifyLoginSecondFactor({ method: "totp", code: await wrongTotpCode(secret) }),
-        authError("INVALID_SECOND_FACTOR"),
-      );
+      await assert.rejects(verifyLoginSecondFactor({ method: "totp", code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
     }
-    await assert.rejects(
-      verifyLoginSecondFactor({ method: "totp", code: await totpCode(secret) }),
-      authError("LOGIN_CHALLENGE_EXPIRED"),
-    );
+    await assert.rejects(verifyLoginSecondFactor({ method: "totp", code: await totpCode(secret) }), authError("LOGIN_CHALLENGE_EXPIRED"));
     assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
   } finally {
     await data.cleanup();
@@ -108,10 +102,7 @@ test("accounts without an authenticator enroll before any session exists", async
     await assert.rejects(verifyLoginSecondFactor({ method: "totp", code: "123456" }), authError("LOGIN_CHALLENGE_EXPIRED"));
 
     const enrollment = await startEnrollment();
-    await assert.rejects(
-      confirmEnrollment({ code: await wrongTotpCode(enrollment.secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(confirmEnrollment({ code: await wrongTotpCode(enrollment.secret) }), authError("INVALID_SECOND_FACTOR"));
     assert.equal((await db.orm.public.LoginAttempt.where({ key: `2fa:${user.id}` }).all()).length, 1);
     assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
 
@@ -119,7 +110,10 @@ test("accounts without an authenticator enroll before any session exists", async
     assert.equal(confirmed.recoveryCodes.length, 10);
     assert.deepEqual(confirmed.next, { step: "done", method: "TOTP", recoveryCodesRemaining: null });
     const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
-    assert.deepEqual(sessions.map((row) => row.secondFactor), ["TOTP"]);
+    assert.deepEqual(
+      sessions.map((row) => row.secondFactor),
+      ["TOTP"],
+    );
     assert.ok((await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow()).enabledAt);
   } finally {
     await data.cleanup();
@@ -245,7 +239,10 @@ test("a required password change checks the account's identifiers before the ses
       recoveryCodesRemaining: null,
     });
     const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
-    assert.deepEqual(sessions.map((row) => row.secondFactor), ["TOTP"]);
+    assert.deepEqual(
+      sessions.map((row) => row.secondFactor),
+      ["TOTP"],
+    );
     assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).mustChangePassword, false);
   } finally {
     await data.cleanup();

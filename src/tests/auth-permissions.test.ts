@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   COMPANY_PERMISSIONS,
   effectivePermissions,
@@ -13,22 +13,10 @@ import {
 } from "@/lib/auth/permissions";
 import { canGrant, canManage, grantActor } from "@/lib/auth/grants";
 import { withChatPermission } from "@/lib/bootstrap/chat-permission";
-import {
-  companyOf,
-  inCompany,
-  keyScope,
-  keyVisibleTo,
-  seesAllResources,
-  seesAllSpend,
-  spendScope,
-} from "@/lib/auth/scope";
+import { companyOf, inCompany, keyScope, keyVisibleTo, seesAllResources, seesAllSpend, spendScope } from "@/lib/auth/scope";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 
-function session(
-  perms: readonly Permission[],
-  isOwner = false,
-  orgId: string | null = null,
-): AuthenticatedSession {
+function session(perms: readonly Permission[], isOwner = false, orgId: string | null = null): AuthenticatedSession {
   return {
     error: false,
     sessionId: "s1",
@@ -168,10 +156,7 @@ test("company users keep only company permissions of their role", () => {
   for (const permission of ["providers:manage", "settings:read", "users:read", "roles:manage", "models:read"] as const) {
     assert.equal(scoped.includes(permission), false, permission);
   }
-  assert.deepEqual(
-    effectivePermissions({ isOwner: false, rolePermissions: ["keys:read", "providers:read"], orgId: "org_a" }),
-    ["keys:read"],
-  );
+  assert.deepEqual(effectivePermissions({ isOwner: false, rolePermissions: ["keys:read", "providers:read"], orgId: "org_a" }), ["keys:read"]);
   assert.deepEqual(effectivePermissions({ isOwner: true, rolePermissions: [], orgId: "org_a" }), permissions);
 });
 

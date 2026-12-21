@@ -17,6 +17,4 @@ export const PATCH = appRoute(
   ({ params, body }) => updateKnowledge({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: idParamsSchema }, ({ params }) =>
-  deleteKnowledge(params.id),
-);
+export const DELETE = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: idParamsSchema }, ({ params }) => deleteKnowledge(params.id));

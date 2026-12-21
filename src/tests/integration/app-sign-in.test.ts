@@ -2,7 +2,7 @@ import "./support/request-scope";
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { prefixPattern } from "@/lib/db/like";
@@ -15,14 +15,7 @@ import { POST as passwordChangeRoute } from "@/app/api/app/v1/auth/password-chan
 import { POST as passwordRoute } from "@/app/api/app/v1/auth/password/route";
 import { POST as secondFactorRoute } from "@/app/api/app/v1/auth/second-factor/route";
 import { closeDatabase, uniqueName } from "./support/database";
-import {
-  documentationAddress,
-  enrollTotp,
-  givePassword,
-  secondFactorFailures,
-  totpCode,
-  wrongTotpCode,
-} from "./support/factors";
+import { documentationAddress, enrollTotp, givePassword, secondFactorFailures, totpCode, wrongTotpCode } from "./support/factors";
 import { preserveSetting, TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 import { withDeferredWork } from "./support/request-scope";
@@ -32,12 +25,12 @@ type Route = (req: Request, ctx: { params: Promise<Record<string, string>> }) =>
 const ISSUER = "https://id.example.test";
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
 });
 
-after(async () => {
+afterAll(async () => {
   await restoreEnterprise();
   await closeDatabase();
 });
@@ -66,8 +59,7 @@ async function send(route: Route, body: unknown, ip: string) {
 async function person(data: TestData, options: { totp?: boolean; mustChangePassword?: boolean } = {}) {
   const user = await data.user();
   const password = await givePassword(user.id);
-  if (options.mustChangePassword)
-    await db.orm.public.User.where({ id: user.id }).update({ mustChangePassword: true });
+  if (options.mustChangePassword) await db.orm.public.User.where({ id: user.id }).update({ mustChangePassword: true });
   const factors = options.totp === false ? null : await enrollTotp(user.id);
   return { user, password, secret: factors?.secret ?? "" };
 }
@@ -109,10 +101,7 @@ test("password then authenticator code returns an app session in the body and ne
       rows.map((row) => [row.kind, row.platform, row.tokenHash]),
       [["app", "android", digest(session.token)]],
     );
-    assert.equal(
-      (await db.orm.public.LoginChallenge.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
     const reused = await send(
       secondFactorRoute,
@@ -137,29 +126,18 @@ test("first-time enrollment and a required password change run over the challeng
     const started = await send(startRoute, { challengeToken }, ip);
     assert.equal(started.status, 200);
     assert.match(String(started.data?.otpauthUri), /^otpauth:\/\/totp\//);
-    const confirmed = await send(
-      confirmRoute,
-      { challengeToken, code: await totpCode(String(started.data?.secret)), device: device() },
-      ip,
-    );
+    const confirmed = await send(confirmRoute, { challengeToken, code: await totpCode(String(started.data?.secret)), device: device() }, ip);
     assert.equal(confirmed.status, 200);
-    assert.equal((confirmed.data?.recoveryCodes as string[]).length > 0, true);
+    assert.equal((confirmed.data!.recoveryCodes as string[]).length > 0, true);
     const next = confirmed.data?.next as { step: string; challengeToken: string };
     assert.equal(next.step, "password");
     assert.equal(next.challengeToken, challengeToken);
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: fresh.user.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.Session.where({ userId: fresh.user.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
     const weak = await send(passwordChangeRoute, { challengeToken, password: "short", device: device() }, ip);
     assert.equal(weak.status, 422);
     assert.equal(weak.json?.code, "WEAK_PASSWORD");
-    const changed = await send(
-      passwordChangeRoute,
-      { challengeToken, password: `New-${uniqueName("pw")}-9z`, device: device() },
-      ip,
-    );
+    const changed = await send(passwordChangeRoute, { challengeToken, password: `New-${uniqueName("pw")}-9z`, device: device() }, ip);
     assert.equal(changed.status, 200);
     assert.equal(changed.data?.step, "done");
     const row = await db.orm.public.Session.where({ userId: fresh.user.id }).firstOrThrow();
@@ -180,9 +158,9 @@ test("wrong passwords and codes still count toward the throttles and the lockout
     assert.equal(wrong.json?.code, "INVALID_CREDENTIALS");
     assert.equal(
       (
-        await db.orm.public.LoginAttempt.where((row) => row.key.like(prefixPattern(`login:${digest(user.email)}`))).aggregate(
-          (a) => ({ total: a.count() }),
-        )
+        await db.orm.public.LoginAttempt.where((row) => row.key.like(prefixPattern(`login:${digest(user.email)}`))).aggregate((a) => ({
+          total: a.count(),
+        }))
       ).total > 0,
       true,
     );
@@ -205,10 +183,7 @@ test("wrong passwords and codes still count toward the throttles and the lockout
 
     const cancelled = await send(cancelRoute, { challengeToken: step.data?.challengeToken }, ip);
     assert.equal(cancelled.status, 204);
-    assert.equal(
-      (await db.orm.public.LoginChallenge.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
   } finally {
     await data.cleanup();
   }

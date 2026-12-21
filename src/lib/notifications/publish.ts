@@ -62,7 +62,10 @@ export async function writeNotifications(entries: NotificationEntry[]): Promise<
       logger.warn("notification.unknown_type", { type: entry.draft.type });
       continue;
     }
-    const silenced = await silencedUsers(spec.category, entry.recipients.map((recipient) => recipient.userId));
+    const silenced = await silencedUsers(
+      spec.category,
+      entry.recipients.map((recipient) => recipient.userId),
+    );
     data.push(...rowsFor(entry, silenced));
   }
   if (!data.length) return [];

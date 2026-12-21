@@ -19,13 +19,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 export type NotificationSeverity = "info" | "warning" | "critical";
 
-export type NotificationParamValue =
-  | string
-  | number
-  | boolean
-  | null
-  | string[]
-  | { alias: string; spend: number }[];
+export type NotificationParamValue = string | number | boolean | null | string[] | { alias: string; spend: number }[];
 
 export type NotificationParams = Record<string, NotificationParamValue>;
 

@@ -1,10 +1,5 @@
 import type { z } from "zod";
-import type {
-  messagesContentBlockSchema,
-  messagesRequestBlockSchema,
-  messagesRequestSchema,
-  messagesToolSchema,
-} from "@/schemas/anthropic";
+import type { messagesContentBlockSchema, messagesRequestBlockSchema, messagesRequestSchema, messagesToolSchema } from "@/schemas/anthropic";
 
 export type MessagesRequest = z.infer<typeof messagesRequestSchema>;
 

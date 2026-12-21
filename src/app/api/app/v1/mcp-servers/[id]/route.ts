@@ -13,6 +13,4 @@ export const PATCH = appRoute(
   ({ params, body }) => updateMcpServer({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute({ permission: MANAGER, platformOnly: true, params: idParamsSchema }, ({ params }) =>
-  deleteMcpServer(params.id),
-);
+export const DELETE = appRoute({ permission: MANAGER, platformOnly: true, params: idParamsSchema }, ({ params }) => deleteMcpServer(params.id));

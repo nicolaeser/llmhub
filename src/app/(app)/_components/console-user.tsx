@@ -12,11 +12,7 @@ export function useConsoleUser(): ConsoleUserValue {
   return useContext(ConsoleUserContext);
 }
 
-export default function ConsoleUserProvider({
-  user,
-  permissions,
-  children,
-}: ConsoleUserValue & { children: React.ReactNode }) {
+export default function ConsoleUserProvider({ user, permissions, children }: ConsoleUserValue & { children: React.ReactNode }) {
   const value = useMemo(() => ({ user, permissions }), [user, permissions]);
   return <ConsoleUserContext.Provider value={value}>{children}</ConsoleUserContext.Provider>;
 }

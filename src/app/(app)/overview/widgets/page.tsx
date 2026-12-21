@@ -40,16 +40,7 @@ export default function EmbedWidgetsPage() {
   const back = { href: "/overview", label: t("page.back") };
 
   if (!data) {
-    return (
-      <PageStatus
-        icon={LayoutDashboard}
-        back={back}
-        title={t("page.title")}
-        subtitle={t("page.subtitle")}
-        state={state}
-        layout="table"
-      />
-    );
+    return <PageStatus icon={LayoutDashboard} back={back} title={t("page.title")} subtitle={t("page.subtitle")} state={state} layout="table" />;
   }
 
   const nameOf = (widget: EmbedWidgetView) => widget.title || t(`metrics.${widget.metric}.label`);
@@ -97,18 +88,14 @@ export default function EmbedWidgetsPage() {
       <span className="block min-w-0 break-words" title={widget.origins.join(", ") || undefined}>
         {t("page.origins", { count: widget.origins.length })}
         {widget.expiresAt ? (
-          <span className="block text-xs text-muted">
-            {t("page.expires", { date: format.dateTime(new Date(widget.expiresAt), "short") })}
-          </span>
+          <span className="block text-xs text-muted">{t("page.expires", { date: format.dateTime(new Date(widget.expiresAt), "short") })}</span>
         ) : null}
       </span>
     );
   }
 
   function viewed(widget: EmbedWidgetView) {
-    return widget.lastViewedAt
-      ? t("page.viewed", { when: format.relativeTime(new Date(widget.lastViewedAt), now) })
-      : t("page.neverViewed");
+    return widget.lastViewedAt ? t("page.viewed", { when: format.relativeTime(new Date(widget.lastViewedAt), now) }) : t("page.neverViewed");
   }
 
   function owner(widget: EmbedWidgetView) {

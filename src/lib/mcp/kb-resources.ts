@@ -206,9 +206,9 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
       const rows = await stores();
       if (!rows.length) return "";
       const storeIds = rows.map((store) => store.id);
-      const summary = await db.orm.public.VectorStoreFile.where((file, { fns }) => fns.and(file.storeId.in(storeIds), file.status.eq("completed"))).aggregate(
-        (aggregate) => ({ files: aggregate.count(), updatedAt: aggregate.max("updatedAt") }),
-      );
+      const summary = await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+        fns.and(file.storeId.in(storeIds), file.status.eq("completed")),
+      ).aggregate((aggregate) => ({ files: aggregate.count(), updatedAt: aggregate.max("updatedAt") }));
       return `${storeIds.join(",")}:${summary.files}:${summary.updatedAt?.toISOString() ?? ""}`;
     },
     async versions(uris) {
@@ -305,8 +305,14 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
     return {
       description: `Summarize "${title.slice(0, 120)}".`,
       messages: [
-        { role: "user", content: { type: "resource", resource: { uri: kbDocumentUri(storeId, fileId), mimeType: "text/plain", text: document.text } } },
-        { role: "user", content: { type: "text", text: `Summarize the document "${title}" above. List its key points and cite it as [${title}, ${fileId}].` } },
+        {
+          role: "user",
+          content: { type: "resource", resource: { uri: kbDocumentUri(storeId, fileId), mimeType: "text/plain", text: document.text } },
+        },
+        {
+          role: "user",
+          content: { type: "text", text: `Summarize the document "${title}" above. List its key points and cite it as [${title}, ${fileId}].` },
+        },
       ],
     };
   };
@@ -329,7 +335,13 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
         file.storeId.eq(storeId),
         file.status.eq("completed"),
         ...(needle
-          ? [fns.or(file.fileId.like(prefixPattern(prefix)), file.title.ilike(containsPattern(needle)), file.filename.ilike(containsPattern(needle)))]
+          ? [
+              fns.or(
+                file.fileId.like(prefixPattern(prefix)),
+                file.title.ilike(containsPattern(needle)),
+                file.filename.ilike(containsPattern(needle)),
+              ),
+            ]
           : []),
       ),
     )

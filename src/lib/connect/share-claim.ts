@@ -28,9 +28,7 @@ function inviteUsed(): GateError {
 
 async function noteRefusal(share: { id: string; label: string }, peer: string, now: number): Promise<void> {
   const noted = await db.orm.public.ConnectShare.where({ id: share.id })
-    .where((row, { fns }) =>
-      fns.or(row.refusedAt.isNull(), row.refusedAt.lt(new Date(now - REFUSAL_GAP_MS)), row.refusedPeer.neq(peer)),
-    )
+    .where((row, { fns }) => fns.or(row.refusedAt.isNull(), row.refusedAt.lt(new Date(now - REFUSAL_GAP_MS)), row.refusedPeer.neq(peer)))
     .updateAndCount({ refusedAt: new Date(now), refusedPeer: peer });
   if (!noted) return;
   await writeAudit({
@@ -58,7 +56,6 @@ export async function claimConnectShare(invite: string, headers: Headers, now = 
     .where((row) => row.confirmedAt.isNull())
     .updateAndCount({ secretHash: hash, claimedAt: new Date(now), peerName: peer.name, peerVersion: peer.version });
   if (!claimed) {
-
     await noteRefusal(share, peer.name, now);
     throw inviteUsed();
   }

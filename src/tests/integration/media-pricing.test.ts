@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
@@ -13,7 +13,7 @@ import type { JsonMap } from "@/types/gateway";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const UPSTREAM = "https://media-pricing-upstream.test/v1";
 
@@ -38,7 +38,9 @@ function generate(secret: string, model: string, n: number): Promise<Response> {
 }
 
 async function latestLog(model: string) {
-  return db.orm.public.RequestLog.where({ model }).orderBy((log) => log.createdAt.desc()).first();
+  return db.orm.public.RequestLog.where({ model })
+    .orderBy((log) => log.createdAt.desc())
+    .first();
 }
 
 test("a media request is priced, logged, rolled up, and charged; operator prices and renames carry through", async () => {
@@ -56,8 +58,7 @@ test("a media request is priced, logged, rolled up, and charged; operator prices
     providerIds.push(created.provider.id);
     await db.orm.public.ModelGroup.create({
       alias,
-      deployments: (relation) =>
-        relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: "imagen-4.0-generate-001" }]),
+      deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: "imagen-4.0-generate-001" }]),
     });
     const org = await data.org();
     const project = await data.project(org.id);
@@ -85,10 +86,19 @@ test("a media request is priced, logged, rolled up, and charged; operator prices
       cost: 0.08,
     });
     const spend = await db.orm.public.SpendEvent.where({ keyId, model: alias }).all();
-    assert.deepEqual(spend.map((row) => money(row.cost)), [0.08]);
+    assert.deepEqual(
+      spend.map((row) => money(row.cost)),
+      [0.08],
+    );
     const daily = await db.orm.public.UsageDaily.where({ keyId, model: alias }).all();
-    assert.equal(daily.reduce((sum, row) => sum + money(row.cost), 0), 0.08);
-    assert.equal(daily.reduce((sum, row) => sum + money(row.purchaseCost), 0), 0.08);
+    assert.equal(
+      daily.reduce((sum, row) => sum + money(row.cost), 0),
+      0.08,
+    );
+    assert.equal(
+      daily.reduce((sum, row) => sum + money(row.purchaseCost), 0),
+      0.08,
+    );
     const charged = await db.orm.public.VirtualKey.select("spend").where({ id: keyId }).first();
     assert.equal(money(charged?.spend ?? "0"), 0.08);
 
@@ -97,14 +107,25 @@ test("a media request is priced, logged, rolled up, and charged; operator prices
     await generate(secret, alias, 1);
     const operatorLog = await latestLog(alias);
     assert.equal(money(operatorLog?.cost ?? "0"), 0.25);
-    assert.equal((operatorLog?.media as JsonMap).source, "operator");
-    assert.equal((operatorLog?.media as JsonMap).purchase, 0.04);
+    assert.equal((operatorLog!.media as JsonMap).source, "operator");
+    assert.equal((operatorLog!.media as JsonMap).purchase, 0.04);
 
     await runAsPrincipal(owner, () =>
-      updateModelGroup({ alias, newAlias: renamed, keepOldName: false, strategy: "least_inflight", numRetries: 0, overflowGroup: "", fallbackGroups: [] }),
+      updateModelGroup({
+        alias,
+        newAlias: renamed,
+        keepOldName: false,
+        strategy: "least_inflight",
+        numRetries: 0,
+        overflowGroup: "",
+        fallbackGroups: [],
+      }),
     );
     const moved = await db.orm.public.MediaPrice.where((row) => row.alias.in(models)).all();
-    assert.deepEqual(moved.map((row) => row.alias), [renamed]);
+    assert.deepEqual(
+      moved.map((row) => row.alias),
+      [renamed],
+    );
     await generate(secret, renamed, 1);
     assert.equal(money((await latestLog(renamed))?.cost ?? "0"), 0.25);
 
@@ -120,7 +141,10 @@ test("a media request is priced, logged, rolled up, and charged; operator prices
       .where((row) => row.objectId.in(models))
       .all();
     assert.deepEqual(
-      audits.map((row) => row.action).filter((action) => action.startsWith("media_price.")).sort(),
+      audits
+        .map((row) => row.action)
+        .filter((action) => action.startsWith("media_price."))
+        .sort(),
       ["media_price.create", "media_price.create", "media_price.delete"],
     );
   } finally {

@@ -114,8 +114,11 @@ export function dockerClient(socketPath = DOCKER_SOCKET) {
       const failure = pullFailure(event);
       if (failure !== null) throw new DockerError(500, failure || "image pull failed");
       events += 1;
-      if (typeof event.id === "string" && typeof event.status === "string" &&
-          /^(Pulling fs layer|Waiting|Downloading|Download complete|Extracting|Pull complete|Already exists)$/.test(event.status)) {
+      if (
+        typeof event.id === "string" &&
+        typeof event.status === "string" &&
+        /^(Pulling fs layer|Waiting|Downloading|Download complete|Extracting|Pull complete|Already exists)$/.test(event.status)
+      ) {
         if (!layers.has(event.id) && layers.size >= 4096) throw new Error("too many image layers");
         const layer = layers.get(event.id) ?? { downloaded: 0, total: null, complete: false };
         const current = event.progressDetail?.current;
@@ -182,8 +185,7 @@ export function dockerClient(socketPath = DOCKER_SOCKET) {
     logs,
     create: (name, body) => call("POST", "/containers/create", { query: { name }, body }),
     start: (id) => call("POST", `/containers/${id}/start`),
-    stop: (id, seconds) =>
-      call("POST", `/containers/${id}/stop`, { query: { t: seconds }, timeout: (seconds + 30) * 1000 }),
+    stop: (id, seconds) => call("POST", `/containers/${id}/stop`, { query: { t: seconds }, timeout: (seconds + 30) * 1000 }),
     rename: (id, name) => call("POST", `/containers/${id}/rename`, { query: { name } }),
     remove: (id) => call("DELETE", `/containers/${id}`, { query: { force: "true", v: "false" } }),
     removeImage: (id) => call("DELETE", `/images/${id}`, { query: { force: "false", noprune: "true" } }),

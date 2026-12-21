@@ -34,9 +34,7 @@ export function toScimGroup(group: GroupRecord): ScimGroup {
     ...(group.externalId ? { externalId: group.externalId } : {}),
     ...(group.members
       ? {
-          members: group.members.flatMap(({ user }) =>
-            user ? [{ value: user.id, display: user.email, type: "User" as const }] : [],
-          ),
+          members: group.members.flatMap(({ user }) => (user ? [{ value: user.id, display: user.email, type: "User" as const }] : [])),
         }
       : {}),
     meta: scimMeta("Group", group),
@@ -62,9 +60,7 @@ function memberIds(value: unknown): string[] {
 
 function groupPath(path: string) {
   const trimmed = path.trim();
-  const local = trimmed.toLowerCase().startsWith(SCIM_GROUP_PATH_PREFIX)
-    ? trimmed.slice(SCIM_GROUP_PATH_PREFIX.length)
-    : trimmed;
+  const local = trimmed.toLowerCase().startsWith(SCIM_GROUP_PATH_PREFIX) ? trimmed.slice(SCIM_GROUP_PATH_PREFIX.length) : trimmed;
   const match = local.match(/^([a-z][\w$-]*)(?:\[\s*value\s+eq\s+"([^"]*)"\s*\])?$/i);
   if (!match?.[1]) throw scimFailure(400, `unsupported path ${path}`, "invalidPath");
   return { attribute: match[1].toLowerCase(), member: match[2]?.trim() ?? null };
@@ -149,12 +145,8 @@ function groupWhere(filter: ReturnType<typeof parseScimFilter>): GroupWhere {
 
 function scimGroups(where: GroupWhere, scope: ScimScope) {
   const { displayName, ...exact } = where;
-  const groups = db.orm.public.ScimGroup.where(
-    scope.orgId && scope.providerId ? { ...exact, providerId: scope.providerId } : exact,
-  );
-  return displayName === undefined
-    ? groups
-    : groups.where((group) => group.displayName.ilike(escapeLike(displayName)));
+  const groups = db.orm.public.ScimGroup.where(scope.orgId && scope.providerId ? { ...exact, providerId: scope.providerId } : exact);
+  return displayName === undefined ? groups : groups.where((group) => group.displayName.ilike(escapeLike(displayName)));
 }
 
 function withGroupMembers(groups: ReturnType<typeof scimGroups>) {
@@ -198,11 +190,7 @@ export async function listScimGroups(filterParam: string | null, page: ScimPage,
       .limit(page.count);
   const [counted, groups] = await Promise.all([
     scimGroups(where, scope).aggregate((group) => ({ total: group.count() })),
-    page.count
-      ? withMembers
-        ? ordered(withGroupMembers(scimGroups(where, scope))).all()
-        : ordered(scimGroups(where, scope)).all()
-      : [],
+    page.count ? (withMembers ? ordered(withGroupMembers(scimGroups(where, scope))).all() : ordered(scimGroups(where, scope)).all()) : [],
   ]);
   return { total: counted.total, groups: (groups as GroupRecord[]).map((group) => visibleMembers(group, scope)) };
 }
@@ -307,12 +295,7 @@ export async function replaceScimGroup(id: string, input: ScimGroupInput, ipAddr
   return writeGroup(await currentGroup(id, scope), input, ipAddress, scope);
 }
 
-export async function patchScimGroup(
-  id: string,
-  operations: ScimGroupOperation[],
-  ipAddress: string | null,
-  scope: ScimScope,
-) {
+export async function patchScimGroup(id: string, operations: ScimGroupOperation[], ipAddress: string | null, scope: ScimScope) {
   const current = await currentGroup(id, scope);
   return writeGroup(current, applyGroupOperations(memberIdsOf(current), operations), ipAddress, scope);
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
@@ -17,18 +17,12 @@ import {
 } from "@/lib/providers/sub-add";
 import { deleteSubAddLink, loadSubAddLinks } from "@/lib/providers/sub-add-links";
 import { pruneSubAddLinks } from "@/lib/providers/sub-add-prune";
-import {
-  newSubAddToken,
-  removeSubAddAccount,
-  storeSubAddAccount,
-  subAddTokenHash,
-  subAddUid,
-} from "@/lib/providers/sub-add-store";
+import { newSubAddToken, removeSubAddAccount, storeSubAddAccount, subAddTokenHash, subAddUid } from "@/lib/providers/sub-add-store";
 import type { SignInSession } from "@/types/providers";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -41,17 +35,15 @@ function session(account: string, accountId = account): SignInSession {
   };
 }
 
-async function createLink(
-  data: {
-    maxAccounts: number | null;
-    added?: number;
-    restricted?: boolean;
-    manageable?: boolean;
-    orgId?: string;
-    expiresAt?: Date;
-    tokenHash?: string;
-  },
-) {
+async function createLink(data: {
+  maxAccounts: number | null;
+  added?: number;
+  restricted?: boolean;
+  manageable?: boolean;
+  orgId?: string;
+  expiresAt?: Date;
+  tokenHash?: string;
+}) {
   const orgId = data.orgId;
   return db.orm.public.SubAddLink.create({
     label: uniqueName("link"),
@@ -148,7 +140,10 @@ test("accounts added through a restricted link get its assignments, and re-addin
       .include("subAdd")
       .firstOrThrow();
     assert.equal(provider.restricted, true);
-    assert.deepEqual(provider.assignments.map((row) => row.orgId), [org.id]);
+    assert.deepEqual(
+      provider.assignments.map((row) => row.orgId),
+      [org.id],
+    );
     assert.equal(provider.subAdd?.linkId, link.id);
     assert.equal(provider.subAdd?.label, link.label);
     assert.doesNotMatch(provider.login?.tokens ?? "", /access-|refresh-/);
@@ -189,7 +184,11 @@ test("accounts added through a restricted link get its assignments, and re-addin
     assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
     assert.equal((await db.orm.public.SubAddTarget.where({ linkId: link.id }).all()).length, 0);
     assert.equal(
-      (await db.orm.public.ProviderAssignment.where({ orgId: org.id }).where((row) => row.providerId.in(providerIds)).all()).length,
+      (
+        await db.orm.public.ProviderAssignment.where({ orgId: org.id })
+          .where((row) => row.providerId.in(providerIds))
+          .all()
+      ).length,
       2,
     );
 
@@ -286,7 +285,10 @@ test("revoking a link deletes it and its targets while its accounts stay connect
     providerIds.push(stored.providerId);
     stopLocalCatalogTasks();
     assert.deepEqual(await runAsPrincipal(owner, () => deleteSubAddLink(link.id)), { id: link.id });
-    await assert.rejects(runAsPrincipal(owner, () => deleteSubAddLink(link.id)), { message: "NOT_FOUND" });
+    await assert.rejects(
+      runAsPrincipal(owner, () => deleteSubAddLink(link.id)),
+      { message: "NOT_FOUND" },
+    );
 
     assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
     assert.equal((await db.orm.public.SubAddTarget.where({ linkId: link.id }).all()).length, 0);
@@ -323,7 +325,10 @@ test("the sweep deletes expired and used-up links with an audit row and the cons
   try {
     const listed = await runAsPrincipal(owner, () => loadSubAddLinks());
     assert.deepEqual(
-      listed.links.map((row) => row.id).filter((id) => ids.includes(id)).sort(),
+      listed.links
+        .map((row) => row.id)
+        .filter((id) => ids.includes(id))
+        .sort(),
       [unlimited.id, room.id].sort(),
     );
 
@@ -579,7 +584,11 @@ test("deactivating a manage link keeps its accounts connected and routed while t
     assert.equal(hashes.get(otherId), other.hash);
     assert.equal((await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).all()).length, 3);
     assert.equal(
-      (await db.orm.public.ProviderLogin.where({ status: "active" }).where((row) => row.providerId.in(providerIds)).all()).length,
+      (
+        await db.orm.public.ProviderLogin.where({ status: "active" })
+          .where((row) => row.providerId.in(providerIds))
+          .all()
+      ).length,
       3,
     );
 
@@ -665,7 +674,10 @@ test("renewing a manage link moves its accounts to the new link and the old one 
 
     const left = await removeSubAddContribution({ manage: renewed.manageToken, providerId: first });
     stopLocalCatalogTasks();
-    assert.deepEqual(left.accounts.map((row) => row.providerId), [second]);
+    assert.deepEqual(
+      left.accounts.map((row) => row.providerId),
+      [second],
+    );
     assert.equal((await db.orm.public.ProviderConnection.where({ id: first }).all()).length, 0);
   } finally {
     await cleanup([link.id], providerIds);

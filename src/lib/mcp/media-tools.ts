@@ -18,5 +18,8 @@ export const MEDIA_KIND_TOOLS: Record<McpMediaKind, readonly { name: string; act
 };
 
 export function mediaToolsAt(level: McpAccessLevel, kinds: readonly McpMediaKind[]): string[] {
-  return kinds.flatMap((kind) => MEDIA_KIND_TOOLS[kind]).filter((tool) => levelIncludes(level, tool)).map((tool) => tool.name);
+  return kinds
+    .flatMap((kind) => MEDIA_KIND_TOOLS[kind])
+    .filter((tool) => levelIncludes(level, tool))
+    .map((tool) => tool.name);
 }

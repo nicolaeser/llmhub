@@ -9,7 +9,9 @@ import type { ConsoleAccess, ConsoleScopeState, ScopeCompany } from "@/types/con
 export async function consoleScopeOf(session: AuthenticatedSession): Promise<ConsoleScopeState> {
   const companyId = companyOf(session);
   const companies: ScopeCompany[] = session.isOwner
-    ? await db.orm.public.Organization.select("id", "alias").orderBy((org) => org.alias.asc()).all()
+    ? await db.orm.public.Organization.select("id", "alias")
+        .orderBy((org) => org.alias.asc())
+        .all()
     : [];
   const company = companyId
     ? (companies.find((row) => row.id === companyId) ??

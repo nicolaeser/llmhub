@@ -29,11 +29,9 @@ export async function redeemProviderReset(input: { id: string; choice?: string }
   if (row.login?.status !== "active") throw new Error("SIGN_IN_EXPIRED");
   const provider = { id: row.id, kind: row.kind, apiKey: row.apiKey };
   const outcome = await redeemReset(provider, { actor: session.user.id, trigger: "manual", choice });
-  await refreshAccountLimits({ ...provider, enabled: row.enabled, loginVersion: row.login.version }).catch(
-    (err: unknown) => {
-      logger.warn("provider.reset_refresh_failed", { providerId: row.id, ...errorFields(err) });
-    },
-  );
+  await refreshAccountLimits({ ...provider, enabled: row.enabled, loginVersion: row.login.version }).catch((err: unknown) => {
+    logger.warn("provider.reset_refresh_failed", { providerId: row.id, ...errorFields(err) });
+  });
   const item = await readLimitSnapshot(row.id);
   return { ...outcome, limits: item?.limits ?? limitsSnapshot(row.id), item };
 }

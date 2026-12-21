@@ -75,12 +75,8 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     if (sessionId) sessionId = redactPii(sessionId, entities);
   }
   const skip = await contentSkip(entry.principal, enterprise);
-  const captured = await captureAttachments(
-    skip || enterprise.log_attachments === false ? null : extractAttachments(request, response),
-  );
-  const stored = skip
-    ? null
-    : { request: logPayload(captured?.request ?? request), response: logPayload(captured?.response ?? response) };
+  const captured = await captureAttachments(skip || enterprise.log_attachments === false ? null : extractAttachments(request, response));
+  const stored = skip ? null : { request: logPayload(captured?.request ?? request), response: logPayload(captured?.response ?? response) };
   const attachments = captured?.files ?? [];
   const content =
     stored && (stored.request || stored.response)

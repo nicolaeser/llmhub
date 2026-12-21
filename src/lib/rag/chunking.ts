@@ -23,8 +23,7 @@ export function chunkSettings(
   if (strategy?.type === "auto") {
     return { type: "auto", maxTokens: AUTO_CHUNK_TOKENS, overlapTokens: AUTO_OVERLAP_TOKENS };
   }
-  const custom =
-    fallback.maxTokens !== AUTO_CHUNK_TOKENS || fallback.overlapTokens !== AUTO_OVERLAP_TOKENS;
+  const custom = fallback.maxTokens !== AUTO_CHUNK_TOKENS || fallback.overlapTokens !== AUTO_OVERLAP_TOKENS;
   return { type: custom ? "static" : "auto", ...fallback };
 }
 

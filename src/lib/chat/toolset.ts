@@ -101,10 +101,7 @@ export function kindOf(serverId: string, grants: Pick<ChatServerGrants, "meta" |
   return grants.meta.get(serverId)?.kind ?? grants.records.get(serverId)?.kind ?? "remote";
 }
 
-export function imageServerOf(
-  servers: readonly McpEffectiveServer[],
-  records: ReadonlyMap<string, McpServerRecord>,
-): ChatImageServer | null {
+export function imageServerOf(servers: readonly McpEffectiveServer[], records: ReadonlyMap<string, McpServerRecord>): ChatImageServer | null {
   for (const server of servers) {
     const record = records.get(server.serverId);
     if (record?.kind !== "media" || !record.media.image.model) continue;
@@ -265,7 +262,12 @@ export function mcpToolsetOf(
 export function toolLabel(storeNames: ReadonlyMap<string, string>): (bound: McpBoundTool) => ChatToolLabel {
   return (bound) => {
     if (isFileSearchBound(bound)) {
-      return { server: KNOWLEDGE_SERVER_ID, serverName: [...storeNames.values()].join(", "), tool: FILE_SEARCH, title: bound.tool.title || FILE_SEARCH };
+      return {
+        server: KNOWLEDGE_SERVER_ID,
+        serverName: [...storeNames.values()].join(", "),
+        tool: FILE_SEARCH,
+        title: bound.tool.title || FILE_SEARCH,
+      };
     }
     return { server: bound.serverId, serverName: bound.serverName, tool: bound.tool.name, title: bound.tool.title || bound.tool.name };
   };

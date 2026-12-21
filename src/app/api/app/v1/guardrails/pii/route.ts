@@ -5,7 +5,6 @@ import { piiBodySchema } from "@/schemas/app/guardrails";
 
 export const dynamic = "force-dynamic";
 
-export const PUT = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: piiBodySchema },
-  ({ body }) => savePii(body.policy, body.detector),
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: piiBodySchema }, ({ body }) =>
+  savePii(body.policy, body.detector),
 );

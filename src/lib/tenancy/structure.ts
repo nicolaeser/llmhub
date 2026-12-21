@@ -12,23 +12,8 @@ import { mailEnabled } from "@/lib/mail/send";
 import { money } from "@/lib/utils/money";
 import { textList } from "@/lib/utils/lists";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
-import type {
-  BudgetKind,
-  CompanyDirectory,
-  MemberInput,
-  ProjectInput,
-  StructurePayload,
-  TenancyKind,
-} from "@/types/structure";
-import {
-  assertInCompany,
-  cleanAlias,
-  cleanEmail,
-  cleanLimit,
-  cleanText,
-  companyFor,
-  departmentFor,
-} from "@/lib/tenancy/guards";
+import type { BudgetKind, CompanyDirectory, MemberInput, ProjectInput, StructurePayload, TenancyKind } from "@/types/structure";
+import { assertInCompany, cleanAlias, cleanEmail, cleanLimit, cleanText, companyFor, departmentFor } from "@/lib/tenancy/guards";
 import { HOLDER_FIELDS, budgetView } from "@/lib/tenancy/budgets";
 import { canReport, reportViews } from "@/lib/reports/manage";
 import { forgetCompanyLabelKeys } from "@/lib/gateway/billing/label-keys";
@@ -79,9 +64,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
       .orderBy((row) => row.until.asc())
       .all(),
     getEnterprise(),
-    seesReports
-      ? reportViews(session, now).then((rows) => (orgId ? rows.filter((row) => row.orgId === orgId) : rows))
-      : Promise.resolve([]),
+    seesReports ? reportViews(session, now).then((rows) => (orgId ? rows.filter((row) => row.orgId === orgId) : rows)) : Promise.resolve([]),
   ]);
   const boosts = (kind: BudgetKind, id: string) =>
     temps
@@ -164,10 +147,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
   };
 }
 
-async function mutate(
-  permission: Permission,
-  change: (session: AuthenticatedSession) => Promise<void>,
-): Promise<StructurePayload> {
+async function mutate(permission: Permission, change: (session: AuthenticatedSession) => Promise<void>): Promise<StructurePayload> {
   const session = await requirePermission(permission);
   await change(session);
   return structurePayload(await requirePermission(PERMISSIONS.TENANCY_READ));
@@ -177,28 +157,18 @@ async function assertUniqueAlias(kind: TenancyKind, alias: string, id: string | 
   const pattern = escapeLike(alias);
   const clash =
     kind === "org"
-      ? await db.orm.public.Organization.where((row, { fns }) =>
-          fns.and(row.alias.ilike(pattern), ...(id ? [row.id.neq(id)] : [])),
-        )
+      ? await db.orm.public.Organization.where((row, { fns }) => fns.and(row.alias.ilike(pattern), ...(id ? [row.id.neq(id)] : [])))
           .select("id")
           .first()
       : kind === "team"
         ? await db.orm.public.Team.where((row, { fns }) =>
-            fns.and(
-              row.alias.ilike(pattern),
-              orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId),
-              ...(id ? [row.id.neq(id)] : []),
-            ),
+            fns.and(row.alias.ilike(pattern), orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId), ...(id ? [row.id.neq(id)] : [])),
           )
             .select("id")
             .first()
         : kind === "project"
           ? await db.orm.public.Project.where((row, { fns }) =>
-              fns.and(
-              row.alias.ilike(pattern),
-              orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId),
-              ...(id ? [row.id.neq(id)] : []),
-            ),
+              fns.and(row.alias.ilike(pattern), orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId), ...(id ? [row.id.neq(id)] : [])),
             )
               .select("id")
               .first()
@@ -249,9 +219,7 @@ export async function loadCompanyDirectory(): Promise<CompanyDirectory> {
       ...pauseView(row, now),
       budget: budgetView(
         row,
-        temps
-          .filter((temp) => temp.entityId === row.id)
-          .map((temp) => ({ id: temp.id, amount: money(temp.amount), until: temp.until })),
+        temps.filter((temp) => temp.entityId === row.id).map((temp) => ({ id: temp.id, amount: money(temp.amount), until: temp.until })),
         now,
       ),
       teams: teamCount.get(row.id) ?? 0,
@@ -333,134 +301,123 @@ export async function saveCompanyLabelKeys(input: { orgId: string; keys: string[
   });
 }
 
-export async function saveTeam(input: {
-  id?: string;
-  alias: string;
-  orgId: string;
-  rpm: number;
-  tpm: number;
-}) {
+export async function saveTeam(input: { id?: string; alias: string; orgId: string; rpm: number; tpm: number }) {
   return mutate(PERMISSIONS.TENANCY_MANAGE, async (session) => {
-      const alias = cleanAlias(input.alias);
-      const id = input.id?.trim() || null;
-      const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await db.orm.public.Team.where({ id }).first() : null;
-      if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
-      if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
-      await assertUniqueAlias("team", alias, id, orgId);
-      const data = {
-        alias,
-        orgId,
-        rpmLimit: cleanLimit(input.rpm, 1_000_000),
-        tpmLimit: cleanLimit(input.tpm, 1_000_000_000),
-      };
-      const row = existing
-        ? found(await db.orm.public.Team.where({ id: existing.id }).update(data))
-        : await db.orm.public.Team.create(data);
-      await writeAudit({
-        actor: session.user.id,
-        action: existing ? "team.update" : "team.create",
-        objectType: "team",
-        objectId: row.id,
-        before: existing
-          ? {
-              alias: existing.alias,
-              orgId: existing.orgId,
-              rpmLimit: existing.rpmLimit,
-              tpmLimit: existing.tpmLimit,
-            }
-          : undefined,
-        after: data,
-      });
+    const alias = cleanAlias(input.alias);
+    const id = input.id?.trim() || null;
+    const orgId = await companyFor(session, input.orgId);
+    const existing = id ? await db.orm.public.Team.where({ id }).first() : null;
+    if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
+    if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
+    await assertUniqueAlias("team", alias, id, orgId);
+    const data = {
+      alias,
+      orgId,
+      rpmLimit: cleanLimit(input.rpm, 1_000_000),
+      tpmLimit: cleanLimit(input.tpm, 1_000_000_000),
+    };
+    const row = existing ? found(await db.orm.public.Team.where({ id: existing.id }).update(data)) : await db.orm.public.Team.create(data);
+    await writeAudit({
+      actor: session.user.id,
+      action: existing ? "team.update" : "team.create",
+      objectType: "team",
+      objectId: row.id,
+      before: existing
+        ? {
+            alias: existing.alias,
+            orgId: existing.orgId,
+            rpmLimit: existing.rpmLimit,
+            tpmLimit: existing.tpmLimit,
+          }
+        : undefined,
+      after: data,
     });
+  });
 }
 
 export async function saveProject(input: ProjectInput) {
   return mutate(PERMISSIONS.TENANCY_MANAGE, async (session) => {
-      const alias = cleanAlias(input.alias);
-      const id = input.id?.trim() || null;
-      const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await db.orm.public.Project.where({ id }).first() : null;
-      if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
-      if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
-      const teamId = await departmentFor(input.teamId, orgId);
-      const owner = cleanText(input.owner, 200);
-      await assertUniqueAlias("project", alias, id, orgId);
-      const data = { alias, orgId, teamId, owner };
-      const row = existing
-        ? await db.transaction(async (tx) => {
-            const updated = found(await tx.orm.public.Project.where({ id: existing.id }).update(data));
-            await tx.orm.public.VirtualKey.where({ projectId: existing.id }).updateAndCount({ teamId, orgId });
-            return updated;
-          })
-        : await db.orm.public.Project.create(data);
-      await writeAudit({
-        actor: session.user.id,
-        action: existing ? "project.update" : "project.create",
-        objectType: "project",
-        objectId: row.id,
-        before: existing
-          ? { alias: existing.alias, orgId: existing.orgId, teamId: existing.teamId, owner: existing.owner }
-          : undefined,
-        after: data,
-      });
+    const alias = cleanAlias(input.alias);
+    const id = input.id?.trim() || null;
+    const orgId = await companyFor(session, input.orgId);
+    const existing = id ? await db.orm.public.Project.where({ id }).first() : null;
+    if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
+    if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
+    const teamId = await departmentFor(input.teamId, orgId);
+    const owner = cleanText(input.owner, 200);
+    await assertUniqueAlias("project", alias, id, orgId);
+    const data = { alias, orgId, teamId, owner };
+    const row = existing
+      ? await db.transaction(async (tx) => {
+          const updated = found(await tx.orm.public.Project.where({ id: existing.id }).update(data));
+          await tx.orm.public.VirtualKey.where({ projectId: existing.id }).updateAndCount({ teamId, orgId });
+          return updated;
+        })
+      : await db.orm.public.Project.create(data);
+    await writeAudit({
+      actor: session.user.id,
+      action: existing ? "project.update" : "project.create",
+      objectType: "project",
+      objectId: row.id,
+      before: existing ? { alias: existing.alias, orgId: existing.orgId, teamId: existing.teamId, owner: existing.owner } : undefined,
+      after: data,
     });
+  });
 }
 
 export async function saveMember(input: MemberInput) {
   return mutate(PERMISSIONS.TENANCY_MANAGE, async (session) => {
-      const name = cleanAlias(input.alias);
-      const email = cleanEmail(input.email);
-      const id = input.id?.trim() || null;
-      const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await db.orm.public.Member.where({ id }).first() : null;
-      if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
-      if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
-      const teamId = await departmentFor(input.teamId, orgId);
-      if (email) {
-        const clash = await db.orm.public.Member.where((row, { fns }) =>
-          fns.and(row.orgId.eq(orgId), row.email.eq(email), ...(id ? [row.id.neq(id)] : [])),
-        )
-          .select("id")
-          .first();
-        if (clash) throw new Error("MEMBER_EXISTS");
-      }
-      const data = {
-        name,
-        email,
-        orgId,
-        teamId,
-        blocked: input.blocked === true,
-        logContent: input.logContent !== false,
-      };
-      const row = existing
-        ? await db.transaction(async (tx) => {
-            const updated = found(await tx.orm.public.Member.where({ id: existing.id }).update(data));
-            await tx.orm.public.VirtualKey.where({ memberId: existing.id }).updateAndCount({ teamId, orgId });
-            return updated;
-          })
-        : await db.orm.public.Member.create(data);
-      await writeAudit({
-        actor: session.user.id,
-        action: existing ? "member.update" : "member.create",
-        objectType: "member",
-        objectId: row.id,
-        before: existing
-          ? {
-              name: existing.name,
-              email: existing.email,
-              teamId: existing.teamId,
-              blocked: existing.blocked,
-              logContent: existing.logContent,
-            }
-          : undefined,
-        after: data,
-      });
+    const name = cleanAlias(input.alias);
+    const email = cleanEmail(input.email);
+    const id = input.id?.trim() || null;
+    const orgId = await companyFor(session, input.orgId);
+    const existing = id ? await db.orm.public.Member.where({ id }).first() : null;
+    if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
+    if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
+    const teamId = await departmentFor(input.teamId, orgId);
+    if (email) {
+      const clash = await db.orm.public.Member.where((row, { fns }) =>
+        fns.and(row.orgId.eq(orgId), row.email.eq(email), ...(id ? [row.id.neq(id)] : [])),
+      )
+        .select("id")
+        .first();
+      if (clash) throw new Error("MEMBER_EXISTS");
+    }
+    const data = {
+      name,
+      email,
+      orgId,
+      teamId,
+      blocked: input.blocked === true,
+      logContent: input.logContent !== false,
+    };
+    const row = existing
+      ? await db.transaction(async (tx) => {
+          const updated = found(await tx.orm.public.Member.where({ id: existing.id }).update(data));
+          await tx.orm.public.VirtualKey.where({ memberId: existing.id }).updateAndCount({ teamId, orgId });
+          return updated;
+        })
+      : await db.orm.public.Member.create(data);
+    await writeAudit({
+      actor: session.user.id,
+      action: existing ? "member.update" : "member.create",
+      objectType: "member",
+      objectId: row.id,
+      before: existing
+        ? {
+            name: existing.name,
+            email: existing.email,
+            teamId: existing.teamId,
+            blocked: existing.blocked,
+            logContent: existing.logContent,
+          }
+        : undefined,
+      after: data,
     });
+  });
 }
 
 type PauseFields = { paused: boolean; pausedUntil: Date | null };
-
 
 function parseInput<T>(schema: ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
@@ -497,11 +454,7 @@ async function writePause(kind: TenancyKind, id: string, data: PauseFields): Pro
   return found(row);
 }
 
-async function changePause(
-  session: AuthenticatedSession,
-  ref: { kind: TenancyKind; id: string },
-  data: PauseFields,
-): Promise<void> {
+async function changePause(session: AuthenticatedSession, ref: { kind: TenancyKind; id: string }, data: PauseFields): Promise<void> {
   const existing = await pausable(session, ref.kind, ref.id);
   const row = await writePause(ref.kind, ref.id, data);
   await writeAudit({
@@ -554,91 +507,91 @@ async function childCount(count: Promise<{ rows: number }>): Promise<number> {
 
 export async function deleteNode(input: { kind: TenancyKind; id: string }) {
   return mutate(PERMISSIONS.TENANCY_MANAGE, async (session) => {
-      if (!isNodeKind(input.kind)) throw new Error("UNKNOWN_ENTITY_TYPE");
-      const id = input.id?.trim();
-      if (!id) throw new Error("MISSING_ID");
-      const kind = input.kind;
-      const boosts = (tx: Tx) => tx.orm.public.TempBudget.where({ entityType: kind, entityId: id }).deleteAndCount();
-      if (input.kind === "org") {
-        assertPlatform(session);
-        const row = await db.orm.public.Organization.where({ id }).first();
-        if (!row) throw new Error("NOT_FOUND");
-        const children = await Promise.all([
-          childCount(db.orm.public.Team.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
-          childCount(db.orm.public.Project.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
-          childCount(db.orm.public.Member.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
-          childCount(db.orm.public.User.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
-          childCount(db.orm.public.VirtualKey.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
-        ]);
-        if (children.some(Boolean)) throw new Error("HAS_CHILDREN");
-        await db.transaction(async (tx) => {
-          found(await tx.orm.public.Organization.where({ id }).select("id").delete());
-          await boosts(tx);
-        });
-        await writeAudit({
-          actor: session.user.id,
-          action: "org.delete",
-          objectType: "org",
-          objectId: id,
-          before: { alias: row.alias },
-        });
-        return;
-      }
-      if (input.kind === "team") {
-        const row = await db.orm.public.Team.where({ id }).first();
-        if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
-        await db.transaction(async (tx) => {
-          await tx.orm.public.Project.where({ teamId: id }).updateAndCount({ teamId: null });
-          await tx.orm.public.Member.where({ teamId: id }).updateAndCount({ teamId: null });
-          await tx.orm.public.VirtualKey.where({ teamId: id }).updateAndCount({ teamId: null });
-          found(await tx.orm.public.Team.where({ id }).select("id").delete());
-          await boosts(tx);
-        });
-        await writeAudit({
-          actor: session.user.id,
-          action: "team.delete",
-          objectType: "team",
-          objectId: id,
-          before: { alias: row.alias, orgId: row.orgId },
-        });
-        return;
-      }
-      if (input.kind === "project") {
-        const row = await db.orm.public.Project.where({ id }).first();
-        if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
-        const revoked = await revokeKeys({ projectId: id });
-        await db.transaction(async (tx) => {
-          await revoked.write(tx);
-          found(await tx.orm.public.Project.where({ id }).select("id").delete());
-          await boosts(tx);
-        });
-        await writeAudit({
-          actor: session.user.id,
-          action: "project.delete",
-          objectType: "project",
-          objectId: id,
-          before: { alias: row.alias, orgId: row.orgId, teamId: row.teamId, owner: row.owner },
-          after: { revokedKeys: revoked.count },
-        });
-        return;
-      }
-      const row = await db.orm.public.Member.where({ id }).first();
+    if (!isNodeKind(input.kind)) throw new Error("UNKNOWN_ENTITY_TYPE");
+    const id = input.id?.trim();
+    if (!id) throw new Error("MISSING_ID");
+    const kind = input.kind;
+    const boosts = (tx: Tx) => tx.orm.public.TempBudget.where({ entityType: kind, entityId: id }).deleteAndCount();
+    if (input.kind === "org") {
+      assertPlatform(session);
+      const row = await db.orm.public.Organization.where({ id }).first();
       if (!row) throw new Error("NOT_FOUND");
-      assertInCompany(session, row.orgId);
-      const revoked = await revokeKeys({ memberId: id });
-      await revokeMemberMcpLogins(id);
+      const children = await Promise.all([
+        childCount(db.orm.public.Team.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+        childCount(db.orm.public.Project.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+        childCount(db.orm.public.Member.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+        childCount(db.orm.public.User.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+        childCount(db.orm.public.VirtualKey.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+      ]);
+      if (children.some(Boolean)) throw new Error("HAS_CHILDREN");
       await db.transaction(async (tx) => {
-        await revoked.write(tx);
-        found(await tx.orm.public.Member.where({ id }).select("id").delete());
+        found(await tx.orm.public.Organization.where({ id }).select("id").delete());
         await boosts(tx);
       });
       await writeAudit({
         actor: session.user.id,
-        action: "member.delete",
-        objectType: "member",
+        action: "org.delete",
+        objectType: "org",
         objectId: id,
-        before: { name: row.name, email: row.email, orgId: row.orgId, teamId: row.teamId },
+        before: { alias: row.alias },
+      });
+      return;
+    }
+    if (input.kind === "team") {
+      const row = await db.orm.public.Team.where({ id }).first();
+      if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
+      await db.transaction(async (tx) => {
+        await tx.orm.public.Project.where({ teamId: id }).updateAndCount({ teamId: null });
+        await tx.orm.public.Member.where({ teamId: id }).updateAndCount({ teamId: null });
+        await tx.orm.public.VirtualKey.where({ teamId: id }).updateAndCount({ teamId: null });
+        found(await tx.orm.public.Team.where({ id }).select("id").delete());
+        await boosts(tx);
+      });
+      await writeAudit({
+        actor: session.user.id,
+        action: "team.delete",
+        objectType: "team",
+        objectId: id,
+        before: { alias: row.alias, orgId: row.orgId },
+      });
+      return;
+    }
+    if (input.kind === "project") {
+      const row = await db.orm.public.Project.where({ id }).first();
+      if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
+      const revoked = await revokeKeys({ projectId: id });
+      await db.transaction(async (tx) => {
+        await revoked.write(tx);
+        found(await tx.orm.public.Project.where({ id }).select("id").delete());
+        await boosts(tx);
+      });
+      await writeAudit({
+        actor: session.user.id,
+        action: "project.delete",
+        objectType: "project",
+        objectId: id,
+        before: { alias: row.alias, orgId: row.orgId, teamId: row.teamId, owner: row.owner },
         after: { revokedKeys: revoked.count },
       });
+      return;
+    }
+    const row = await db.orm.public.Member.where({ id }).first();
+    if (!row) throw new Error("NOT_FOUND");
+    assertInCompany(session, row.orgId);
+    const revoked = await revokeKeys({ memberId: id });
+    await revokeMemberMcpLogins(id);
+    await db.transaction(async (tx) => {
+      await revoked.write(tx);
+      found(await tx.orm.public.Member.where({ id }).select("id").delete());
+      await boosts(tx);
     });
+    await writeAudit({
+      actor: session.user.id,
+      action: "member.delete",
+      objectType: "member",
+      objectId: id,
+      before: { name: row.name, email: row.email, orgId: row.orgId, teamId: row.teamId },
+      after: { revokedKeys: revoked.count },
+    });
+  });
 }

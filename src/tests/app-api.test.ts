@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { getSession } from "@/lib/auth/session";
@@ -20,10 +20,7 @@ import { normalizeMobileApp } from "@/lib/settings/enterprise";
 import type { AppRouteMeta } from "@/types/app-api";
 import type { Permission } from "@/types/auth";
 
-type Handler = (
-  req: Request,
-  ctx: { params: Promise<Record<string, string>> },
-) => Promise<Response>;
+type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 
 const appRoot = fileURLToPath(new URL("../app/api/app", import.meta.url));
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -101,28 +98,16 @@ function walk(dir: string): string[] {
 async function routes() {
   const loaded = [];
   for (const file of walk(appRoot).sort()) {
-    const key = path
-      .relative(appRoot, path.dirname(file))
-      .split(path.sep)
-      .join("/");
-    const mod = (await import(pathToFileURL(file).href)) as Record<
-      string,
-      unknown
-    >;
+    const key = path.relative(appRoot, path.dirname(file)).split(path.sep).join("/");
+    const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
     for (const method of METHODS) {
-      if (typeof mod[method] === "function")
-        loaded.push({ key, file, method, handler: mod[method] as Handler });
+      if (typeof mod[method] === "function") loaded.push({ key, file, method, handler: mod[method] as Handler });
     }
   }
   return loaded;
 }
 
-function call(
-  route: { key: string; method: string; handler: Handler },
-  headers: Record<string, string>,
-  body = "{}",
-  search = "",
-) {
+function call(route: { key: string; method: string; handler: Handler }, headers: Record<string, string>, body = "{}", search = "") {
   const sample = (name: string) => PARAM_VALUES[name] ?? "x1";
   const url = `http://localhost:3000/api/app/${route.key.replace(/\[(?:\.\.\.)?([^\]]+)\]/g, (_, name: string) => sample(name))}${search}`;
   const params: Record<string, string | string[]> = {};
@@ -231,11 +216,7 @@ test("every protected app route answers a console cookie with a bearer challenge
     const res = await call(route, { cookie: `${SESSION_COOKIE}=${cookie}` });
     const label = `${route.method} ${route.key}`;
     assert.equal(res.status, 401, label);
-    assert.equal(
-      res.headers.get("www-authenticate"),
-      'Bearer realm="llmhub-app"',
-      label,
-    );
+    assert.equal(res.headers.get("www-authenticate"), 'Bearer realm="llmhub-app"', label);
     assert.equal((await problem(res)).code, "UNAUTHORIZED", label);
     assert.deepEqual(recordedDb.calls, [], label);
   }
@@ -243,22 +224,12 @@ test("every protected app route answers a console cookie with a bearer challenge
 
 test("app route sources never read cookies or the console session", () => {
   for (const file of walk(appRoot)) {
-    assert.doesNotMatch(
-      readFileSync(file, "utf8"),
-      /\b(?:getSession|requireSession|requireAuth|cookies)\b|next\/headers/,
-      file,
-    );
+    assert.doesNotMatch(readFileSync(file, "utf8"), /\b(?:getSession|requireSession|requireAuth|cookies)\b|next\/headers/, file);
   }
 });
 
 test("management keys, virtual keys, try-bearers, and malformed tokens are refused before any lookup", async () => {
-  const foreign = [
-    `sk-mgmt-${"b".repeat(64)}`,
-    `sk-hub-${"c".repeat(64)}`,
-    mintTryBearer("u1"),
-    "lhapp_short",
-    "plain",
-  ];
+  const foreign = [`sk-mgmt-${"b".repeat(64)}`, `sk-hub-${"c".repeat(64)}`, mintTryBearer("u1"), "lhapp_short", "plain"];
   const all = (await routes()).filter((route) => !PUBLIC.has(route.key));
   for (const token of foreign) {
     for (const route of all) {
@@ -276,19 +247,12 @@ test("management keys, virtual keys, try-bearers, and malformed tokens are refus
 test("the app session token is refused on the gateway and management mounts before any lookup", async () => {
   const token = appToken();
   recordedDb.reset({});
-  await assert.rejects(
-    authenticateBearer(token),
-    (err: unknown) => err instanceof GateError && err.status === 401,
-  );
+  await assert.rejects(authenticateBearer(token), (err: unknown) => err instanceof GateError && err.status === 401);
   assert.deepEqual(recordedDb.calls, []);
   const req = new Request("http://hub.local/api/mgmt/me", {
     headers: { authorization: `Bearer ${token}` },
   });
-  await assert.rejects(
-    authenticateManagementKey(req),
-    (err: unknown) =>
-      err instanceof ApiProblem && err.code === "INVALID_API_KEY",
-  );
+  await assert.rejects(authenticateManagementKey(req), (err: unknown) => err instanceof ApiProblem && err.code === "INVALID_API_KEY");
   assert.deepEqual(recordedDb.calls, []);
   const { GET: me } = await import("@/app/api/mgmt/me/route");
   const res = await me(req, { params: Promise.resolve({}) });
@@ -327,24 +291,14 @@ test("session lookups are bound to their kind on both entry points", async () =>
 
 test("a signed-in app principal without the permission is refused before any data access", async () => {
   const token = appToken();
-  const all = (await routes()).filter(
-    (route) => !PUBLIC.has(route.key) && !SELF_SERVICE.has(route.key),
-  );
+  const all = (await routes()).filter((route) => !PUBLIC.has(route.key) && !SELF_SERVICE.has(route.key));
   for (const route of all) {
     setRequest();
     signedInWith(token, appRow([]));
     const label = `${route.method} ${route.key}`;
-    const res = await call(
-      route,
-      { authorization: `Bearer ${token}` },
-      VALID_BODIES[label],
-    );
+    const res = await call(route, { authorization: `Bearer ${token}` }, VALID_BODIES[label]);
     assert.equal(res.status, 403, label);
-    assert.match(
-      (await problem(res)).code,
-      /^(FORBIDDEN|PLATFORM_ONLY)$/,
-      label,
-    );
+    assert.match((await problem(res)).code, /^(FORBIDDEN|PLATFORM_ONLY)$/, label);
     assert.deepEqual(touched(), ["Session", "Setting"], label);
   }
 });
@@ -384,8 +338,7 @@ test("bodies, queries, and path parameters are validated strictly before the ser
   assert.equal(query.status, 400);
   assert.equal((await problem(query)).code, "INVALID_PARAMETER");
 
-  const { GET: budget } =
-    await import("@/app/api/app/v1/budgets/[holder]/[id]/route");
+  const { GET: budget } = await import("@/app/api/app/v1/budgets/[holder]/[id]/route");
   signedInWith(token, appRow(["budgets:manage"]));
   const unknown = await budget(
     new Request("http://localhost:3000/api/app/v1/budgets/galaxies/x1", {
@@ -429,13 +382,7 @@ test("success answers use the data envelope and are never cached", async () => {
   assert.equal(res.headers.get("set-cookie"), null);
   const { data } = (await res.json()) as { data: Record<string, unknown> };
   assert.deepEqual(data.permissions, ["keys:read", "spend:read"]);
-  assert.deepEqual(data.nav, [
-    "overview",
-    "keys",
-    "usage",
-    "logs",
-    "developer",
-  ]);
+  assert.deepEqual(data.nav, ["overview", "keys", "usage", "logs", "developer"]);
   assert.equal(data.companyScoped, false);
   assert.equal(data.workspaceOrgId, null);
   assert.equal((data.session as { platform: string }).platform, "android");
@@ -444,9 +391,7 @@ test("success answers use the data envelope and are never cached", async () => {
 
   recordedDb.reset({});
   const { GET: instance } = await import("@/app/api/app/v1/instance/route");
-  const meta = await instance(
-    new Request("http://localhost:3000/api/app/v1/instance"),
-  );
+  const meta = await instance(new Request("http://localhost:3000/api/app/v1/instance"));
   assert.equal(meta.status, 200);
   assert.equal(meta.headers.get("cache-control"), "no-store");
   const described = (
@@ -495,13 +440,8 @@ test("switching the mobile app off refuses every route except the instance descr
 
   disabled(appRow([]));
   const { GET: instance } = await import("@/app/api/app/v1/instance/route");
-  const meta = await instance(
-    new Request("http://localhost:3000/api/app/v1/instance"),
-  );
-  assert.equal(
-    ((await meta.json()) as { data: { appAccess: boolean } }).data.appAccess,
-    false,
-  );
+  const meta = await instance(new Request("http://localhost:3000/api/app/v1/instance"));
+  assert.equal(((await meta.json()) as { data: { appAccess: boolean } }).data.appAccess, false);
 });
 
 test("an SSO app session past its re-check answers SSO_RECHECK with a bearer challenge", async () => {
@@ -521,10 +461,7 @@ test("an SSO app session past its re-check answers SSO_RECHECK with a bearer cha
     },
   );
   assert.equal(res.status, 401);
-  assert.equal(
-    res.headers.get("www-authenticate"),
-    'Bearer realm="llmhub-app"',
-  );
+  assert.equal(res.headers.get("www-authenticate"), 'Bearer realm="llmhub-app"');
   assert.equal((await problem(res)).code, "SSO_RECHECK");
 });
 
@@ -535,10 +472,7 @@ test("the owner's workspace comes from the app session row and only for the owne
     [true, org],
     [false, null],
   ] as const) {
-    signedInWith(
-      token,
-      appRow(["tenancy:read"], { isOwner, workspaceOrgId: org }),
-    );
+    signedInWith(token, appRow(["tenancy:read"], { isOwner, workspaceOrgId: org }));
     recordedDb.handlers.Organization = {
       first: () => ({ id: org, alias: "acme" }),
       all: () => [{ id: org, alias: "acme" }],
@@ -562,14 +496,8 @@ test("the owner's workspace comes from the app session row and only for the owne
 
 test("every app route handler is described by exactly one catalog entry and every entry has a handler", async () => {
   const all = (await routes()).filter((route) => route.key !== CATCH_ALL);
-  const listed = new Map(
-    APP_API_CATALOG.map((entry) => [`${entry.method} ${entry.path}`, entry]),
-  );
-  assert.equal(
-    listed.size,
-    APP_API_CATALOG.length,
-    "duplicate catalog entries",
-  );
+  const listed = new Map(APP_API_CATALOG.map((entry) => [`${entry.method} ${entry.path}`, entry]));
+  assert.equal(listed.size, APP_API_CATALOG.length, "duplicate catalog entries");
   const served = new Set<string>();
   for (const route of all) {
     const id = `${route.method} ${catalogPath(route.key)}`;
@@ -593,18 +521,8 @@ test("every app route handler is described by exactly one catalog entry and ever
       id,
     );
     assert.equal(meta.public, PUBLIC.has(route.key), id);
-    if (meta.stepUp)
-      assert.equal(
-        meta.body,
-        "json",
-        `${id} carries a step-up code, so it needs a JSON body`,
-      );
-    if (route.method === "DELETE")
-      assert.equal(
-        meta.stepUp,
-        false,
-        `${id}: step-up never travels in a DELETE`,
-      );
+    if (meta.stepUp) assert.equal(meta.body, "json", `${id} carries a step-up code, so it needs a JSON body`);
+    if (route.method === "DELETE") assert.equal(meta.stepUp, false, `${id}: step-up never travels in a DELETE`);
     assert.ok(entry.summary.length > 10, id);
     served.add(id);
   }
@@ -616,29 +534,19 @@ test("every app route handler is described by exactly one catalog entry and ever
 
 test("every JSON body is a strict object: an unknown field answers 422 with a pointer before the service runs", async () => {
   const token = appToken();
-  const all = (await routes()).filter(
-    (route) => !PUBLIC.has(route.key) && metaOf(route)?.body === "json",
-  );
+  const all = (await routes()).filter((route) => !PUBLIC.has(route.key) && metaOf(route)?.body === "json");
   assert.ok(all.length > 80);
   for (const route of all) {
     setRequest();
     signedInWith(token, appRow([], { isOwner: true }));
     const label = `${route.method} ${route.key}`;
-    const res = await call(
-      route,
-      { authorization: `Bearer ${token}` },
-      JSON.stringify({ bogusField: 1 }),
-    );
+    const res = await call(route, { authorization: `Bearer ${token}` }, JSON.stringify({ bogusField: 1 }));
     assert.equal(res.status, 422, label);
     const body = await problem(res);
     assert.equal(body.code, "VALIDATION", label);
     const pointers = (body.errors ?? []).map((entry) => entry.pointer);
     assert.ok(pointers.length > 0, label);
-    if (!OPEN_BODIES.has(label))
-      assert.ok(
-        pointers.includes("#/bogusField"),
-        `${label}: ${pointers.join(", ")}`,
-      );
+    if (!OPEN_BODIES.has(label)) assert.ok(pointers.includes("#/bogusField"), `${label}: ${pointers.join(", ")}`);
     assert.deepEqual(touched(), ["Session", "Setting"], label);
   }
 });
@@ -650,12 +558,7 @@ test("every app route refuses an unknown query parameter and a non-object body b
     setRequest();
     signedInWith(token, appRow([], { isOwner: true }));
     const label = `${route.method} ${route.key}`;
-    const res = await call(
-      route,
-      { authorization: `Bearer ${token}` },
-      VALID_BODIES[label] ?? "{}",
-      "?bogusParam=1",
-    );
+    const res = await call(route, { authorization: `Bearer ${token}` }, VALID_BODIES[label] ?? "{}", "?bogusParam=1");
     assert.equal(res.status, 400, label);
     assert.equal((await problem(res)).code, "INVALID_PARAMETER", label);
     assert.deepEqual(touched(), ["Session", "Setting"], label);
@@ -671,32 +574,19 @@ test("every app route refuses an unknown query parameter and a non-object body b
 
 test("upload routes take multipart bodies only", async () => {
   const token = appToken();
-  const uploads = (await routes()).filter(
-    (route) => metaOf(route)?.body === "multipart",
-  );
-  assert.deepEqual(
-    uploads.map((route) => `${route.method} ${route.key}`).sort(),
-    [
-      "POST v1/chat/attachments",
-      "POST v1/knowledge/[id]/files",
-      "POST v1/mcp-servers/builds",
-      "POST v1/mcp-servers/drafts",
-    ],
-  );
+  const uploads = (await routes()).filter((route) => metaOf(route)?.body === "multipart");
+  assert.deepEqual(uploads.map((route) => `${route.method} ${route.key}`).sort(), [
+    "POST v1/chat/attachments",
+    "POST v1/knowledge/[id]/files",
+    "POST v1/mcp-servers/builds",
+    "POST v1/mcp-servers/drafts",
+  ]);
   for (const route of uploads) {
     setRequest();
     signedInWith(token, appRow([], { isOwner: true }));
-    const res = await call(
-      route,
-      { authorization: `Bearer ${token}` },
-      JSON.stringify({ file: "x" }),
-    );
+    const res = await call(route, { authorization: `Bearer ${token}` }, JSON.stringify({ file: "x" }));
     assert.equal(res.status, 415, route.key);
-    assert.equal(
-      (await problem(res)).code,
-      "UNSUPPORTED_MEDIA_TYPE",
-      route.key,
-    );
+    assert.equal((await problem(res)).code, "UNSUPPORTED_MEDIA_TYPE", route.key);
     assert.deepEqual(touched(), ["Session", "Setting"], route.key);
   }
 });
@@ -715,11 +605,13 @@ test("a route that opts into private caching keeps a private Cache-Control of a 
   for (const entry of cases) {
     setRequest();
     signedInWith(token, appRow([]));
-    const route = appRoute({ permission: null, cache: entry.cache }, async () =>
-      new Response("bytes", {
-        status: entry.status,
-        headers: entry.sent ? { "cache-control": entry.sent } : {},
-      }),
+    const route = appRoute(
+      { permission: null, cache: entry.cache },
+      async () =>
+        new Response("bytes", {
+          status: entry.status,
+          headers: entry.sent ? { "cache-control": entry.sent } : {},
+        }),
     );
     const res = await route(
       new Request("http://localhost:3000/api/app/v1/example", {
@@ -771,15 +663,8 @@ test("mobile app settings normalize to their defaults and keep the lock delay in
     push_detail: "minimal",
     lock_after_seconds: 5,
   });
-  assert.deepEqual(
-    [set.allowed_role_ids, set.push_detail, set.lock_after_seconds],
-    [["r1"], "minimal", 60],
-  );
-  assert.equal(
-    normalizeMobileApp({ lock_after_seconds: 99_999, push_detail: "loud" })
-      .lock_after_seconds,
-    3600,
-  );
+  assert.deepEqual([set.allowed_role_ids, set.push_detail, set.lock_after_seconds], [["r1"], "minimal", 60]);
+  assert.equal(normalizeMobileApp({ lock_after_seconds: 99_999, push_detail: "loud" }).lock_after_seconds, 3600);
   assert.equal(normalizeMobileApp({ push_detail: "loud" }).push_detail, "full");
 });
 
@@ -787,9 +672,7 @@ test("conditional permission rules depend on the platform or company view of the
   const token = appToken();
   const all = await routes();
   const find = (method: string, key: string) => {
-    const route = all.find(
-      (entry) => entry.method === method && entry.key === key,
-    );
+    const route = all.find((entry) => entry.method === method && entry.key === key);
     assert.ok(route, `${method} ${key}`);
     return route;
   };
@@ -802,37 +685,21 @@ test("conditional permission rules depend on the platform or company view of the
   const platformInstaller = await call(rules, {
     authorization: `Bearer ${token}`,
   });
-  assert.deepEqual(
-    [platformInstaller.status, (await problem(platformInstaller)).code],
-    [403, "FORBIDDEN"],
-  );
+  assert.deepEqual([platformInstaller.status, (await problem(platformInstaller)).code], [403, "FORBIDDEN"]);
   assert.deepEqual(touched(), ["Session", "Setting"]);
 
   signedInWith(token, appRow(["mcp:install"], { orgId: "orgabcdef12" }));
   await call(rules, { authorization: `Bearer ${token}` });
-  assert.ok(
-    touched().length > 2,
-    "a company-scoped installer passes the route gate and reaches the service",
-  );
+  assert.ok(touched().length > 2, "a company-scoped installer passes the route gate and reaches the service");
 
   signedInWith(token, appRow(["settings:read"]));
-  const reader = await call(
-    installs,
-    { authorization: `Bearer ${token}` },
-    install,
-  );
-  assert.deepEqual(
-    [reader.status, (await problem(reader)).code],
-    [403, "FORBIDDEN"],
-  );
+  const reader = await call(installs, { authorization: `Bearer ${token}` }, install);
+  assert.deepEqual([reader.status, (await problem(reader)).code], [403, "FORBIDDEN"]);
   assert.deepEqual(touched(), ["Session", "Setting"]);
 
   signedInWith(token, appRow(["mcp:manage"]));
   await call(installs, { authorization: `Bearer ${token}` }, install);
-  assert.ok(
-    touched().length > 2,
-    "a platform MCP manager passes the installer gate",
-  );
+  assert.ok(touched().length > 2, "a platform MCP manager passes the installer gate");
 });
 
 test("cooldown resets and embed widgets keep the console's platform and embed rules", async () => {
@@ -905,8 +772,7 @@ test("a role outside the allowed list is refused on every route except sign-out,
   assert.deepEqual(touched(), ["Session", "Setting"]);
 
   configured(appRow(["keys:read"]));
-  const { POST: signOut } =
-    await import("@/app/api/app/v1/auth/sign-out/route");
+  const { POST: signOut } = await import("@/app/api/app/v1/auth/sign-out/route");
   const out = await signOut(
     new Request("http://localhost:3000/api/app/v1/auth/sign-out", {
       method: "POST",
@@ -942,9 +808,7 @@ test("a role outside the allowed list is refused on every route except sign-out,
 test("the instance description lists every capability key the app reads", async () => {
   recordedDb.reset({});
   const { GET: instance } = await import("@/app/api/app/v1/instance/route");
-  const meta = await instance(
-    new Request("http://localhost:3000/api/app/v1/instance"),
-  );
+  const meta = await instance(new Request("http://localhost:3000/api/app/v1/instance"));
   const { data } = (await meta.json()) as {
     data: { capabilities: Record<string, boolean>; api: { revision: number } };
   };

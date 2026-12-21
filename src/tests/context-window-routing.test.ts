@@ -1,7 +1,7 @@
 import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { contextDemand } from "@/lib/gateway/billing/tokens";
 import { upstreamError } from "@/lib/gateway/dispatch/upstream";
 import { GateError } from "@/lib/gateway/errors";
@@ -37,9 +37,16 @@ function sizedGroup(routes: Route[], change: Record<string, unknown> = {}): stri
   serial += 1;
   const alias = `ctx-${serial}`;
   const provider = `ctx-provider-${serial}`;
-  catalog.set(provider, routes.filter((route) => !route.borrowed).map((route) => ({ id: route.model, contextLength: route.window })));
+  catalog.set(
+    provider,
+    routes.filter((route) => !route.borrowed).map((route) => ({ id: route.model, contextLength: route.window })),
+  );
   const lent = routes.filter((route) => route.borrowed);
-  if (lent.length) catalog.set(`${provider}-donor`, lent.map((route) => ({ id: route.model, contextLength: route.window })));
+  if (lent.length)
+    catalog.set(
+      `${provider}-donor`,
+      lent.map((route) => ({ id: route.model, contextLength: route.window })),
+    );
   memberships.push(...routes.map((route) => ({ groupAlias: alias, providerId: provider, model: route.model })));
   gateway.groups.set(
     alias,
@@ -189,7 +196,10 @@ test("borrowed windows only defer: they never filter, shape the plan, raise the 
 test("upstream context overflows are recognized across providers and nothing else is", () => {
   const overflows = [
     upstreamError(400, { error: { message: "This model's maximum context length is 8192 tokens.", code: "context_length_exceeded" } }),
-    upstreamError(400, { type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 210000 tokens > 200000 maximum" } }),
+    upstreamError(400, {
+      type: "error",
+      error: { type: "invalid_request_error", message: "prompt is too long: 210000 tokens > 200000 maximum" },
+    }),
     upstreamError(400, { error: { message: "input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000" } }),
     upstreamError(400, { error: { message: "The input token count (1196265) exceeds the maximum number of tokens allowed (1048575)." } }),
     upstreamError(400, { error: { message: "This model's maximum prompt length is 131072 but the request contains 150000 tokens." } }),
@@ -198,7 +208,9 @@ test("upstream context overflows are recognized across providers and nothing els
   ];
   for (const err of overflows) assert.equal(contextOverflow(err), true, err.message);
   const others = [
-    upstreamError(429, { error: { message: "Request too large for gpt-4 in organization on tokens per min (TPM)", code: "rate_limit_exceeded" } }),
+    upstreamError(429, {
+      error: { message: "Request too large for gpt-4 in organization on tokens per min (TPM)", code: "rate_limit_exceeded" },
+    }),
     upstreamError(401, { error: { message: "maximum context length is irrelevant without a key" } }),
     upstreamError(400, { error: { message: "max_tokens: 64000 > 32000, which is the maximum allowed number of output tokens" } }),
     upstreamError(429, { error: { message: "Long context requests require extra usage" } }),

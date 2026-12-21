@@ -9,13 +9,7 @@ import { MANAGEMENT_PERMISSIONS } from "@/lib/management/scope";
 import { accessWindowsSchema, allowedEndpointsSchema, keyAccountIdsSchema } from "@/schemas/keys";
 import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
-import {
-  DEFAULT_NEW_MODEL_MODE,
-  MAX_CONCURRENCY,
-  NEW_MODEL_MODES,
-  usageCeilingSchema,
-  vertexTargetSchema,
-} from "@/schemas/providers";
+import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, NEW_MODEL_MODES, usageCeilingSchema, vertexTargetSchema } from "@/schemas/providers";
 import { BUDGET_MODES, budgetPeriod, MAX_BOOST_HOURS, MAX_OVERRUN_PCT } from "@/lib/utils/budget";
 import { parseLabelFilter } from "@/lib/usage/labels";
 import { labelKeyOfGroup, parseExplorerGroupBy } from "@/lib/usage/usage-query";
@@ -28,7 +22,12 @@ const money = z.number().min(0).max(1_000_000_000);
 const rpm = z.number().int().min(0).max(1_000_000);
 const tpm = z.number().int().min(0).max(1_000_000_000);
 const ips = z
-  .array(z.string().trim().refine((ip) => isIP(ip) !== 0, "invalid IP address"))
+  .array(
+    z
+      .string()
+      .trim()
+      .refine((ip) => isIP(ip) !== 0, "invalid IP address"),
+  )
   .max(100);
 const modelList = z.array(z.string().trim().min(1).max(200)).max(200);
 const templateIds = z.array(id).max(50);
@@ -97,9 +96,7 @@ export const apiKeyUpdateSchema = z
   .partial()
   .strict();
 
-export const apiPauseSchema = z
-  .object({ hours: z.number().int().min(0).max(MAX_PAUSE_HOURS).default(0) })
-  .strict();
+export const apiPauseSchema = z.object({ hours: z.number().int().min(0).max(MAX_PAUSE_HOURS).default(0) }).strict();
 
 const deploymentSchema = z
   .object({
@@ -219,10 +216,7 @@ export const teamCreateSchema = z
   })
   .strict();
 
-export const teamUpdateSchema = z
-  .object({ alias, rpm_limit: rpm, tpm_limit: tpm })
-  .partial()
-  .strict();
+export const teamUpdateSchema = z.object({ alias, rpm_limit: rpm, tpm_limit: tpm }).partial().strict();
 
 export const orgWriteSchema = z.object({ alias }).strict();
 
@@ -234,9 +228,7 @@ const markupFields = {
   note: z.string().trim().max(200),
 };
 
-export const markupCreateSchema = z
-  .object({ ...markupFields, note: markupFields.note.default("") })
-  .strict();
+export const markupCreateSchema = z.object({ ...markupFields, note: markupFields.note.default("") }).strict();
 
 export const markupUpdateSchema = z.object(markupFields).partial().strict();
 
@@ -254,7 +246,11 @@ export const projectUpdateSchema = z
   .partial()
   .strict();
 
-const memberEmail = z.string().trim().max(254).refine((value) => !value || value.includes("@"), "invalid email");
+const memberEmail = z
+  .string()
+  .trim()
+  .max(254)
+  .refine((value) => !value || value.includes("@"), "invalid email");
 
 export const memberCreateSchema = z
   .object({
@@ -290,10 +286,7 @@ export const budgetUpdateSchema = z
       .string()
       .trim()
       .max(20)
-      .refine(
-        (value) => budgetPeriod(value) !== null,
-        "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d",
-      )
+      .refine((value) => budgetPeriod(value) !== null, "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d")
       .optional(),
     budget_mode: z.enum(BUDGET_MODES).optional(),
     overrun_percent: z.number().int().min(1).max(MAX_OVERRUN_PCT).nullable().optional(),

@@ -6,15 +6,7 @@ import { formatBytes } from "@/lib/utils/bytes";
 import type { StorageMeter as StorageMeterValue } from "@/types/knowledge";
 import { meterPercent, meterTone } from "./store-expiry";
 
-export default function StorageMeter({
-  label,
-  meter,
-  className,
-}: {
-  label: string;
-  meter: StorageMeterValue;
-  className?: string;
-}) {
+export default function StorageMeter({ label, meter, className }: { label: string; meter: StorageMeterValue; className?: string }) {
   const t = useTranslations("Knowledge.storage");
   const format = useFormatter();
   const used = formatBytes(format, meter.usedBytes);

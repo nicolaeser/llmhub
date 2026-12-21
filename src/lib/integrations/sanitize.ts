@@ -1,4 +1,5 @@
-const SECRET_KEYS = /^(?:authorization|proxy-authorization|x-api-key|api-key|apikey|cookie|set-cookie|secret|token|access_token|refresh_token|password|passwd)$/i;
+const SECRET_KEYS =
+  /^(?:authorization|proxy-authorization|x-api-key|api-key|apikey|cookie|set-cookie|secret|token|access_token|refresh_token|password|passwd)$/i;
 const SECRET_TEXT = /\b(?:bearer\s+[a-z0-9._~+/-]{12,}|sk-[a-z0-9]{8,}|glpat-[a-z0-9_-]{8,})/gi;
 
 export function sanitizeForLog(value: unknown, depth = 0): unknown {

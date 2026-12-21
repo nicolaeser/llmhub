@@ -49,9 +49,7 @@ export async function importIntegration(raw: unknown): Promise<IntegrationPage> 
       ...(endpoints.length ? { endpoints: (relation) => relation.create(endpoints) } : {}),
     });
     if (input.audience?.length && (input.visibility ?? "internal") === "selected") {
-      await db.orm.public.IntegrationAudience.createAndCount(
-        input.audience.map((orgId) => ({ blueprintId: created.id, orgId })),
-      );
+      await db.orm.public.IntegrationAudience.createAndCount(input.audience.map((orgId) => ({ blueprintId: created.id, orgId })));
     }
     await audit(session, "integration.blueprint_import", created.id, { slug, limitations: ingested.limitations });
     return loadIntegrationPage();
@@ -113,12 +111,16 @@ export async function instantiateBlueprint(raw: unknown): Promise<IntegrationPag
   const blueprint = await db.orm.public.IntegrationBlueprint.where({ id: input.blueprintId })
     .include("audiences")
     .include("endpoints")
-    .include("tools", (tools) =>
-      tools.include("versions", (versions) => versions.orderBy((version) => version.version.desc()).limit(1)),
-    )
+    .include("tools", (tools) => tools.include("versions", (versions) => versions.orderBy((version) => version.version.desc()).limit(1)))
     .first();
   if (!blueprint) fail("INTEGRATION_NOT_FOUND");
-  if (!canInstantiate(visibilityOf(blueprint.visibility), blueprint.audiences.map((item) => item.orgId), orgId)) {
+  if (
+    !canInstantiate(
+      visibilityOf(blueprint.visibility),
+      blueprint.audiences.map((item) => item.orgId),
+      orgId,
+    )
+  ) {
     fail("FORBIDDEN");
   }
   const slug = await uniqueSlug(input.name || blueprint.slug, (value) => companySlugTaken(orgId, value));

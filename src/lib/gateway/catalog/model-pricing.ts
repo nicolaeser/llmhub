@@ -19,9 +19,7 @@ function variantPools(variants: unknown, routes: PooledFactTarget[]): ModelVaria
   return variantsOf(variants)
     .map((variant) => ({
       variant,
-      pools: POOLS.filter((pool) =>
-        routes.some((route) => route.pool === pool && modeSupport(route, variant) !== "none"),
-      ),
+      pools: POOLS.filter((pool) => routes.some((route) => route.pool === pool && modeSupport(route, variant) !== "none")),
     }))
     .filter((route) => route.pools.length);
 }
@@ -57,9 +55,7 @@ export function modelPricing(
   const [first] = group.deployments;
   if (!first || group.deployments.some((dep) => REPORTED_COST_KINDS.has(dep.kind))) return null;
   const uniform = group.deployments.every(
-    (dep) =>
-      dep.cost_input_per_1k === first.cost_input_per_1k &&
-      dep.cost_output_per_1k === first.cost_output_per_1k,
+    (dep) => dep.cost_input_per_1k === first.cost_input_per_1k && dep.cost_output_per_1k === first.cost_output_per_1k,
   );
   if (!uniform || (first.cost_input_per_1k === 0 && first.cost_output_per_1k === 0)) return null;
   return tokenPricing(first);
@@ -120,7 +116,10 @@ export async function pricedModels(at: Date, aliases?: string[]): Promise<Public
         at,
       );
     const extraNames = extraNamesOf(group.extraNames);
-    const systemOne = targets[index].filter((route) => route.pool === "api").map(systemOneFacts).find(Boolean);
+    const systemOne = targets[index]
+      .filter((route) => route.pool === "api")
+      .map(systemOneFacts)
+      .find(Boolean);
     return {
       alias: group.alias,
       ...(systemOne ? { systemOne } : {}),

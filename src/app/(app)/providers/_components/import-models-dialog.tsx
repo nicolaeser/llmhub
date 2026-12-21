@@ -1,16 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Chip,
-  ListBox,
-  Modal,
-  SearchField,
-  Spinner,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Button, Chip, ListBox, Modal, SearchField, Spinner, toast, type useOverlayState } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { isActionFail } from "@/lib/http/action-result";
 import { importProviderModelsAction } from "../_action";
@@ -35,9 +26,7 @@ export default function ImportModelsDialog({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pending, start] = useTransition();
   const q = query.toLowerCase();
-  const filtered = (models ?? []).filter(
-    (m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || m.alias.includes(q),
-  );
+  const filtered = (models ?? []).filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || m.alias.includes(q));
 
   function save(close: () => void) {
     if (!provider) return;
@@ -71,11 +60,7 @@ export default function ImportModelsDialog({
                   </SearchField.Group>
                 </SearchField>
                 {models === null ? (
-                  <output
-                    aria-live="polite"
-                    aria-label={tCommon("loading")}
-                    className="flex justify-center py-6 text-accent"
-                  >
+                  <output aria-live="polite" aria-label={tCommon("loading")} className="flex justify-center py-6 text-accent">
                     <Spinner color="current" />
                   </output>
                 ) : models.length === 0 ? (
@@ -85,13 +70,7 @@ export default function ImportModelsDialog({
                     aria-label={tCommon("import")}
                     selectionMode="multiple"
                     selectedKeys={picked}
-                    onSelectionChange={(keys) =>
-                      setPicked(
-                        keys === "all"
-                          ? new Set(filtered.map((m) => m.id))
-                          : new Set([...keys].map(String)),
-                      )
-                    }
+                    onSelectionChange={(keys) => setPicked(keys === "all" ? new Set(filtered.map((m) => m.id)) : new Set([...keys].map(String)))}
                     className="max-h-72 overflow-y-auto"
                   >
                     {filtered.map((m) => (
@@ -103,9 +82,7 @@ export default function ImportModelsDialog({
                           </div>
                           {m.alias ? (
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className="truncate font-mono text-xs text-muted">
-                                {t("importTarget", { alias: m.alias })}
-                              </span>
+                              <span className="truncate font-mono text-xs text-muted">{t("importTarget", { alias: m.alias })}</span>
                               <Chip size="sm" variant="soft" color={m.exists ? "accent" : "default"}>
                                 {t("importTargetState", { exists: String(m.exists) })}
                               </Chip>
@@ -122,12 +99,7 @@ export default function ImportModelsDialog({
                 <Button variant="tertiary" onPress={close} isDisabled={pending} aria-label={tCommon("cancel")}>
                   {tCommon("cancel")}
                 </Button>
-                <Button
-                  aria-label={tCommon("import")}
-                  isPending={pending}
-                  isDisabled={!provider || models === null}
-                  onPress={() => save(close)}
-                >
+                <Button aria-label={tCommon("import")} isPending={pending} isDisabled={!provider || models === null} onPress={() => save(close)}>
                   {({ isPending }) => (
                     <>
                       {isPending ? <Spinner color="current" size="sm" /> : null}

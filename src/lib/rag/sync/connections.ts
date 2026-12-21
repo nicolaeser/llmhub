@@ -14,7 +14,14 @@ import { requireKnowledge } from "@/lib/rag/access";
 import { connectorFor } from "@/lib/rag/sync/connectors";
 import { listOf, recordOf, stringsOf, textOf } from "@/lib/rag/sync/files";
 import { SyncError, createSyncHttp, publicSyncCode, sleep, syncCodeOf } from "@/lib/rag/sync/http";
-import { certificateThumbprint, normalizeRsaKey, parseServiceAccount, storedServiceAccount, validEmail, validThumbprint } from "@/lib/rag/sync/jwt";
+import {
+  certificateThumbprint,
+  normalizeRsaKey,
+  parseServiceAccount,
+  storedServiceAccount,
+  validEmail,
+  validThumbprint,
+} from "@/lib/rag/sync/jwt";
 import {
   REVOKE_TIMEOUT_MS,
   NEVER_EXPIRES,
@@ -239,7 +246,9 @@ export function connectionView(row: ConnectionWithCount, names: Map<string, stri
 async function grantNames(rows: KnowledgeConnectionRow[]): Promise<Map<string, string>> {
   const wanted = [...new Set(rows.map((row) => textOf(recordOf(recordOf(row.config).grant).by)).filter(Boolean))];
   if (!wanted.length) return new Map();
-  const users = await db.orm.public.User.where((user) => user.id.in(wanted)).select("id", "username").all();
+  const users = await db.orm.public.User.where((user) => user.id.in(wanted))
+    .select("id", "username")
+    .all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -279,20 +288,31 @@ function validConfig(provider: ConnectionProvider, mode: ConnectionAuthMode, raw
     if (mode === "static" && !textOf(config.baseUrl)) throw new Error("VALIDATION");
   }
   if (provider === "google_drive" && textOf(config.subject) && !validEmail(textOf(config.subject))) throw new Error("VALIDATION");
-  if (provider === "onedrive" && textOf(config.thumbprint) && !validThumbprint(textOf(config.thumbprint))) throw new Error("CONNECTION_KEY_INVALID");
+  if (provider === "onedrive" && textOf(config.thumbprint) && !validThumbprint(textOf(config.thumbprint)))
+    throw new Error("CONNECTION_KEY_INVALID");
   if (!scopesConfigurable(provider, mode, config)) delete config.scopes;
   if (provider === "google_drive" && mode !== "service_account") delete config.subject;
   if (provider === "onedrive" && mode !== "app_certificate") delete config.thumbprint;
   return config;
 }
 
-function modeFor(provider: ConnectionProvider, requested: ConnectionAuthMode | undefined, fallbackAuthType: string, raw: Record<string, unknown>): ConnectionAuthMode {
+function modeFor(
+  provider: ConnectionProvider,
+  requested: ConnectionAuthMode | undefined,
+  fallbackAuthType: string,
+  raw: Record<string, unknown>,
+): ConnectionAuthMode {
   const mode = requested ?? authModeOf(provider, fallbackAuthType, raw);
   if (!AUTH_MODES[provider].includes(mode)) throw new Error("VALIDATION");
   return mode;
 }
 
-function secretPatch(provider: ConnectionProvider, mode: ConnectionAuthMode, raw: Record<string, string>, config: Record<string, unknown>): SyncSecret {
+function secretPatch(
+  provider: ConnectionProvider,
+  mode: ConnectionAuthMode,
+  raw: Record<string, string>,
+  config: Record<string, unknown>,
+): SyncSecret {
   const patch: SyncSecret = {};
   for (const field of secretFieldsFor(provider, mode)) {
     const value = (raw[field] ?? "").trim();
@@ -346,7 +366,14 @@ async function viewOf(id: string): Promise<KnowledgeConnectionView> {
 
 function auditConfig(row: Pick<KnowledgeConnectionRow, "provider" | "name" | "orgId" | "config" | "status" | "authType">) {
   const config = recordOf(row.config);
-  return { provider: row.provider, name: row.name, orgId: row.orgId, authMode: authModeOf(providerOf(row.provider), row.authType, config), config, status: row.status };
+  return {
+    provider: row.provider,
+    name: row.name,
+    orgId: row.orgId,
+    authMode: authModeOf(providerOf(row.provider), row.authType, config),
+    config,
+    status: row.status,
+  };
 }
 
 export async function listKnowledgeConnections(rawStoreId: unknown): Promise<KnowledgeConnectionList> {
@@ -413,7 +440,9 @@ export async function updateKnowledgeConnection(raw: unknown, deps: ConnectionDe
   const scopeMoved = changed(PROVIDER_SCOPE_FIELDS[provider], previous, next);
   const internal = companyOf(session) ? !scopeMoved && internalOf(before) : input.internal;
   const rebound = mode !== previousMode || changed(SECRET_BOUND_FIELDS[provider], previous, next);
-  const kept = rebound ? {} : Object.fromEntries(GRANT_CONFIG_KEYS.filter((key) => previous[key] !== undefined).map((key) => [key, previous[key]]));
+  const kept = rebound
+    ? {}
+    : Object.fromEntries(GRANT_CONFIG_KEYS.filter((key) => previous[key] !== undefined).map((key) => [key, previous[key]]));
   const config: Record<string, unknown> = { ...next, internal, ...kept };
   if (mode === "app_certificate" && !textOf(config.thumbprint) && !rebound) config.thumbprint = previous.thumbprint;
   assertServiceUrl(provider, config, internal, mode);
@@ -502,7 +531,10 @@ export async function deleteKnowledgeConnection(rawId: unknown, deps: Connection
   return { id: row.id };
 }
 
-export async function disconnectKnowledgeConnection(rawId: unknown, deps: ConnectionDeps = defaultConnectionDeps): Promise<ConnectionDisconnected> {
+export async function disconnectKnowledgeConnection(
+  rawId: unknown,
+  deps: ConnectionDeps = defaultConnectionDeps,
+): Promise<ConnectionDisconnected> {
   const session = await requireKnowledge("manage");
   const row = await visibleKnowledgeConnection(session, parse(connectionIdSchema, rawId));
   const runtime = runtimeOf(row);
@@ -554,12 +586,16 @@ export async function markConnection(id: string, status: ConnectionStatus, lastE
   await updateConnection({ id }, { status, lastError: lastError.slice(0, ERROR_CHARS), checkedAt: new Date() });
 }
 
-export function failureOf(runtime: Pick<ConnectionRuntime, "provider" | "authType" | "config">, err: unknown): { status: ConnectionStatus; code: string } | null {
+export function failureOf(
+  runtime: Pick<ConnectionRuntime, "provider" | "authType" | "config">,
+  err: unknown,
+): { status: ConnectionStatus; code: string } | null {
   const code = syncCodeOf(err);
   if (!code) return null;
   const signedIn = usesAuthorizationCode(runtime);
   if (code === "CONNECTION_NEEDS_AUTH") return signedIn ? { status: "needs_auth", code } : { status: "error", code: "CONNECTION_REJECTED" };
-  if (code === "CONNECTION_REJECTED" && signedIn && err instanceof SyncError && err.status === 401) return { status: "needs_auth", code: "CONNECTION_NEEDS_AUTH" };
+  if (code === "CONNECTION_REJECTED" && signedIn && err instanceof SyncError && err.status === 401)
+    return { status: "needs_auth", code: "CONNECTION_NEEDS_AUTH" };
   if (code === "CONNECTION_REJECTED" || code === "CONNECTION_URL_BLOCKED") return { status: "error", code };
   return null;
 }
@@ -600,7 +636,10 @@ async function obtainToken(id: string, deps: ConnectionDeps, signal: AbortSignal
             { id, sealedSecret: current.sealedSecret },
             { status: failure.status, lastError: failure.code, checkedAt: new Date(deps.now()) },
           );
-          throw new SyncError(failure.code === "CONNECTION_NEEDS_AUTH" ? "CONNECTION_NEEDS_AUTH" : "CONNECTION_REJECTED", err instanceof SyncError ? err.status : 0);
+          throw new SyncError(
+            failure.code === "CONNECTION_NEEDS_AUTH" ? "CONNECTION_NEEDS_AUTH" : "CONNECTION_REJECTED",
+            err instanceof SyncError ? err.status : 0,
+          );
         }
         throw err;
       }
@@ -620,7 +659,11 @@ async function obtainToken(id: string, deps: ConnectionDeps, signal: AbortSignal
   throw new SyncError("CONNECTION_UNREACHABLE");
 }
 
-export function connectionAccessToken(id: string, deps: ConnectionDeps = defaultConnectionDeps, signal: AbortSignal = AbortSignal.timeout(60_000)): Promise<string> {
+export function connectionAccessToken(
+  id: string,
+  deps: ConnectionDeps = defaultConnectionDeps,
+  signal: AbortSignal = AbortSignal.timeout(60_000),
+): Promise<string> {
   const running = inflight.get(id);
   if (running) return running;
   const pending = obtainToken(id, deps, signal).finally(() => inflight.delete(id));
@@ -650,8 +693,7 @@ export function connectorContext(input: {
     http,
     signal: input.signal,
     fileBytes: input.fileBytes,
-    accessToken: () =>
-      input.runtime.authType === "oauth" ? connectionAccessToken(input.runtime.id, deps, input.signal) : Promise.resolve(""),
+    accessToken: () => (input.runtime.authType === "oauth" ? connectionAccessToken(input.runtime.id, deps, input.signal) : Promise.resolve("")),
   };
 }
 
@@ -663,11 +705,21 @@ export async function checkConnection(row: KnowledgeConnectionRow, deps: Connect
     return { status: "needs_auth", lastError: "CONNECTION_NEEDS_AUTH", check: null };
   }
   if (runtime.provider === "confluence" && usesAuthorizationCode(runtime) && !textOf(runtime.config.cloudId)) {
-    return { status: "unverified", lastError: sitesOf(runtime.config.sites).length ? "CONNECTION_SITE_REQUIRED" : "CONNECTION_SITE_MISSING", check: null };
+    return {
+      status: "unverified",
+      lastError: sitesOf(runtime.config.sites).length ? "CONNECTION_SITE_REQUIRED" : "CONNECTION_SITE_MISSING",
+      check: null,
+    };
   }
   const signal = AbortSignal.timeout(TEST_TIMEOUT_MS);
   try {
-    const ctx = connectorContext({ runtime, signal, fileBytes: 0, deps, budget: { requests: 20, bytes: 16 * 1024 * 1024, deadline: deps.now() + TEST_TIMEOUT_MS } });
+    const ctx = connectorContext({
+      runtime,
+      signal,
+      fileBytes: 0,
+      deps,
+      budget: { requests: 20, bytes: 16 * 1024 * 1024, deadline: deps.now() + TEST_TIMEOUT_MS },
+    });
     const check = await connectorFor(runtime.provider).test(ctx);
     return { status: "connected", lastError: "", check };
   } catch (err) {
@@ -834,7 +886,8 @@ export async function selectKnowledgeConnectionSite(raw: unknown, deps: Connecti
   const input = parse(connectionSiteSchema, raw);
   const row = await visibleKnowledgeConnection(session, input.id);
   const runtime = runtimeOf(row);
-  if (descriptorFor(runtime.provider, runtime.config)?.resources !== "atlassian_sites" || !usesAuthorizationCode(runtime)) throw new Error("VALIDATION");
+  if (descriptorFor(runtime.provider, runtime.config)?.resources !== "atlassian_sites" || !usesAuthorizationCode(runtime))
+    throw new Error("VALIDATION");
   const site = sitesOf(runtime.config.sites).find((candidate) => candidate.id === input.siteId);
   if (!site) throw new Error("NOT_FOUND");
   const config = { ...withoutKeys(runtime.config, ["sites"]), cloudId: site.id, siteUrl: site.url, account: site.name };
@@ -856,6 +909,7 @@ export async function syncRuntime(connectionId: string | null, storeOrgId: strin
   const row = connectionId ? await db.orm.public.KnowledgeConnection.where({ id: connectionId }).first() : null;
   if (!row || row.orgId !== storeOrgId) throw new Error("CONNECTION_NOT_FOUND");
   if (row.status === "needs_auth") throw new Error("CONNECTION_NEEDS_AUTH");
-  if (row.provider === "confluence" && row.authType === "oauth" && !textOf(recordOf(row.config).cloudId)) throw new Error("CONNECTION_SITE_REQUIRED");
+  if (row.provider === "confluence" && row.authType === "oauth" && !textOf(recordOf(row.config).cloudId))
+    throw new Error("CONNECTION_SITE_REQUIRED");
   return row;
 }

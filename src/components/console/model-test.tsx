@@ -66,9 +66,7 @@ export default function ModelTestButton({
           <Chip size="sm" variant="soft" color={result.ok ? "success" : "danger"}>
             {t("state", { ok: result.ok ? "true" : "false" })}
           </Chip>
-          <span className="break-words text-muted">
-            {t("detail", { model: result.model, ms: result.latencyMs, status: result.status })}
-          </span>
+          <span className="break-words text-muted">{t("detail", { model: result.model, ms: result.latencyMs, status: result.status })}</span>
           {result.error ? <span className="break-words text-danger">{result.error}</span> : null}
         </output>
       ) : null}

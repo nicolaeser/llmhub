@@ -199,23 +199,17 @@ export default function PresetsTab() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="name">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.name")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.name")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="allows">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.allows")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.allows")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="keys">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.keys")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.keys")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       {canManage ? <Table.Column>{tCommon("actions")}</Table.Column> : null}
@@ -249,20 +243,11 @@ export default function PresetsTab() {
 
       {canManage ? (
         <>
-          <PresetDialog
-            key={dialogKey}
-            state={formState}
-            editing={editing}
-            policies={policies}
-            providers={providers}
-            onSaved={saved}
-          />
+          <PresetDialog key={dialogKey} state={formState} editing={editing} policies={policies} providers={providers} onSaved={saved} />
           <ConfirmDialog
             state={removeState}
             title={t("deleteConfirm", { name: removing?.name ?? "" })}
-            description={
-              removing && removing.keyCount > 0 ? t("deleteInUse", { count: removing.keyCount }) : t("deleteHint")
-            }
+            description={removing && removing.keyCount > 0 ? t("deleteInUse", { count: removing.keyCount }) : t("deleteHint")}
             confirmLabel={tCommon("delete")}
             cancelLabel={tCommon("cancel")}
             pending={deleting !== null && deleting === removing?.id}

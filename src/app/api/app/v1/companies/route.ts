@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.TENANCY_READ }, () => loadCompanyDirectory());
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.TENANCY_MANAGE, platformOnly: true, body: companyWriteSchema },
-  ({ body }) => createCompany(body),
+export const POST = appRoute({ permission: PERMISSIONS.TENANCY_MANAGE, platformOnly: true, body: companyWriteSchema }, ({ body }) =>
+  createCompany(body),
 );

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, test } from "node:test";
+import { test, afterAll, afterEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 
@@ -14,7 +14,7 @@ import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { LimitPollAccount } from "@/types/providers";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const realFetch = globalThis.fetch;
 let usageCalls = 0;
@@ -237,7 +237,10 @@ test("a changed plan restarts the stored limit state, writes one audit row, and 
     const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     const limits = JSON.parse(JSON.stringify(row.limits)) as { plan: string; windows: { windowSeconds: number; usedPercent: number }[] };
     assert.equal(limits.plan, "plus");
-    assert.deepEqual(limits.windows.map((window) => [window.windowSeconds, window.usedPercent]), [[604_800, 9]]);
+    assert.deepEqual(
+      limits.windows.map((window) => [window.windowSeconds, window.usedPercent]),
+      [[604_800, 9]],
+    );
     assert.equal(row.kickoffAt, null);
     assert.equal(row.resetsAt, null);
     assert.equal(row.error, "");
@@ -298,8 +301,26 @@ test("the requests and usage feeds only count what the viewer's company scope ma
   ]);
   const dayKey = day.toISOString().slice(0, 10);
   await db.orm.public.UsageDaily.createAndCount([
-    { day: dayKey, orgId: mine, model: uniqueName("m"), requests: 3, errors: 1, cost: "1.25", promptTokens: BigInt(100), completionTokens: BigInt(20) },
-    { day: dayKey, orgId: other, model: uniqueName("m"), requests: 50, errors: 9, cost: "99", promptTokens: BigInt(1), completionTokens: BigInt(1) },
+    {
+      day: dayKey,
+      orgId: mine,
+      model: uniqueName("m"),
+      requests: 3,
+      errors: 1,
+      cost: "1.25",
+      promptTokens: BigInt(100),
+      completionTokens: BigInt(20),
+    },
+    {
+      day: dayKey,
+      orgId: other,
+      model: uniqueName("m"),
+      requests: 50,
+      errors: 9,
+      cost: "99",
+      promptTokens: BigInt(1),
+      completionTokens: BigInt(1),
+    },
   ]);
   try {
     const latest = await latestRequests({ orgId: mine });

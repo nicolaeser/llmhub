@@ -5,7 +5,6 @@ import { newLogsQuerySchema } from "@/schemas/app/logs";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute(
-  { permission: PERMISSIONS.SPEND_READ, query: newLogsQuerySchema },
-  ({ query: { since, ...filters } }) => countNewLogs({ since, filters }),
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: newLogsQuerySchema }, ({ query: { since, ...filters } }) =>
+  countNewLogs({ since, filters }),
 );

@@ -1,12 +1,6 @@
 import { z } from "zod";
 import { createManagementKeySchema } from "@/schemas/management";
-import {
-  changePasswordSchema,
-  passkeyRemoveSchema,
-  passkeyRenameSchema,
-  stepUpSchema,
-  totpCodeSchema,
-} from "@/schemas/auth";
+import { changePasswordSchema, passkeyRemoveSchema, passkeyRenameSchema, stepUpSchema, totpCodeSchema } from "@/schemas/auth";
 import { updaterActionSchema } from "@/schemas/updater";
 import { bodyOf } from "@/schemas/app/strict";
 

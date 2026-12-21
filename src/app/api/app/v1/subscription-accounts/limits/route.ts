@@ -4,6 +4,4 @@ import { loadSubscriptionLimits } from "@/lib/providers/connections";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.PROVIDERS_READ, platformOnly: true }, () =>
-  loadSubscriptionLimits(),
-);
+export const GET = appRoute({ permission: PERMISSIONS.PROVIDERS_READ, platformOnly: true }, () => loadSubscriptionLimits());

@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { shouldAlert } from "@/lib/alerts/notify";
 import { AuthError } from "@/lib/auth/errors";
-import {
-  ERR_ALL_PAUSED,
-  ERR_NO_HEALTHY,
-  ERR_NOT_ASSIGNED,
-  ERR_UNKNOWN_GROUP,
-  limitMessage,
-  waitingError,
-  waitText,
-} from "@/lib/gateway/core";
+import { ERR_ALL_PAUSED, ERR_NO_HEALTHY, ERR_NOT_ASSIGNED, ERR_UNKNOWN_GROUP, limitMessage, waitingError, waitText } from "@/lib/gateway/core";
 import {
   anthropicErrorBody,
   connectionFailureReason,
@@ -102,7 +94,9 @@ test("a connection failure names its network cause without the client seeing it"
   const socket = new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
   assert.equal(isConnectionFailure(socket), true);
   assert.equal(connectionFailureReason(socket), "other side closed (UND_ERR_SOCKET)");
-  const dns = new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo EAI_AGAIN api.anthropic.com"), { code: "EAI_AGAIN" }) });
+  const dns = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("getaddrinfo EAI_AGAIN api.anthropic.com"), { code: "EAI_AGAIN" }),
+  });
   assert.equal(connectionFailureReason(dns), "getaddrinfo EAI_AGAIN api.anthropic.com");
   const refused = (address: string) => Object.assign(new Error(`connect ECONNREFUSED ${address}`), { code: "ECONNREFUSED" });
   const both = new TypeError("fetch failed", {
@@ -275,7 +269,9 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
   const codes = new Set<string>();
   for (const file of sources) {
     const source = readFileSync(file, "utf8");
-    for (const match of source.matchAll(/(?:actionFail|new Error|new AuthError|problemResponse\(req,|new ApiProblem)\(?\s*"([A-Z][A-Z0-9_]+)"/g)) {
+    for (const match of source.matchAll(
+      /(?:actionFail|new Error|new AuthError|problemResponse\(req,|new ApiProblem)\(?\s*"([A-Z][A-Z0-9_]+)"/g,
+    )) {
       codes.add(match[1]!);
     }
   }

@@ -3,17 +3,10 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { listSourceFiles } from "./route-view-policy";
-import {
-  clientBucket,
-  clientIp,
-  ipAllowed,
-  normalizeIp,
-  peerAddressHeader,
-  trackSocketPeers,
-} from "@/lib/http/client-ip";
+import { clientBucket, clientIp, ipAllowed, normalizeIp, peerAddressHeader, trackSocketPeers } from "@/lib/http/client-ip";
 import type { IpMode } from "@/types/env";
 
 const SOURCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -105,18 +98,12 @@ test("proxy mode ignores X-Real-IP and Cloudflare headers", () => {
   const others = new Headers(SPOOFED);
   others.delete("x-forwarded-for");
   assert.equal(clientIp(others, "proxy"), null);
-  assert.equal(
-    clientIp(new Headers({ ...SPOOFED, "x-forwarded-for": "192.0.2.66, 198.51.100.4" }), "proxy"),
-    "198.51.100.4",
-  );
+  assert.equal(clientIp(new Headers({ ...SPOOFED, "x-forwarded-for": "192.0.2.66, 198.51.100.4" }), "proxy"), "198.51.100.4");
   assert.equal(clientIp(new Headers(), "proxy"), null);
 });
 
 test("cloudflare mode trusts only CF-Connecting-IP", () => {
-  assert.equal(
-    clientIp(new Headers({ ...SPOOFED, "cf-connecting-ip": "198.51.100.4" }), "cloudflare"),
-    "198.51.100.4",
-  );
+  assert.equal(clientIp(new Headers({ ...SPOOFED, "cf-connecting-ip": "198.51.100.4" }), "cloudflare"), "198.51.100.4");
   assert.equal(clientIp(new Headers({ "cf-connecting-ip": " 2001:DB8::7 " }), "cloudflare"), "2001:db8::7");
   assert.equal(clientIp(new Headers({ "x-forwarded-for": "198.51.100.4", "x-real-ip": "198.51.100.4" }), "cloudflare"), null);
   assert.equal(clientIp(new Headers({ "cf-connecting-ip": "198.51.100.4, 192.0.2.66" }), "cloudflare"), null);
@@ -124,15 +111,9 @@ test("cloudflare mode trusts only CF-Connecting-IP", () => {
 });
 
 test("cloudflare mode reads the IPv6 header only behind a pseudo IPv4 address", () => {
-  assert.equal(
-    clientIp(new Headers({ "cf-connecting-ip": "240.16.0.1", "cf-connecting-ipv6": "2001:db8::7" }), "cloudflare"),
-    "2001:db8::7",
-  );
+  assert.equal(clientIp(new Headers({ "cf-connecting-ip": "240.16.0.1", "cf-connecting-ipv6": "2001:db8::7" }), "cloudflare"), "2001:db8::7");
   assert.equal(clientIp(new Headers({ "cf-connecting-ip": "240.16.0.1" }), "cloudflare"), "240.16.0.1");
-  assert.equal(
-    clientIp(new Headers({ "cf-connecting-ip": "198.51.100.4", "cf-connecting-ipv6": "2001:db8::7" }), "cloudflare"),
-    "198.51.100.4",
-  );
+  assert.equal(clientIp(new Headers({ "cf-connecting-ip": "198.51.100.4", "cf-connecting-ipv6": "2001:db8::7" }), "cloudflare"), "198.51.100.4");
 });
 
 test("Cloudflare headers count only in cloudflare mode", () => {

@@ -89,11 +89,7 @@ export default function RuleFields({
         onChange={(action) => onChange({ ...rule, action })}
         isDisabled={isDisabled}
       />
-      <Switch
-        isSelected={rule.caseSensitive}
-        onChange={(caseSensitive) => onChange({ ...rule, caseSensitive })}
-        isDisabled={isDisabled}
-      >
+      <Switch isSelected={rule.caseSensitive} onChange={(caseSensitive) => onChange({ ...rule, caseSensitive })} isDisabled={isDisabled}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />

@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { ResponsesStreamEncoder } from "@/lib/gateway/protocols/responses-stream";
 import { answerMcp, type McpEndpointTools } from "@/lib/mcp/endpoint";
 import { carriesStructuredContent } from "@/lib/mcp/hub";
@@ -18,13 +18,7 @@ import {
 } from "@/lib/mcp/knowledge-tools";
 import { mcpCallItem, responsesSink } from "@/lib/mcp/responses";
 import { serverKindOf, serverRecord } from "@/lib/mcp/toolset";
-import {
-  FILE_SEARCH,
-  FILE_SEARCH_BOUND,
-  FILE_SEARCH_RESULTS,
-  takeFileSearchTool,
-  withFileSearchToolset,
-} from "@/lib/rag/file-search-tool";
+import { FILE_SEARCH, FILE_SEARCH_BOUND, FILE_SEARCH_RESULTS, takeFileSearchTool, withFileSearchToolset } from "@/lib/rag/file-search-tool";
 import { rankingOptions } from "@/lib/rag/rank";
 import { GateError } from "@/lib/gateway/errors";
 import type { JsonMap, Principal } from "@/types/gateway";
@@ -102,8 +96,11 @@ test("knowledge tools are read-only objects with strict schemas, and reading is 
 test("search output is citation friendly, structured, and capped", () => {
   const short = searchOutput([passage(0, "Trains are second class.")], ["trains"]);
   assert.equal(short.isError, false);
-  assert.match(short.text, /<result index="1" knowledge_base="Docs" knowledge_base_id="vs_a" document_id="file_0" title="Doc 0" source="https:\/\/docs.example\/a" score="0.500">/);
-  assert.deepEqual((short.structured?.results as JsonMap[])[0]!.source_url, "https://docs.example/a");
+  assert.match(
+    short.text,
+    /<result index="1" knowledge_base="Docs" knowledge_base_id="vs_a" document_id="file_0" title="Doc 0" source="https:\/\/docs.example\/a" score="0.500">/,
+  );
+  assert.deepEqual((short.structured!.results as JsonMap[])[0]!.source_url, "https://docs.example/a");
 
   const big = "x".repeat(MAX_PASSAGE_CHARS);
   const many = searchOutput(
@@ -111,7 +108,7 @@ test("search output is citation friendly, structured, and capped", () => {
     ["q"],
   );
   assert.ok(many.text.length <= MAX_KNOWLEDGE_OUTPUT_CHARS + 500, String(many.text.length));
-  const kept = (many.structured?.results as JsonMap[]).length;
+  const kept = (many.structured!.results as JsonMap[]).length;
   assert.ok(kept < 10 && kept > 0);
   assert.match(many.text, new RegExp(`${10 - kept} more passages were left out`));
   assert.equal(searchOutput([], ["q"]).text, "No matching passages were found in the knowledge bases.");
@@ -144,7 +141,10 @@ test("call-time store resolution intersects the spec with the caller's readable 
   });
   const now = new Date("2026-12-01T00:00:00Z");
   const rows = await knowledgeStoresFor({ storeIds: ["vs_a", "vs_other"], maxResults: 4, allowRead: true }, keyPrincipal, ["vs_a"], now);
-  assert.deepEqual(rows.map((row) => row.id), ["vs_a"]);
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["vs_a"],
+  );
   const where = recordedDb.called("VectorStore", "all")[0]!.where;
   const store = (change: JsonMap) => ({ id: "vs_a", orgId: "acme", projectId: null, memberId: null, userId: null, expiresAt: null, ...change });
   assert.equal(matchesWhere(store({ projectId: "proj_1" }), where), true);
@@ -255,12 +255,10 @@ test("file_search joins the MCP toolset as one more server-side tool with its ow
   const searched = await toolset.executor.call(FILE_SEARCH_BOUND, { queries: ["trains", " "] }, signal);
   assert.equal(searched.isError, false);
   assert.equal(searched.text, "No matching content was found in the attached files.");
-  assert.deepEqual([searched.item?.type, searched.item?.status, searched.item?.queries, searched.item?.results], [
-    "file_search_call",
-    "completed",
-    ["trains"],
-    [],
-  ]);
+  assert.deepEqual(
+    [searched.item?.type, searched.item?.status, searched.item?.queries, searched.item?.results],
+    ["file_search_call", "completed", ["trains"], []],
+  );
   assert.deepEqual(await toolset.executor.call(remoteBound, {}, signal), { text: "mcp result", isError: false });
   assert.deepEqual(delegated, [remoteBound.name]);
   assert.equal(toolset.executor.timeoutMs(FILE_SEARCH_BOUND), 120_000);
@@ -292,11 +290,19 @@ test("a chat-format function named file_search cannot shadow the hosted tool", (
   assert.throws(
     () =>
       takeFileSearchTool({
-        tools: [{ type: "file_search", vector_store_ids: ["vs_a"] }, { type: "function", function: { name: FILE_SEARCH } }],
+        tools: [
+          { type: "file_search", vector_store_ids: ["vs_a"] },
+          { type: "function", function: { name: FILE_SEARCH } },
+        ],
       }),
     (err: unknown) => err instanceof GateError && err.status === 400,
   );
-  const taken = takeFileSearchTool({ tools: [{ type: "file_search", vector_store_ids: ["vs_a"] }, { type: "function", function: { name: "lookup" } }] });
+  const taken = takeFileSearchTool({
+    tools: [
+      { type: "file_search", vector_store_ids: ["vs_a"] },
+      { type: "function", function: { name: "lookup" } },
+    ],
+  });
   assert.deepEqual(taken.tool?.vectorStoreIds, ["vs_a"]);
   assert.deepEqual(taken.body.tools, [{ type: "function", function: { name: "lookup" } }]);
 });

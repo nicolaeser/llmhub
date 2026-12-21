@@ -1,24 +1,8 @@
 import { isPaused } from "@/lib/keys/pause";
 import type { ConsoleScopeState } from "@/types/console";
-import type {
-  BudgetView,
-  CompanyLink,
-  CompanyRow,
-  CompanyStatus,
-  CompanyTab,
-  NodeRef,
-  StructurePayload,
-} from "@/types/structure";
+import type { BudgetView, CompanyLink, CompanyRow, CompanyStatus, CompanyTab, NodeRef, StructurePayload } from "@/types/structure";
 
-export const COMPANY_TABS: readonly CompanyTab[] = [
-  "overview",
-  "structure",
-  "people",
-  "keys",
-  "access",
-  "integrations",
-  "reports",
-];
+export const COMPANY_TABS: readonly CompanyTab[] = ["overview", "structure", "people", "keys", "access", "integrations", "reports"];
 
 export function companySlice(data: StructurePayload, orgId: string): StructurePayload | null {
   const org = data.orgs.find((row) => row.id === orgId);

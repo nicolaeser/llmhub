@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { budgetedComplete, emptyUsage } from "@/lib/mcp/build-budget";
 import { BATCH_SYSTEM, draftCoverage, type CoverageRun } from "@/lib/mcp/builder-agent";
 import { DRAFT_RESPONSE_FORMAT } from "@/lib/mcp/builder-ir";
@@ -80,7 +80,11 @@ function textOf(message: JsonMap | undefined): string {
 }
 
 function listed(prompt: string): Listed[] {
-  return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({ id: match[1]!, method: match[2]!, path: match[3]! }));
+  return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({
+    id: match[1]!,
+    method: match[2]!,
+    path: match[3]!,
+  }));
 }
 
 function toolsInReview(prompt: string): { id: string; tool: HostedTool }[] {
@@ -92,9 +96,21 @@ function toolsInReview(prompt: string): { id: string; tool: HostedTool }[] {
 }
 
 function entryOf(entry: Listed, limitIn: string): JsonMap {
-  const name = `${entry.method.toLowerCase()}_${entry.path.replace(/[{}]/g, "").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}`;
-  const parameters = entry.path === "/pets" && entry.method === "GET" ? [{ name: "limit", in: limitIn, required: false, schema: { type: "integer" } }] : [];
-  return { operation: entry.id, name, method: entry.method.toLowerCase(), path: entry.path, summary: name, description: `Calls ${entry.method} ${entry.path}.`, parameters };
+  const name = `${entry.method.toLowerCase()}_${entry.path
+    .replace(/[{}]/g, "")
+    .replace(/[^a-z0-9]+/gi, "_")
+    .replace(/^_|_$/g, "")}`;
+  const parameters =
+    entry.path === "/pets" && entry.method === "GET" ? [{ name: "limit", in: limitIn, required: false, schema: { type: "integer" } }] : [];
+  return {
+    operation: entry.id,
+    name,
+    method: entry.method.toLowerCase(),
+    path: entry.path,
+    summary: name,
+    description: `Calls ${entry.method} ${entry.path}.`,
+    parameters,
+  };
 }
 
 const LOCATION_ISSUE: McpJevIssue = {
@@ -142,7 +158,8 @@ test("a parameter in the wrong place is flagged by Jev, redrafted with the findi
   const state = stateOf(inventory);
   const { complete, calls } = scripted({
     draft: (entry, prompt) => entryOf(entry, prompt.includes(`Reviewer findings for ${entry.id}`) ? "query" : "header"),
-    review: (_id, tool) => (limitPlace(tool) === "header" ? { pass: false, score: 0.3, issues: [LOCATION_ISSUE] } : { pass: true, score: 0.95, issues: [] }),
+    review: (_id, tool) =>
+      limitPlace(tool) === "header" ? { pass: false, score: 0.3, issues: [LOCATION_ISSUE] } : { pass: true, score: 0.95, issues: [] },
   });
   await draftCoverage(runOf(state, inventory, { rounds: 3, model: "jev-model", jev: complete, jevUntil: Number.POSITIVE_INFINITY }), complete);
   const list = listOperation(state);
@@ -155,7 +172,10 @@ test("a parameter in the wrong place is flagged by Jev, redrafted with the findi
   const others = state.operations.filter((operation) => operation !== list);
   assert.ok(others.every((operation) => operation.review?.status === "passed"));
   const redraft = calls.find((call) => !call.system.startsWith("You are Jev") && call.prompt.includes("Reviewer findings"))!;
-  assert.match(redraft.prompt, /major param_location at parameters\.limit: limit is sent as a header\. Fix: Send limit as a query parameter\. Evidence: "limit \(integer\) is the page size/);
+  assert.match(
+    redraft.prompt,
+    /major param_location at parameters\.limit: limit is sent as a header\. Fix: Send limit as a query parameter\. Evidence: "limit \(integer\) is the page size/,
+  );
   assert.match(redraft.prompt, /Previous draft \(compiled tool\):/);
   assert.equal(listed(redraft.prompt).length, 1);
   const drafting = calls.filter((call) => !call.system.startsWith("You are Jev"));
@@ -178,12 +198,14 @@ test("an operation that never passes keeps its best draft and ends unresolved af
   const scores = [0.6, 0.2, 0.4];
   const { complete, calls } = scripted({
     draft: (entry, prompt) => {
-      const round = (prompt.match(/Reviewer findings for (op\d+) \(round (\d+)\)/)?.[2] ?? "1");
+      const round = prompt.match(/Reviewer findings for (op\d+) \(round (\d+)\)/)?.[2] ?? "1";
       const drafted = entryOf(entry, "header");
       return entry.path === "/pets" && entry.method === "GET" ? { ...drafted, description: `Draft ${round}.` } : drafted;
     },
     review: (_id, tool, round) =>
-      tool.method === "GET" && tool.path === "/pets" ? { pass: false, score: scores[round - 1]!, issues: [{ ...LOCATION_ISSUE, problem: `Round ${round}.` }] } : { pass: true, score: 1, issues: [] },
+      tool.method === "GET" && tool.path === "/pets"
+        ? { pass: false, score: scores[round - 1]!, issues: [{ ...LOCATION_ISSUE, problem: `Round ${round}.` }] }
+        : { pass: true, score: 1, issues: [] },
   });
   await draftCoverage(runOf(state, inventory, { rounds: 3, model: "jev-model", jev: complete, jevUntil: Number.POSITIVE_INFINITY }), complete);
   const list = listOperation(state);
@@ -241,17 +263,34 @@ test("categories seen three times become build-wide lessons in the drafting prom
   const state = stateOf(inventory);
   const { complete, calls } = scripted({
     draft: (entry) => entryOf(entry, "query"),
-    review: (_id, _tool, round) => (round === 1 ? { pass: false, score: 0.5, issues: [{ ...LOCATION_ISSUE, category: "param_required", fix: "Mark the documented parameters as required." }] } : { pass: true, score: 0.9, issues: [] }),
+    review: (_id, _tool, round) =>
+      round === 1
+        ? {
+            pass: false,
+            score: 0.5,
+            issues: [{ ...LOCATION_ISSUE, category: "param_required", fix: "Mark the documented parameters as required." }],
+          }
+        : { pass: true, score: 0.9, issues: [] },
   });
   await draftCoverage(runOf(state, inventory, { rounds: 3, model: "jev-model", jev: complete, jevUntil: Number.POSITIVE_INFINITY }), complete);
   assert.ok(state.operations.length >= 3);
   const drafting = calls.filter((call) => !call.system.startsWith("You are Jev"));
   assert.equal(drafting[0]!.system, BATCH_SYSTEM);
   const later = drafting.at(-1)!;
-  assert.match(later.system, /Lessons the reviewer found in earlier batches of this API:\n- Mark parameters required exactly as the documentation does\. Reviewer advice seen \d+ times: "Mark the documented parameters as required\."/);
+  assert.match(
+    later.system,
+    /Lessons the reviewer found in earlier batches of this API:\n- Mark parameters required exactly as the documentation does\. Reviewer advice seen \d+ times: "Mark the documented parameters as required\."/,
+  );
   const summary = coverageOf(state, inventory).review!;
   assert.equal(summary.categories.param_required, state.operations.length);
-  assert.deepEqual(summary.lessons, [{ category: "param_required", count: state.operations.length, advice: "Mark the documented parameters as required.", adviceCount: state.operations.length }]);
+  assert.deepEqual(summary.lessons, [
+    {
+      category: "param_required",
+      count: state.operations.length,
+      advice: "Mark the documented parameters as required.",
+      adviceCount: state.operations.length,
+    },
+  ]);
   assert.equal(summary.fixed, state.operations.length);
 });
 
@@ -270,7 +309,11 @@ test("spec-imported operations are linted without Jev calls", async () => {
       method: operation.method,
       path: operation.path,
       query: [],
-      inputSchema: { type: "object", properties: operation.path.includes("{petId}") ? { petId: { type: "string" } } : {}, ...(operation.path.includes("{petId}") ? { required: ["petId"] } : {}) },
+      inputSchema: {
+        type: "object",
+        properties: operation.path.includes("{petId}") ? { petId: { type: "string" } } : {},
+        ...(operation.path.includes("{petId}") ? { required: ["petId"] } : {}),
+      },
     });
   }
   const { complete, calls } = scripted({ draft: (entry) => entryOf(entry, "query"), review: () => ({ pass: true, score: 1, issues: [] }) });
@@ -301,5 +344,7 @@ test("Jev answers are read strictly: unknown categories drop, issues without evi
   assert.deepEqual(lessonsOf(ledger), [
     'Put each parameter where this API documents it: path, query, header, cookie, or body. Reviewer advice seen 3 times: "Send limit as a query parameter."',
   ]);
-  assert.deepEqual(reviewLessons(ledger), [{ category: "param_location", count: 3, advice: "Send limit as a query parameter.", adviceCount: 3 }]);
+  assert.deepEqual(reviewLessons(ledger), [
+    { category: "param_location", count: 3, advice: "Send limit as a query parameter.", adviceCount: 3 },
+  ]);
 });

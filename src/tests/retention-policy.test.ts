@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { retentionCutoff, shorterRetention } from "@/worker/retention";
 import { RETENTION_LEASE, runRetention } from "@/worker/retention-sweep";
 import type { RetentionStep, RetentionTable, RetentionTask } from "@/types/jobs";
@@ -11,8 +11,7 @@ let leaseHeld = false;
 
 recordedDb.base = {
   Setting: {
-    first: (call) =>
-      whereValue(call.where, "key") === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null,
+    first: (call) => (whereValue(call.where, "key") === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null),
     createAndCount: (call) =>
       (call.args[0] as { key: string; value: string }[]).filter((row) => !(leaseHeld && row.key === RETENTION_LEASE)).length,
   },
@@ -43,9 +42,7 @@ const RETENTION_QUERIES: Record<string, { model: string; method: string; field: 
 type Clause = { field?: unknown; op?: unknown; args?: unknown[] };
 
 function ordersBy(call: DbCall, field: string): boolean {
-  return call.steps.some(
-    (step) => step.method === "orderBy" && step.args.some((arg) => (arg as Clause | undefined)?.field === field),
-  );
+  return call.steps.some((step) => step.method === "orderBy" && step.args.some((arg) => (arg as Clause | undefined)?.field === field));
 }
 
 function cutoffOf(call: DbCall | undefined, field: string): string | null {

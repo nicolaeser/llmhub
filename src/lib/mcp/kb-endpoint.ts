@@ -71,12 +71,10 @@ function clipped(text: string, max: number): string {
 function instructionsOf(stores: VectorStoreRow[], single: boolean): string {
   if (!stores.length) return NO_KB_INSTRUCTIONS;
   if (single) return clipped(stores[0]!.description, MAX_DESCRIPTION_CHARS);
-  const lines = stores
-    .slice(0, MAX_INSTRUCTION_BASES)
-    .map((store) => {
-      const text = clipped(store.description, MAX_DESCRIPTION_CHARS);
-      return `- ${store.name || store.id} (id ${store.id})${text ? `: ${text}` : ""}`;
-    });
+  const lines = stores.slice(0, MAX_INSTRUCTION_BASES).map((store) => {
+    const text = clipped(store.description, MAX_DESCRIPTION_CHARS);
+    return `- ${store.name || store.id} (id ${store.id})${text ? `: ${text}` : ""}`;
+  });
   return ["Knowledge bases you can search:", ...lines].join("\n");
 }
 
@@ -109,9 +107,16 @@ export async function kbMcpTools(principal: Principal, scope: KbScope): Promise<
         throw new McpEndpointError(INVALID_PARAMS, `Unknown tool: ${name}`);
       }
       const started = Date.now();
-      const outcome = await callKnowledge(spec, name, args, principal, AbortSignal.any([signal, AbortSignal.timeout(KNOWLEDGE_TOOL_TIMEOUT_MS)]));
+      const outcome = await callKnowledge(
+        spec,
+        name,
+        args,
+        principal,
+        AbortSignal.any([signal, AbortSignal.timeout(KNOWLEDGE_TOOL_TIMEOUT_MS)]),
+      );
       logger.info("mcp.tool_call", { scope: "kb", tool: name, ms: Date.now() - started, ok: !outcome.isError });
-      const structured: JsonMap = outcome.structured && carriesStructuredContent(protocolVersion) ? { structuredContent: outcome.structured } : {};
+      const structured: JsonMap =
+        outcome.structured && carriesStructuredContent(protocolVersion) ? { structuredContent: outcome.structured } : {};
       return { content: [{ type: "text", text: outcome.text }], ...structured, isError: outcome.isError };
     },
   };
@@ -123,16 +128,14 @@ export function kbEndpointEntries(stores: VectorStoreRow[], reserved: Iterable<s
     stores.map((store) => ({ id: store.id, name: kbServerName(store.name) })),
     [KB_MCP_NAME, ...reserved],
   );
-  const entries = stores.map(
-    (store): McpEndpointEntry => ({
-      id: store.id,
-      name: slugs.get(store.id) ?? kbServerName(store.name),
-      title: store.name || store.id,
-      description: clipped(store.description, MAX_DESCRIPTION_CHARS),
-      tools: KB_TOOL_COUNT,
-      path: mcpEndpointPath({ kind: "kb", storeId: store.id }),
-    }),
-  );
+  const entries = stores.map((store): McpEndpointEntry => ({
+    id: store.id,
+    name: slugs.get(store.id) ?? kbServerName(store.name),
+    title: store.name || store.id,
+    description: clipped(store.description, MAX_DESCRIPTION_CHARS),
+    tools: KB_TOOL_COUNT,
+    path: mcpEndpointPath({ kind: "kb", storeId: store.id }),
+  }));
   entries.push({
     id: KB_MCP_NAME,
     name: KB_MCP_NAME,

@@ -68,7 +68,11 @@ export default function BuilderJev({
                 <Select.Value>
                   {({ defaultChildren, isPlaceholder }) =>
                     isPlaceholder || !current ? (
-                      current ? defaultChildren : t("jev.sameAsBuilder")
+                      current ? (
+                        defaultChildren
+                      ) : (
+                        t("jev.sameAsBuilder")
+                      )
                     ) : (
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate">{current.label}</span>
@@ -105,7 +109,9 @@ export default function BuilderJev({
             onChange={(value) =>
               onReview({
                 ...review,
-                rounds: Number.isFinite(value) ? Math.min(MAX_REVIEW_ROUNDS, Math.max(MIN_REVIEW_ROUNDS, Math.round(value))) : DEFAULT_REVIEW_ROUNDS,
+                rounds: Number.isFinite(value)
+                  ? Math.min(MAX_REVIEW_ROUNDS, Math.max(MIN_REVIEW_ROUNDS, Math.round(value)))
+                  : DEFAULT_REVIEW_ROUNDS,
               })
             }
             minValue={MIN_REVIEW_ROUNDS}

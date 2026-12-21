@@ -36,10 +36,7 @@ export function cacheReadRate(model: string): number {
 
 function tierRate(dep: Deployment, usage: Partial<TokenUsage>): number {
   if (speaksAnthropic(dep.kind)) {
-    return (
-      (usage.speed === "fast" ? ANTHROPIC_FAST_RATE : 1) *
-      (usage.inference_geo === "us" ? US_INFERENCE_RATE : 1)
-    );
+    return (usage.speed === "fast" ? ANTHROPIC_FAST_RATE : 1) * (usage.inference_geo === "us" ? US_INFERENCE_RATE : 1);
   }
   if (!TIERED_KINDS.has(dep.kind)) return 1;
   if (usage.service_tier === "ultrafast") return ULTRAFAST_TIER_RATE;
@@ -51,10 +48,7 @@ function tierRate(dep: Deployment, usage: Partial<TokenUsage>): number {
 export function priceFactors(dep: Deployment | null | undefined, usage: Partial<TokenUsage>): PriceFactors {
   const model = modelName(dep);
   const tier = dep ? tierRate(dep, usage) : 1;
-  const longContext =
-    dep?.kind === "openai" &&
-    /^gpt-5\.6(?![0-9])/.test(model) &&
-    (usage.prompt_tokens ?? 0) > OPENAI_LONG_CONTEXT.threshold;
+  const longContext = dep?.kind === "openai" && /^gpt-5\.6(?![0-9])/.test(model) && (usage.prompt_tokens ?? 0) > OPENAI_LONG_CONTEXT.threshold;
   return {
     input: tier * (longContext ? OPENAI_LONG_CONTEXT.input : 1),
     output: tier * (longContext ? OPENAI_LONG_CONTEXT.output : 1),
@@ -66,10 +60,8 @@ function averageCostRates(peers: CostRates[]): CostRates | null {
   if (!peers.length) return null;
   const n = peers.length;
   return {
-    cost_input_per_1k:
-      peers.reduce((sum, row) => sum + row.cost_input_per_1k, 0) / n,
-    cost_output_per_1k:
-      peers.reduce((sum, row) => sum + row.cost_output_per_1k, 0) / n,
+    cost_input_per_1k: peers.reduce((sum, row) => sum + row.cost_input_per_1k, 0) / n,
+    cost_output_per_1k: peers.reduce((sum, row) => sum + row.cost_output_per_1k, 0) / n,
   };
 }
 
@@ -81,11 +73,7 @@ export function cacheTokens(usage: Partial<TokenUsage>): CacheTokens {
   return { read, written, writtenLong };
 }
 
-function rawCost(
-  rates: CostRates | null | undefined,
-  usage: Partial<TokenUsage>,
-  factors: PriceFactors,
-): number {
+function rawCost(rates: CostRates | null | undefined, usage: Partial<TokenUsage>, factors: PriceFactors): number {
   if (!rates) return 0;
   const prompt = usage.prompt_tokens ?? 0;
   const completion = usage.completion_tokens ?? 0;
@@ -94,8 +82,7 @@ function rawCost(
   const rate = (rates.cost_input_per_1k / 1000) * factors.input;
   const input = billed * rate;
   const cache = cached * rate * factors.cacheRead;
-  const writes =
-    (written - writtenLong) * rate * CACHE_WRITE_RATE + writtenLong * rate * CACHE_WRITE_1H_RATE;
+  const writes = (written - writtenLong) * rate * CACHE_WRITE_RATE + writtenLong * rate * CACHE_WRITE_1H_RATE;
   const output = (completion / 1000) * rates.cost_output_per_1k * factors.output;
   return input + cache + writes + output;
 }
@@ -109,30 +96,19 @@ function withTokenFallback(sum: number, usage: Partial<TokenUsage>): number {
   return sum;
 }
 
-export function costOf(
-  dep: Deployment | null | undefined,
-  usage: Partial<TokenUsage>,
-  opts?: Partial<BillingContext>,
-): number {
+export function costOf(dep: Deployment | null | undefined, usage: Partial<TokenUsage>, opts?: Partial<BillingContext>): number {
   if (!dep) return 0;
   const factors = priceFactors(dep, usage);
   const searches = (usage.web_search_requests ?? 0) * WEB_SEARCH_FEE;
   if (opts?.mode === "custom" && opts.price) return rawCost(opts.price, usage, factors) + searches;
   const reported = REPORTED_COST_KINDS.has(dep.kind) ? usage.cost : undefined;
   const routed = reported ?? rawCost(dep, usage, factors);
-  const average =
-    (opts?.mode ?? "routed") === "average"
-      ? averageCostRates(opts?.peers?.length ? opts.peers : [dep])
-      : null;
+  const average = (opts?.mode ?? "routed") === "average" ? averageCostRates(opts?.peers?.length ? opts.peers : [dep]) : null;
   const sum = average ? Math.max(rawCost(average, usage, factors), routed) : routed;
   return reported === undefined ? withTokenFallback(sum, usage) + searches : sum;
 }
 
-export function cacheSavingsOf(
-  dep: Deployment | null | undefined,
-  usage: Partial<TokenUsage>,
-  opts?: Partial<BillingContext>,
-): number {
+export function cacheSavingsOf(dep: Deployment | null | undefined, usage: Partial<TokenUsage>, opts?: Partial<BillingContext>): number {
   const estimated = { ...usage, cost: undefined };
   const uncached = {
     ...estimated,

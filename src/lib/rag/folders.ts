@@ -54,7 +54,9 @@ function originOf(value: string): DocumentOrigin {
 export async function userNames(ids: string[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter(Boolean))];
   if (!wanted.length) return new Map();
-  const users = await db.orm.public.User.where((user) => user.id.in(wanted)).select("id", "username").all();
+  const users = await db.orm.public.User.where((user) => user.id.in(wanted))
+    .select("id", "username")
+    .all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 

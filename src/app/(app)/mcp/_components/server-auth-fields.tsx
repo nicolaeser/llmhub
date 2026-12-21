@@ -3,13 +3,7 @@
 import { Description, Input, Label, ListBox, Select, TextField } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
-import {
-  MCP_AUTH_TYPES,
-  MCP_CREDENTIAL_FALLBACKS,
-  MCP_CREDENTIAL_MODES,
-  MCP_OAUTH_GRANTS,
-  authUsesName,
-} from "@/schemas/mcp";
+import { MCP_AUTH_TYPES, MCP_CREDENTIAL_FALLBACKS, MCP_CREDENTIAL_MODES, MCP_OAUTH_GRANTS, authUsesName } from "@/schemas/mcp";
 import type { McpAuthType, McpCredentialFallback, McpCredentialMode, McpOAuthGrant } from "@/types/mcp";
 
 export type ServerAuth = {
@@ -49,8 +43,7 @@ export default function ServerAuthFields({
   const oauth = authType === "oauth";
   const authTypes = MCP_AUTH_TYPES.filter((type) => !hosted || type !== "oauth");
   const grants = MCP_OAUTH_GRANTS.filter((grant) => credentialMode !== "person" || grant !== "client_credentials");
-  const usesSharedSecret =
-    oauth || credentialMode === "shared" || (credentialMode === "person" && credentialFallback === "shared");
+  const usesSharedSecret = oauth || credentialMode === "shared" || (credentialMode === "person" && credentialFallback === "shared");
   const basicPerCaller =
     authType === "basic" && (credentialMode === "company" || (credentialMode === "person" && credentialFallback !== "shared"));
 

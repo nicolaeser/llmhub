@@ -183,10 +183,7 @@ export async function loadKnowledgeActivity(raw: unknown): Promise<KnowledgeActi
   const session = await requireKnowledge("read");
   const input = parseInput(activitySchema, raw);
   const stores = await storeViews(session, input.storeIds);
-  const [sources, usage] = await Promise.all([
-    storeSourceViews(stores.map((store) => store.id)),
-    storageUsage(session),
-  ]);
+  const [sources, usage] = await Promise.all([storeSourceViews(stores.map((store) => store.id)), storageUsage(session)]);
   return { stores, sources, usage };
 }
 

@@ -62,13 +62,9 @@ export const healthQuerySchema = z.object({ minutes: z.coerce.number().int().min
 
 export const signInStartSchema = z.object({ kind: z.string().trim().min(1).max(32) }).strict();
 
-export const signInPollSchema = z
-  .object({ ticket: z.string().min(1).max(65536), interval: z.number().min(0).max(600) })
-  .strict();
+export const signInPollSchema = z.object({ ticket: z.string().min(1).max(65536), interval: z.number().min(0).max(600) }).strict();
 
-export const signInCompleteSchema = z
-  .object({ ticket: z.string().min(1).max(65536), code: z.string().trim().min(1).max(4096) })
-  .strict();
+export const signInCompleteSchema = z.object({ ticket: z.string().min(1).max(65536), code: z.string().trim().min(1).max(4096) }).strict();
 
 export const signInFileBodySchema = signInFileSchema.strict();
 
@@ -86,13 +82,9 @@ export const autoResetBodySchema = bodyOf(autoResetInputSchema, ["kind"]);
 
 export const kickoffSchema = z.object({ model: z.string().trim().max(200) }).strict();
 
-export const cooldownResetSchema = z
-  .object({ id: z.string().trim().min(1).max(200), scope: z.enum(["endpoint", "account"]) })
-  .strict();
+export const cooldownResetSchema = z.object({ id: z.string().trim().min(1).max(200), scope: z.enum(["endpoint", "account"]) }).strict();
 
-export const kickoffTestSchema = z
-  .object({ model: z.string().max(200), lastAttempt: z.number().int().nonnegative().nullable() })
-  .strict();
+export const kickoffTestSchema = z.object({ model: z.string().max(200), lastAttempt: z.number().int().nonnegative().nullable() }).strict();
 
 export const refreshCapSchema = z.object({ cap: z.number().int() }).strict();
 

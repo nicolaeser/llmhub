@@ -59,12 +59,8 @@ export const logSessionListQuerySchema = z
 
 export const logSessionParamsSchema = z.object({ sessionId: z.string().min(1).max(512) }).strict();
 
-export const logSessionQuerySchema = z
-  .object({ keyId: z.string().max(64).default(""), userId: z.string().max(64).default(""), page })
-  .strict();
+export const logSessionQuerySchema = z.object({ keyId: z.string().max(64).default(""), userId: z.string().max(64).default(""), page }).strict();
 
-export const logSessionChatQuerySchema = z
-  .object({ keyId: z.string().max(64).default(""), userId: z.string().max(64).default("") })
-  .strict();
+export const logSessionChatQuerySchema = z.object({ keyId: z.string().max(64).default(""), userId: z.string().max(64).default("") }).strict();
 
 export const liveLogsQuerySchema = z.object({ since: z.string().min(1).max(40).optional(), ...logFilterFields }).strict();

@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { open, seal } from "@/lib/crypto";
 import { authHeaders, hostedAuth, loginTarget } from "@/lib/mcp/auth";
 import { loginTargetKey } from "@/lib/mcp/oauth-login-store";
@@ -112,22 +112,40 @@ test("memoKey and loginTargetKey isolate per-credential and per-installation key
   const tCredA = loginTarget({ ...base, credentialId: "cred-a" });
   const tCredB = loginTarget({ ...base, credentialId: "cred-b" });
   assert.deepEqual(tCredA, { serverId: "srv1", credentialId: "cred-a" });
-  assert.equal(
-    new Set([loginTargetKey(tServer), loginTargetKey(tInst), loginTargetKey(tCredA), loginTargetKey(tCredB)]).size,
-    4,
-  );
+  assert.equal(new Set([loginTargetKey(tServer), loginTargetKey(tInst), loginTargetKey(tCredA), loginTargetKey(tCredB)]).size, 4);
   const sealedSecret = seal("tok");
   for (const unsafe of ["__proto__", "constructor", "prototype"]) {
     assert.deepEqual(authHeaders({ authType: "header", authHeader: unsafe, authSecret: sealedSecret }), {});
     assert.deepEqual(hostedAuth({ authType: "query", authHeader: unsafe, authSecret: sealedSecret }), { headers: {}, query: {} });
   }
   assert.deepEqual(authHeaders({ authType: "header", authHeader: "X-Api-Key", authSecret: sealedSecret }), { "X-Api-Key": "tok" });
-  assert.deepEqual(hostedAuth({ authType: "query", authHeader: "api_key", authSecret: sealedSecret }), { headers: {}, query: { api_key: "tok" } });
+  assert.deepEqual(hostedAuth({ authType: "query", authHeader: "api_key", authSecret: sealedSecret }), {
+    headers: {},
+    query: { api_key: "tok" },
+  });
 });
 
 test("loadMcpServers resolves personal static and OAuth credentials, enforces fail-closed default, and isolates users", async () => {
-  const userACred = { id: "cred-a", instanceKey: "", userId: "user-a", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-a"), oauthLogin: null };
-  const userBCred = { id: "cred-b", instanceKey: "", userId: "user-b", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-b"), oauthLogin: null };
+  const userACred = {
+    id: "cred-a",
+    instanceKey: "",
+    userId: "user-a",
+    memberId: null,
+    authType: "bearer",
+    authHeader: "",
+    authSecret: seal("secret-a"),
+    oauthLogin: null,
+  };
+  const userBCred = {
+    id: "cred-b",
+    instanceKey: "",
+    userId: "user-b",
+    memberId: null,
+    authType: "bearer",
+    authHeader: "",
+    authSecret: seal("secret-b"),
+    oauthLogin: null,
+  };
   const allCreds = [userACred, userBCred];
 
   const setupCredServer = (overrides: Record<string, unknown> = {}) => {
@@ -357,8 +375,32 @@ test("schemas reject client_credentials with person mode and view helpers recogn
   const server = {
     credentialMode: "person",
     installations: [
-      { id: "i1", orgId: "org1", orgLabel: "Acme", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "active", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
-      { id: "i2", orgId: "org2", orgLabel: "Beta", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
+      {
+        id: "i1",
+        orgId: "org1",
+        orgLabel: "Acme",
+        enabled: true,
+        baseUrl: "",
+        authType: "oauth",
+        authHeader: "",
+        hasSecret: false,
+        oauth: { status: "active", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" },
+        lastError: "",
+        checkedAt: null,
+      },
+      {
+        id: "i2",
+        orgId: "org2",
+        orgLabel: "Beta",
+        enabled: true,
+        baseUrl: "",
+        authType: "oauth",
+        authHeader: "",
+        hasSecret: false,
+        oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" },
+        lastError: "",
+        checkedAt: null,
+      },
     ],
     myCredential: null,
   } as unknown as McpServerView;
@@ -367,21 +409,48 @@ test("schemas reject client_credentials with person mode and view helpers recogn
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "active", scope: "read", needsScope: "write", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
+      myCredential: {
+        id: "c1",
+        authType: "oauth",
+        authHeader: "",
+        hasSecret: false,
+        enabled: true,
+        oauth: { status: "active", scope: "read", needsScope: "write", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" },
+        lastError: "",
+        checkedAt: null,
+      },
     }),
     "more_access",
   );
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "expired", scope: "read", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
+      myCredential: {
+        id: "c1",
+        authType: "oauth",
+        authHeader: "",
+        hasSecret: false,
+        enabled: true,
+        oauth: { status: "expired", scope: "read", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" },
+        lastError: "",
+        checkedAt: null,
+      },
     }),
     "expired",
   );
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "bearer", authHeader: "", hasSecret: true, enabled: true, oauth: null, lastError: "", checkedAt: null },
+      myCredential: {
+        id: "c1",
+        authType: "bearer",
+        authHeader: "",
+        hasSecret: true,
+        enabled: true,
+        oauth: null,
+        lastError: "",
+        checkedAt: null,
+      },
     }),
     "connected",
   );

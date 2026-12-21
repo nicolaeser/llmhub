@@ -39,13 +39,7 @@ const refusalSchema = z.looseObject({
   refusal: z.string(),
 });
 
-const contentPartSchema = z.discriminatedUnion("type", [
-  inputTextSchema,
-  inputImageSchema,
-  inputFileSchema,
-  outputTextSchema,
-  refusalSchema,
-]);
+const contentPartSchema = z.discriminatedUnion("type", [inputTextSchema, inputImageSchema, inputFileSchema, outputTextSchema, refusalSchema]);
 
 const messageItemSchema = z.looseObject({
   type: z.literal("message"),
@@ -77,11 +71,7 @@ const webSearchCallItemSchema = z.looseObject({
 
 export const responsesInputItemSchema = z.preprocess(
   (value) =>
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === undefined &&
-    "role" in value
+    value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type === undefined && "role" in value
       ? { ...value, type: "message" }
       : value,
   z.discriminatedUnion(
@@ -108,18 +98,12 @@ const responsesToolSchema = z.discriminatedUnion(
     }),
   ],
   {
-    error: (issue) =>
-      issue.code === "invalid_union"
-        ? "unsupported tool type; only function tools are supported"
-        : undefined,
+    error: (issue) => (issue.code === "invalid_union" ? "unsupported tool type; only function tools are supported" : undefined),
   },
 );
 
 const toolChoiceSchema = z.union(
-  [
-    z.enum(["auto", "none", "required"]),
-    z.looseObject({ type: z.literal("function"), name: z.string().min(1) }),
-  ],
+  [z.enum(["auto", "none", "required"]), z.looseObject({ type: z.literal("function"), name: z.string().min(1) })],
   { error: "tool_choice must be auto, none, required, or a function choice" },
 );
 
@@ -151,12 +135,8 @@ export const responsesRequestSchema = z
     metadata: z.record(z.string(), z.string()).nullish(),
     parallel_tool_calls: z.boolean().nullish(),
     user: z.string().nullish(),
-    reasoning: z
-      .looseObject({ effort: z.string().nullish(), summary: z.string().nullish() })
-      .nullish(),
-    text: z
-      .looseObject({ format: textFormatSchema.nullish(), verbosity: z.string().nullish() })
-      .nullish(),
+    reasoning: z.looseObject({ effort: z.string().nullish(), summary: z.string().nullish() }).nullish(),
+    text: z.looseObject({ format: textFormatSchema.nullish(), verbosity: z.string().nullish() }).nullish(),
     background: z.boolean().nullish(),
     service_tier: z.string().nullish(),
     access_programs: z.looseObject({ cyber: z.string().nullish() }).nullish(),
@@ -170,7 +150,6 @@ export const responsesRequestSchema = z
   })
   .refine(
     (request) =>
-      Boolean(request.previous_response_id) ||
-      (typeof request.input === "string" ? request.input.length > 0 : Boolean(request.input?.length)),
+      Boolean(request.previous_response_id) || (typeof request.input === "string" ? request.input.length > 0 : Boolean(request.input?.length)),
     { path: ["input"], message: "input is required" },
   );

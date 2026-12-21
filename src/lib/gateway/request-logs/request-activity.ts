@@ -106,12 +106,7 @@ export function setRequestLivePolicy(
 
 export const LIVE_NOTE_GAP_MS = 200;
 
-export function noteStreamOutput(
-  trace: RequestTrace | undefined,
-  response: unknown,
-  pace: { at: number },
-  force = false,
-): void {
+export function noteStreamOutput(trace: RequestTrace | undefined, response: unknown, pace: { at: number }, force = false): void {
   const now = Date.now();
   if (!force && now - pace.at < LIVE_NOTE_GAP_MS) return;
   pace.at = now;

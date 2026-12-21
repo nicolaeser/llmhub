@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 
@@ -48,7 +48,10 @@ function handlers(stored: string[], existing: string[]) {
       },
     },
     ProviderConnection: {
-      all: (call: DbCall) => wantedIds(call).filter((id) => existing.includes(id)).map((id) => ({ id })),
+      all: (call: DbCall) =>
+        wantedIds(call)
+          .filter((id) => existing.includes(id))
+          .map((id) => ({ id })),
     },
   };
 }

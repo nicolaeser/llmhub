@@ -24,10 +24,7 @@ export function anthropicFastSupported(model: string): boolean {
   return /claude-opus-/i.test(model) && version !== null && version >= ANTHROPIC_FAST_MIN_OPUS;
 }
 
-export function hubServiceMode(
-  body: JsonMap | null | undefined,
-  groupStrategy = "",
-): HubServiceMode {
+export function hubServiceMode(body: JsonMap | null | undefined, groupStrategy = ""): HubServiceMode {
   const tier = asString(body?.service_tier).trim().toLowerCase();
   const speed = asString(body?.speed).trim().toLowerCase();
   const model = asString(body?.model);
@@ -35,11 +32,7 @@ export function hubServiceMode(
   if (tier === "priority") return "priority";
   if (tier === "fast" || speed === "fast" || model.endsWith(":nitro")) return "fast";
   if (tier === "flex" || model.endsWith(":floor")) return "flex";
-  if (
-    tier === "default" ||
-    tier === "standard" ||
-    tier === "standard_only"
-  ) {
+  if (tier === "default" || tier === "standard" || tier === "standard_only") {
     return "default";
   }
   if (groupStrategy === "fast") return "fast";
@@ -55,9 +48,7 @@ export function withHubServiceMode(payload: JsonMap, groupStrategy = ""): JsonMa
   return body;
 }
 
-export function requestRoutingOverride(
-  body: JsonMap | null | undefined,
-): string {
+export function requestRoutingOverride(body: JsonMap | null | undefined): string {
   const mode = hubServiceMode(body, "");
   if (mode === "priority") return "priority";
   if (mode === "fast" || mode === "ultrafast") return "fast";
@@ -73,11 +64,7 @@ function listed(values: string[] | undefined, wanted: readonly string[]): ModeSu
   return wanted.some((value) => values?.includes(value)) ? "confirmed" : "none";
 }
 
-export function modeSupport(
-  { kind, model, facts }: ServiceTarget,
-  variant: ModelVariant,
-  program: string = DAYBREAK_AUTO,
-): ModeSupport {
+export function modeSupport({ kind, model, facts }: ServiceTarget, variant: ModelVariant, program: string = DAYBREAK_AUTO): ModeSupport {
   if (variant === "daybreak") {
     if (kind === "codex") return listed(facts?.accessPrograms, program === DAYBREAK_AUTO ? DAYBREAK_PROGRAMS : [program]);
     return kind === "openai" ? "unverified" : "none";

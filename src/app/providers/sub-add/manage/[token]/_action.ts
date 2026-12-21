@@ -1,12 +1,7 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
-import {
-  loadSubAddContributions,
-  removeSubAddContribution,
-  renewSubAddManage,
-  revokeSubAddManage,
-} from "@/lib/providers/sub-add";
+import { loadSubAddContributions, removeSubAddContribution, renewSubAddManage, revokeSubAddManage } from "@/lib/providers/sub-add";
 
 export async function loadSubAddContributionsAction(...args: Parameters<typeof loadSubAddContributions>) {
   return runAction(() => loadSubAddContributions(...args));

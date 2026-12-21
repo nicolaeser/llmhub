@@ -3,16 +3,10 @@ import dns from "node:dns";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { syncBuiltinESMExports } from "node:module";
-import test, { after, before, mock } from "node:test";
+import { test, afterAll, beforeAll, mock, spyOn } from "bun:test";
 import { toGateError, retryHeaders } from "@/lib/gateway/access/gate";
-import { applyOutboundProtocol } from "@/lib/http/outbound";
-import {
-  OutboundBlockedError,
-  outboundAddressAllowed,
-  outboundBlocked,
-  outboundHostAllowed,
-  outboundLookup,
-} from "@/lib/http/outbound-guard";
+import { guardOutboundFetch } from "@/lib/http/outbound";
+import { OutboundBlockedError, outboundAddressAllowed, outboundBlocked, outboundHostAllowed, outboundLookup } from "@/lib/http/outbound-guard";
 import { addressAllowed } from "@/lib/mcp/url-guard";
 
 const FAKE_RECORDS: Record<string, { address: string; family: number }[]> = {
@@ -30,14 +24,14 @@ let port = 0;
 let hits = 0;
 const realLookup = dns.lookup;
 
-before(async () => {
-  mock.method(dns, "lookup", (hostname: string, options: unknown, callback: (...args: unknown[]) => void) => {
+beforeAll(async () => {
+  spyOn(dns, "lookup").mockImplementation(((hostname: string, options: unknown, callback: (...args: unknown[]) => void) => {
     const records = FAKE_RECORDS[hostname];
     if (!records) return (realLookup as (...args: unknown[]) => void)(hostname, options, callback);
     const all = typeof options === "object" && options !== null && (options as { all?: boolean }).all;
     if (all) callback(null, records);
     else callback(null, records[0]!.address, records[0]!.family);
-  });
+  }) as unknown as typeof dns.lookup);
   syncBuiltinESMExports();
   server = createServer((_req, res) => {
     hits += 1;
@@ -45,11 +39,11 @@ before(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as AddressInfo).port;
-  applyOutboundProtocol("http1");
+  guardOutboundFetch();
 });
 
-after(async () => {
-  mock.restoreAll();
+afterAll(async () => {
+  mock.restore();
   syncBuiltinESMExports();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
@@ -126,7 +120,17 @@ test("metadata host names are refused before any lookup", () => {
 });
 
 test("the MCP address check still refuses what it refused before", () => {
-  for (const address of ["169.254.169.254", "fe80::1", "fd00:ec2::254", "100.100.100.200", "::ffff:a9fe:a9fe", "0.0.0.0", "224.0.0.1", "ff02::1", "::"]) {
+  for (const address of [
+    "169.254.169.254",
+    "fe80::1",
+    "fd00:ec2::254",
+    "100.100.100.200",
+    "::ffff:a9fe:a9fe",
+    "0.0.0.0",
+    "224.0.0.1",
+    "ff02::1",
+    "::",
+  ]) {
     assert.equal(addressAllowed(address, true), false, address);
   }
   assert.equal(addressAllowed("10.0.0.1", true), true);
@@ -165,13 +169,8 @@ test("the global fetch refuses metadata literals and host names that resolve to 
     assert.ok(err.cause instanceof OutboundBlockedError, url);
     assert.equal(outboundBlocked(err), true, url);
   }
-  applyOutboundProtocol("http2");
-  try {
-    assert.equal(outboundBlocked(await refusal(`https://rebind.example.test:${port}/v1/messages`)), true);
-    assert.equal(outboundBlocked(await refusal(`https://[fe80::1]:${port}/v1/messages`)), true);
-  } finally {
-    applyOutboundProtocol("http1");
-  }
+  assert.equal(outboundBlocked(await refusal(`https://rebind.example.test:${port}/v1/messages`)), true);
+  assert.equal(outboundBlocked(await refusal(`https://[fe80::1]:${port}/v1/messages`)), true);
 });
 
 test("a refused upstream becomes a request-scoped gateway error that clients must not retry", async () => {

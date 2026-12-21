@@ -1,6 +1,6 @@
 import { cookies, setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { LOCALE_COOKIE, appLocaleOf, pickLocale } from "@/i18n/locale-cookie";
 import { routing } from "@/i18n/routing";
 import { setConsoleLocale } from "@/lib/auth/console-locale";
@@ -46,8 +46,14 @@ test("setConsoleLocale stores a supported locale for a console user and rejects 
   assert.deepEqual(await runAsPrincipal(consoleUser, () => setConsoleLocale("de")), { locale: "de" });
   assert.equal((await cookies()).get(LOCALE_COOKIE.name)?.value, "de");
 
-  await assert.rejects(runAsPrincipal(consoleUser, () => setConsoleLocale("fr")), /^Error: VALIDATION$/);
-  await assert.rejects(runAsPrincipal(consoleUser, () => setConsoleLocale(["en"])), /^Error: VALIDATION$/);
+  await assert.rejects(
+    runAsPrincipal(consoleUser, () => setConsoleLocale("fr")),
+    /^Error: VALIDATION$/,
+  );
+  await assert.rejects(
+    runAsPrincipal(consoleUser, () => setConsoleLocale(["en"])),
+    /^Error: VALIDATION$/,
+  );
   assert.equal((await cookies()).get(LOCALE_COOKIE.name)?.value, "de");
 });
 

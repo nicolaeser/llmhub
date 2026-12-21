@@ -5,6 +5,4 @@ import { usageQuerySchema } from "@/schemas/app/usage";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: usageQuerySchema }, ({ query }) =>
-  chargebackDownload(query),
-);
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: usageQuerySchema }, ({ query }) => chargebackDownload(query));

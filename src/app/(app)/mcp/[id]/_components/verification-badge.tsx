@@ -15,9 +15,16 @@ export default function VerificationBadge({ verification }: { verification: Host
       </Chip>
     );
   }
-  const when = Number.isNaN(Date.parse(verification.at)) ? "" : format.dateTime(new Date(verification.at), { dateStyle: "medium", timeStyle: "short" });
+  const when = Number.isNaN(Date.parse(verification.at))
+    ? ""
+    : format.dateTime(new Date(verification.at), { dateStyle: "medium", timeStyle: "short" });
   return (
-    <Chip size="sm" variant="soft" color={verificationColor(verification.status)} aria-label={t("verify.badgeLabel", { status: verification.status, when })}>
+    <Chip
+      size="sm"
+      variant="soft"
+      color={verificationColor(verification.status)}
+      aria-label={t("verify.badgeLabel", { status: verification.status, when })}
+    >
       {t("verify.badge", { status: verification.status, http: verification.httpStatus ?? 0 })}
     </Chip>
   );

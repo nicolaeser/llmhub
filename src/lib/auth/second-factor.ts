@@ -2,16 +2,8 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { matchTotp, openTotpSecret } from "@/lib/auth/totp";
-import {
-  normalizeRecoveryCode,
-  recoveryCodeHash,
-} from "@/lib/auth/recovery-codes";
-import {
-  clearSecondFactorFailures,
-  releaseAttempts,
-  reserveSecondFactorAttempt,
-  secondFactorLockReached,
-} from "@/lib/auth/throttle";
+import { normalizeRecoveryCode, recoveryCodeHash } from "@/lib/auth/recovery-codes";
+import { clearSecondFactorFailures, releaseAttempts, reserveSecondFactorAttempt, secondFactorLockReached } from "@/lib/auth/throttle";
 import { SYSTEM_ACTOR, recordSecurityEvent, securityEvent, userActor } from "@/lib/auth/security-events";
 import type { SecondFactorProof } from "@/types/security";
 
@@ -47,11 +39,7 @@ export async function guardSecondFactor<T>(
   return result;
 }
 
-async function consumeTotp(
-  userId: string,
-  row: { secret: string; lastTimeStep: number | null },
-  code: string,
-): Promise<boolean> {
+async function consumeTotp(userId: string, row: { secret: string; lastTimeStep: number | null }, code: string): Promise<boolean> {
   const step = await matchTotp(openTotpSecret(userId, row.secret), code.trim(), row.lastTimeStep);
   if (step === null) return false;
   const count = await db.orm.public.UserTotp.where({ userId, secret: row.secret })
@@ -73,10 +61,7 @@ async function consumeRecoveryCode(userId: string, code: string): Promise<boolea
   return true;
 }
 
-export async function verifySecondFactor(
-  userId: string,
-  proof: SecondFactorProof,
-): Promise<"TOTP" | "RECOVERY"> {
+export async function verifySecondFactor(userId: string, proof: SecondFactorProof): Promise<"TOTP" | "RECOVERY"> {
   const row = await db.orm.public.UserTotp.where({ userId }).select("secret", "enabledAt", "lastTimeStep").first();
   if (!row?.enabledAt || !row.secret) throw new AuthError("TWO_FACTOR_ENROLLMENT_REQUIRED");
   const totp = { secret: row.secret, lastTimeStep: row.lastTimeStep };

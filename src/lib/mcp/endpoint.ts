@@ -455,7 +455,9 @@ function uriOf(params: JsonMap): string {
 async function resourceMethod(method: string, tools: McpEndpointTools, params: JsonMap, ex: Exchange, signal: AbortSignal): Promise<JsonMap> {
   const resources = requireFeature((await featuresOf(tools)).resources, method);
   if (method === "resources/list") {
-    return pageResult("resources", await resources.list(listParams(params), signal), ex, MCP_LIST_TTL_MS, (item) => adaptListed(item, ex.version));
+    return pageResult("resources", await resources.list(listParams(params), signal), ex, MCP_LIST_TTL_MS, (item) =>
+      adaptListed(item, ex.version),
+    );
   }
   if (method === "resources/templates/list") {
     const page = await resources.templates(listParams(params), signal);
@@ -464,7 +466,10 @@ async function resourceMethod(method: string, tools: McpEndpointTools, params: J
   const uri = uriOf(params);
   if (method === "resources/read") {
     const context = callContext(method, params, ex, signal);
-    return withInput(method, params, ex, async () => ({ contents: await resources.read(uri, signal, context), ...cacheHints(ex, MCP_READ_TTL_MS) }));
+    return withInput(method, params, ex, async () => ({
+      contents: await resources.read(uri, signal, context),
+      ...cacheHints(ex, MCP_READ_TTL_MS),
+    }));
   }
   if (ex.modern || !resources.subscribe) throw new McpEndpointError(METHOD_NOT_FOUND, `Method not found: ${method}`);
   if (method === "resources/subscribe") {
@@ -530,7 +535,8 @@ async function dispatch(method: string, params: JsonMap, tools: McpEndpointTools
   if (method === "tools/list") return listTools(tools, params, ex, signal);
   if (method === "tools/call") return callTool(tools, params, ex, signal);
   if (method.startsWith("resources/")) {
-    if (!["resources/list", "resources/templates/list", "resources/read", "resources/subscribe", "resources/unsubscribe"].includes(method)) return null;
+    if (!["resources/list", "resources/templates/list", "resources/read", "resources/subscribe", "resources/unsubscribe"].includes(method))
+      return null;
     return resourceMethod(method, tools, params, ex, signal);
   }
   if (method === "prompts/list" || method === "prompts/get") return promptMethod(method, tools, params, ex, signal);
@@ -559,7 +565,14 @@ function handleNotification(message: Message, ex: Exchange): void {
   cancelMcpRequest(ex.channel, asMap(message.params)?.requestId);
 }
 
-async function legacyRequest(id: string | number, method: string, params: JsonMap, tools: McpEndpointTools, ex: Exchange, signal: AbortSignal): Promise<JsonMap | null> {
+async function legacyRequest(
+  id: string | number,
+  method: string,
+  params: JsonMap,
+  tools: McpEndpointTools,
+  ex: Exchange,
+  signal: AbortSignal,
+): Promise<JsonMap | null> {
   const controller = new AbortController();
   const combined = AbortSignal.any([signal, controller.signal]);
   const release = trackMcpRequest(ex.channel, id, controller);
@@ -647,7 +660,8 @@ function modernPlan(message: Message, version: string, headers: Headers, owner: 
   if (version !== MCP_PROTOCOL_VERSION) return { kind: "reply", reply: unsupportedVersion(id, version) };
   const meta = asMap(params._meta) ?? {};
   const capabilities = asMap(meta[META_CAPABILITIES]);
-  if (!capabilities) return { kind: "reply", reply: { status: 400, body: rpcFailure(id, INVALID_PARAMS, `Missing _meta.${META_CAPABILITIES}`) } };
+  if (!capabilities)
+    return { kind: "reply", reply: { status: 400, body: rpcFailure(id, INVALID_PARAMS, `Missing _meta.${META_CAPABILITIES}`) } };
   const level = meta[META_LOG_LEVEL];
   const ex: Exchange = {
     version,
@@ -666,7 +680,14 @@ function modernPlan(message: Message, version: string, headers: Headers, owner: 
   return { kind: "run", id, method, params, ex };
 }
 
-async function runModern(id: string | number, method: string, params: JsonMap, tools: McpEndpointTools, ex: Exchange, signal: AbortSignal): Promise<McpReply> {
+async function runModern(
+  id: string | number,
+  method: string,
+  params: JsonMap,
+  tools: McpEndpointTools,
+  ex: Exchange,
+  signal: AbortSignal,
+): Promise<McpReply> {
   try {
     const result = await dispatch(method, params, tools, ex, signal);
     if (!result) return { status: 404, body: rpcFailure(id, METHOD_NOT_FOUND, `Method not found: ${method}`) };
@@ -750,7 +771,11 @@ export function sessionOf(req: Request, options: McpTransportOptions): McpSessio
   return readMcpSession(header, options.owner, options.scopePath) ?? "missing";
 }
 
-function streamRun(req: Request, work: (emit: (message: JsonMap) => boolean, signal: AbortSignal) => Promise<JsonMap | null>, headers: Record<string, string> = {}): Response {
+function streamRun(
+  req: Request,
+  work: (emit: (message: JsonMap) => boolean, signal: AbortSignal) => Promise<JsonMap | null>,
+  headers: Record<string, string> = {},
+): Response {
   const stream = openMcpEventStream(req.signal, headers);
   void work(stream.send, AbortSignal.any([req.signal, stream.signal]))
     .then((final) => {
@@ -767,7 +792,13 @@ function wantsStream(req: Request, method: string): boolean {
   return STREAMED_METHODS.has(method) && acceptsEventStream(req);
 }
 
-async function serveModern(req: Request, message: Message, version: string, tools: McpEndpointTools, options?: McpTransportOptions): Promise<Response> {
+async function serveModern(
+  req: Request,
+  message: Message,
+  version: string,
+  tools: McpEndpointTools,
+  options?: McpTransportOptions,
+): Promise<Response> {
   const plan = modernPlan(message, version, req.headers, options?.owner ?? "", Boolean(options));
   if (plan.kind === "reply") return mcpReplyResponse(plan.reply);
   if (plan.kind === "listen") {
@@ -837,7 +868,8 @@ export async function serveMcpPost(req: Request, tools: McpEndpointTools, option
     return mcpReplyResponse(replies.length ? { status: 200, body: replies } : { status: 202, body: null });
   }
   const message = asMap(raw) as Message | null;
-  if (!message || (message as JsonMap).jsonrpc !== "2.0") return mcpReplyResponse({ status: 400, body: rpcFailure(null, INVALID_REQUEST, "Invalid Request") });
+  if (!message || (message as JsonMap).jsonrpc !== "2.0")
+    return mcpReplyResponse({ status: 400, body: rpcFailure(null, INVALID_REQUEST, "Invalid Request") });
   const modernVersion = modernVersionOf(message);
   if (modernVersion !== null) return serveModern(req, message, modernVersion, tools, options);
   return serveLegacy(req, message, tools, options);

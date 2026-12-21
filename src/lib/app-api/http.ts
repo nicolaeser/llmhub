@@ -104,8 +104,7 @@ async function parseParams<P>(ctx: AppRouteContext<unknown> | undefined, schema:
 function assertGranted(principal: AuthenticatedSession, permission: AppPermissionRule) {
   if (permission === null) return;
   if (typeof permission === "object" && "anyOf" in permission) {
-    const holds = (list: readonly Permission[] | undefined) =>
-      (list ?? []).some((entry) => hasPerm(principal.permissions, entry));
+    const holds = (list: readonly Permission[] | undefined) => (list ?? []).some((entry) => hasPerm(principal.permissions, entry));
     const company = companyOf(principal);
     if (holds(permission.anyOf)) return;
     if (!company && holds(permission.platformAnyOf)) return;

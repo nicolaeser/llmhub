@@ -19,10 +19,7 @@ const SECRET_MIN_CHARS = 6;
 const SECRET_WORDS = "password|passphrase|passwd|secret|token|api[-_ ]?key|authorization|cookie|credential|private[-_ ]?key";
 const QUOTED = String.raw`(?:[^"\\]|\\.)`;
 const SECRET_KEY = new RegExp(SECRET_WORDS, "i");
-const SECRET_PAIR = new RegExp(
-  String.raw`("${QUOTED}*(?:${SECRET_WORDS})${QUOTED}*"\s*:\s*")${QUOTED}{${SECRET_MIN_CHARS},}("?)`,
-  "gi",
-);
+const SECRET_PAIR = new RegExp(String.raw`("${QUOTED}*(?:${SECRET_WORDS})${QUOTED}*"\s*:\s*")${QUOTED}{${SECRET_MIN_CHARS},}("?)`, "gi");
 const RESULT_BLOCK = /<result\b([^>]*)>\n?([\s\S]*?)\n?<\/result>/g;
 const INTERNAL_ATTRIBUTE = /\s(?:file_id|vector_store_id|store_id)="[^"]*"/g;
 const MAX_QUERIES = 4;

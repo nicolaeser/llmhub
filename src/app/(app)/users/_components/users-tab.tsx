@@ -1,19 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import {
-  Button,
-  Chip,
-  Dropdown,
-  SearchField,
-  Spinner,
-  Table,
-  Tag,
-  TagGroup,
-  Tooltip,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Button, Chip, Dropdown, SearchField, Spinner, Table, Tag, TagGroup, Tooltip, toast, useOverlayState } from "@heroui/react";
 import { MoreHorizontal, Plus, User } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import BoostDialog from "@/components/budget/boost-dialog";
@@ -37,11 +25,7 @@ import { useRoleName } from "@/components/security/use-role-name";
 import { useSecurityError } from "@/components/security/use-security-error";
 import type { BudgetDetail, BudgetResult } from "@/types/structure";
 import type { ConsoleUser, ConsoleUserBudget, UsersConsolePayload } from "@/types/users";
-import {
-  ChangeAccessDialog,
-  CreateUserDialog,
-  SetPasswordDialog,
-} from "./user-dialogs";
+import { ChangeAccessDialog, CreateUserDialog, SetPasswordDialog } from "./user-dialogs";
 import { hasUserActions, userActions, usersWithAccessTo, type UserAction } from "./user-actions";
 import {
   addBoostAction,
@@ -90,8 +74,7 @@ export default function UsersTab() {
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
     return usersWithAccessTo(data?.users ?? [], company).filter(
-      (user) =>
-        !q || user.username.toLowerCase().includes(q) || user.email.toLowerCase().includes(q),
+      (user) => !q || user.username.toLowerCase().includes(q) || user.email.toLowerCase().includes(q),
     );
   }, [query, data, company]);
 
@@ -101,11 +84,7 @@ export default function UsersTab() {
     state.open();
   }
 
-  function runRowAction(
-    id: string,
-    action: () => Promise<UsersConsolePayload | ActionFail>,
-    success: string,
-  ) {
+  function runRowAction(id: string, action: () => Promise<UsersConsolePayload | ActionFail>, success: string) {
     setBusyId(id);
     start(async () => {
       const result = await action();
@@ -185,10 +164,7 @@ export default function UsersTab() {
   });
   const { canManage, canSecure, canBudget, canSeeCompanies, insights, selfId } = data;
   const showActions = hasUserActions(data);
-  const companyAlias =
-    data.users.find((user) => user.orgId === company)?.orgAlias ||
-    data.orgs.find((org) => org.id === company)?.alias ||
-    "";
+  const companyAlias = data.users.find((user) => user.orgId === company)?.orgAlias || data.orgs.find((org) => org.id === company)?.alias || "";
   const companyLabel = t("companyFilter.value", { named: companyAlias ? "yes" : "no", alias: companyAlias });
 
   function roleLabel(user: ConsoleUser) {
@@ -309,20 +285,8 @@ export default function UsersTab() {
     if (!actions.length) return null;
     return (
       <Dropdown>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          isPending={busyId === user.id}
-          aria-label={t("actionsMenu", { username: user.username })}
-        >
-          {({ isPending }) =>
-            isPending ? (
-              <Spinner color="current" size="sm" />
-            ) : (
-              <MoreHorizontal size={14} aria-hidden />
-            )
-          }
+        <Button isIconOnly size="sm" variant="ghost" isPending={busyId === user.id} aria-label={t("actionsMenu", { username: user.username })}>
+          {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <MoreHorizontal size={14} aria-hidden />)}
         </Button>
         <Dropdown.Popover>
           <Dropdown.Menu
@@ -355,11 +319,7 @@ export default function UsersTab() {
                 );
               }
               if (key === "sessions") {
-                runRowAction(
-                  user.id,
-                  () => revokeUserSessionsAction(user.id),
-                  t("toasts.sessionsRevoked"),
-                );
+                runRowAction(user.id, () => revokeUserSessionsAction(user.id), t("toasts.sessionsRevoked"));
               }
             }}
           >
@@ -392,12 +352,7 @@ export default function UsersTab() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 grow basis-80 flex-wrap items-center gap-3">
-              <SearchField
-                value={query}
-                onChange={setQuery}
-                aria-label={t("searchPlaceholder")}
-                className="w-full max-w-sm"
-              >
+              <SearchField value={query} onChange={setQuery} aria-label={t("searchPlaceholder")} className="w-full max-w-sm">
                 <SearchField.Group>
                   <SearchField.SearchIcon />
                   <SearchField.Input placeholder={t("searchPlaceholder")} />
@@ -418,10 +373,7 @@ export default function UsersTab() {
             {createButton}
           </div>
           {filtered.length === 0 ? (
-            <EmptyState
-              icon={User}
-              title={company && !query ? t("companyFilter.empty") : t("noMatches")}
-            />
+            <EmptyState icon={User} title={company && !query ? t("companyFilter.empty") : t("noMatches")} />
           ) : (
             <>
               <RowCards label={t("title")}>
@@ -445,9 +397,7 @@ export default function UsersTab() {
                         value: (
                           <>
                             {accessValue(user)}
-                            {user.budget ? (
-                              <span className="block text-xs text-muted">{spendLabel(user.budget)}</span>
-                            ) : null}
+                            {user.budget ? <span className="block text-xs text-muted">{spendLabel(user.budget)}</span> : null}
                           </>
                         ),
                         wide: true,
@@ -466,44 +416,32 @@ export default function UsersTab() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="user">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.user")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.user")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="role">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.role")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.role")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="access">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.access")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.access")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="security">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.security")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.security")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="status">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {tCommon("status")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{tCommon("status")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="lastActive">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.lastActive")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.lastActive")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       {showActions ? <Table.Column>{tCommon("actions")}</Table.Column> : null}
@@ -543,13 +481,7 @@ export default function UsersTab() {
 
       {canManage ? (
         <>
-          <CreateUserDialog
-            key={`create-${dialogKey}`}
-            state={createState}
-            roles={data.roles}
-            orgs={data.orgs}
-            onSaved={setData}
-          />
+          <CreateUserDialog key={`create-${dialogKey}`} state={createState} roles={data.roles} orgs={data.orgs} onSaved={setData} />
           <ChangeAccessDialog
             key={`role-${dialogKey}`}
             state={roleState}
@@ -558,12 +490,7 @@ export default function UsersTab() {
             orgs={data.orgs}
             onSaved={setData}
           />
-          <SetPasswordDialog
-            key={`password-${dialogKey}`}
-            state={passwordState}
-            target={target}
-            onSaved={setData}
-          />
+          <SetPasswordDialog key={`password-${dialogKey}`} state={passwordState} target={target} onSaved={setData} />
           <ConfirmDialog
             state={deleteState}
             title={t("deleteTitle")}

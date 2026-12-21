@@ -22,9 +22,7 @@ const NODE_KINDS: readonly NodeKind[] = ["org", "team", "project", "member", "ke
 const SETUP_STEPS: readonly SetupStep[] = ["org", "team", "project", "member", "budget"];
 
 export function setupStepsFor(input: { company: boolean; canBudget: boolean }): SetupStep[] {
-  return SETUP_STEPS.filter(
-    (step) => !(step === "org" && input.company) && !(step === "budget" && !input.canBudget),
-  );
+  return SETUP_STEPS.filter((step) => !(step === "org" && input.company) && !(step === "budget" && !input.canBudget));
 }
 
 export function isNodeKind(value: string): value is NodeKind {
@@ -63,24 +61,11 @@ function rowsOf(data: StructurePayload, kind: BudgetKind): { id: string; alias: 
   return data.keys;
 }
 
-export type NodeAction =
-  | "edit"
-  | "pause"
-  | "resume"
-  | "budget"
-  | "boost"
-  | "addProject"
-  | "createKey"
-  | "usage"
-  | "delete";
+export type NodeAction = "edit" | "pause" | "resume" | "budget" | "boost" | "addProject" | "createKey" | "usage" | "delete";
 
 export type NodeFlags = { canManage: boolean; canBudget: boolean; canCreateKeys: boolean; canSeeUsage: boolean };
 
-export function nodeActions(
-  kind: Exclude<TenancyKind, "org">,
-  flags: NodeFlags,
-  node: { capped: boolean; paused: boolean },
-): NodeAction[] {
+export function nodeActions(kind: Exclude<TenancyKind, "org">, flags: NodeFlags, node: { capped: boolean; paused: boolean }): NodeAction[] {
   const actions: NodeAction[] = [];
   if (flags.canManage) actions.push("edit", node.paused ? "resume" : "pause");
   if (flags.canBudget) actions.push("budget");
@@ -101,7 +86,13 @@ function pauseRows(data: StructurePayload, kind: TenancyKind): (PauseState & { i
 
 export function nodePause(data: StructurePayload, ref: NodeRef, now: Date): HeldPause | null {
   const held = (kind: TenancyKind, id: string) =>
-    id ? heldPause(kind, pauseRows(data, kind).find((row) => row.id === id), now) : null;
+    id
+      ? heldPause(
+          kind,
+          pauseRows(data, kind).find((row) => row.id === id),
+          now,
+        )
+      : null;
   if (ref.kind === "org") return held("org", ref.id);
   if (ref.kind === "team") {
     const team = data.teams.find((row) => row.id === ref.id);
@@ -219,14 +210,8 @@ export function budgetOf(data: StructurePayload, kind: BudgetKind, id: string): 
   return rowsOf(data, kind).find((row) => row.id === id)?.budget ?? null;
 }
 
-export function withBudget(
-  data: StructurePayload,
-  kind: BudgetKind,
-  id: string,
-  budget: BudgetView,
-): StructurePayload {
-  const patch = <T extends { id: string; budget: BudgetView }>(rows: T[]) =>
-    rows.map((row) => (row.id === id ? { ...row, budget } : row));
+export function withBudget(data: StructurePayload, kind: BudgetKind, id: string, budget: BudgetView): StructurePayload {
+  const patch = <T extends { id: string; budget: BudgetView }>(rows: T[]) => rows.map((row) => (row.id === id ? { ...row, budget } : row));
   if (kind === "org") return { ...data, orgs: patch(data.orgs) };
   if (kind === "team") return { ...data, teams: patch(data.teams) };
   if (kind === "project") return { ...data, projects: patch(data.projects) };
@@ -234,4 +219,3 @@ export function withBudget(
   if (kind === "user") return { ...data, users: patch(data.users) };
   return { ...data, keys: patch(data.keys) };
 }
-

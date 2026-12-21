@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import test from "node:test";
+import { test } from "bun:test";
 import { classifyContent, pageContent, pageDocument, robotsHeader } from "@/lib/rag/crawl/content";
 import { MAX_PATTERN_LENGTH, compilePattern, patternVerdict, urlFilter } from "@/lib/rag/crawl/patterns";
 import { parseRobots, robotsAllows } from "@/lib/rag/crawl/robots";
@@ -156,10 +156,7 @@ test("regex validation rejects lookaround, backreferences, bad syntax, and overs
 });
 
 test("exclude patterns win over include patterns", () => {
-  const filter = urlFilter(
-    [{ type: "glob", value: "/docs/*" }],
-    [{ type: "regex", value: "/docs/internal/" }],
-  );
+  const filter = urlFilter([{ type: "glob", value: "/docs/*" }], [{ type: "regex", value: "/docs/internal/" }]);
   assert.equal(filter("https://e.com/docs/a"), "included");
   assert.equal(filter("https://e.com/docs/internal/a"), "excluded");
   assert.equal(filter("https://e.com/blog/a"), "not_included");
@@ -209,10 +206,11 @@ test("HTML pages become a Markdown document of the main content with metadata", 
 });
 
 test("login walls, soft 404 pages, robots headers, and content types are recognized", () => {
-  const wall = pageContent(
-    `<html><head><title>Sign in</title></head><body><form><input type="password" name="pw"></form></body></html>`,
-    { url: "https://example.com/login", requested: "https://example.com/members", redirected: true },
-  );
+  const wall = pageContent(`<html><head><title>Sign in</title></head><body><form><input type="password" name="pw"></form></body></html>`, {
+    url: "https://example.com/login",
+    requested: "https://example.com/members",
+    redirected: true,
+  });
   assert.equal(wall.loginWall, true);
   const missing = pageContent(`<html><head><title>Page not found</title></head><body><h1>404</h1><p>Sorry.</p></body></html>`, {
     url: "https://example.com/x",

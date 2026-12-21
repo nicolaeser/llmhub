@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
 import { webhookHeaders } from "@/lib/alerts/notify";
 
 test("webhook headers omit the signature when the secret is empty", () => {

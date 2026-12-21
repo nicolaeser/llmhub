@@ -16,15 +16,7 @@ import { useResetTime } from "./use-reset-time";
 
 const FULL_PERCENT = 100;
 
-export default function AccountKeyUsage({
-  row,
-  account,
-  feed,
-}: {
-  row: ProviderView;
-  account: AccountRow;
-  feed: KeyUsageFeed;
-}) {
+export default function AccountKeyUsage({ row, account, feed }: { row: ProviderView; account: AccountRow; feed: KeyUsageFeed }) {
   const t = useTranslations("Subscriptions.keyUsage");
   const tDetails = useTranslations("Subscriptions.details");
   const tLimits = useTranslations("Subscriptions.limits");
@@ -67,7 +59,11 @@ export default function AccountKeyUsage({
     );
   }
 
-  const view = accountUsage(account.groups, data.accounts.find((item) => item.id === row.id), now.getTime());
+  const view = accountUsage(
+    account.groups,
+    data.accounts.find((item) => item.id === row.id),
+    now.getTime(),
+  );
   const ranks = keyRanks(view);
 
   const windowBlock = (window: WindowView) => {
@@ -78,9 +74,7 @@ export default function AccountKeyUsage({
       <div key={group.id} className="min-w-0 space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 text-sm break-words text-foreground">{label}</span>
-          <span
-            className={`flex shrink-0 items-center gap-1 text-sm font-medium tabular-nums ${TONE_TEXT[tone] ?? "text-foreground"}`}
-          >
+          <span className={`flex shrink-0 items-center gap-1 text-sm font-medium tabular-nums ${TONE_TEXT[tone] ?? "text-foreground"}`}>
             <LimitStateIcon state={TONE_STATE[tone]} />
             {tLimits("used", {
               used: group.usedPercent / FULL_PERCENT,
@@ -98,9 +92,7 @@ export default function AccountKeyUsage({
           freeLabel={t("free")}
         />
         <p className="text-xs text-muted">
-          {window.usage
-            ? t("windowRequests", { count: window.usage.requests, basis: window.usage.basis })
-            : t("windowPending")}
+          {window.usage ? t("windowRequests", { count: window.usage.requests, basis: window.usage.basis }) : t("windowPending")}
         </p>
       </div>
     );
@@ -117,10 +109,7 @@ export default function AccountKeyUsage({
           </span>
           <span className="min-w-0">
             {key.keyId && data.keys[key.keyId] ? (
-              <Link
-                href={`/keys/${encodeURIComponent(key.keyId)}`}
-                className="block text-sm font-medium break-words text-accent"
-              >
+              <Link href={`/keys/${encodeURIComponent(key.keyId)}`} className="block text-sm font-medium break-words text-accent">
                 {name.label}
               </Link>
             ) : (
@@ -151,9 +140,7 @@ export default function AccountKeyUsage({
         <p className="text-xs text-muted">{tDetails("keyUsageHint")}</p>
       </div>
       <LoadError state={usage} />
-      {view.windows.length ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{view.windows.map(windowBlock)}</div>
-      ) : null}
+      {view.windows.length ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{view.windows.map(windowBlock)}</div> : null}
       {view.keys.length === 0 ? (
         <p className="text-sm text-muted">{t("noRequests")}</p>
       ) : (

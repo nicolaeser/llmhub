@@ -68,11 +68,7 @@ export async function locateSitemap(session: CrawlSession, scope: SitemapScope):
   throw new Error(failed ? "CRAWL_SITEMAP_FAILED" : "CRAWL_SITEMAP_NOT_FOUND");
 }
 
-export async function collectSitemapUrls(
-  session: CrawlSession,
-  scope: SitemapScope,
-  options: SitemapCollectOptions,
-): Promise<SitemapCollected> {
+export async function collectSitemapUrls(session: CrawlSession, scope: SitemapScope, options: SitemapCollectOptions): Promise<SitemapCollected> {
   const located = await locateSitemap(session, scope);
   options.onLocated?.(located.url);
   const maxFiles = options.maxFiles ?? MAX_SITEMAP_FILES;

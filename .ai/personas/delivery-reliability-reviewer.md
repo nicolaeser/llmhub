@@ -15,7 +15,7 @@ A replaced image applies migrations on the next start. Ready fails when Postgres
 
 ## Review checklist
 
-- The `Dockerfile` `CMD` is `node start.mjs`, which runs `migrate-deploy.mjs` before `server.js`, retries a failed migration instead of exiting, and keeps the embedded keeper running unless `LLMHUB_KEEPER=separate`.
+- The `Dockerfile` `CMD` is `bun start.mjs` (the image links `node` to Bun so compose files with `node ...` commands keep working unchanged), which runs `migrate-deploy.mjs` before `server.js`, retries a failed migration instead of exiting, and keeps the embedded keeper running unless `LLMHUB_KEEPER=separate`.
 - Migration startup uses only `prisma migrate deploy`; failed records are left for verified manual `migrate resolve`, never rewritten or automatically baselined.
 - Instrumentation skips migrate and the worker during `next build`.
 - Ready uses a Prisma read, not raw SQL.

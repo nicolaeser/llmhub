@@ -2,23 +2,13 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Button,
-  Description,
-  Input,
-  InputOTP,
-  Label,
-  REGEXP_ONLY_DIGITS,
-  TextField,
-} from "@heroui/react";
+import { Button, Description, Input, InputOTP, Label, REGEXP_ONLY_DIGITS, TextField } from "@heroui/react";
 import type { SecondFactorProof } from "@/types/security";
 
 export const emptySecondFactor: SecondFactorProof = { method: "totp", code: "" };
 
 export function secondFactorComplete(value: SecondFactorProof) {
-  return value.method === "totp"
-    ? /^\d{6}$/.test(value.code)
-    : /^[0-9a-f]{16}$/i.test(value.code.replace(/[\s-]/g, ""));
+  return value.method === "totp" ? /^\d{6}$/.test(value.code) : /^[0-9a-f]{16}$/i.test(value.code.replace(/[\s-]/g, ""));
 }
 
 export function SecondFactorInput({
@@ -46,9 +36,7 @@ export function SecondFactorInput({
     <div className="flex min-w-0 flex-col gap-3">
       {value.method === "totp" ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={id}>
-            {label ?? t("codeLabel")}
-          </Label>
+          <Label htmlFor={id}>{label ?? t("codeLabel")}</Label>
           <InputOTP
             id={id}
             maxLength={6}
@@ -77,7 +65,8 @@ export function SecondFactorInput({
           <p className="text-xs text-muted">{t("codeHint")}</p>
         </div>
       ) : (
-        <TextField fullWidth
+        <TextField
+          fullWidth
           value={value.code}
           onChange={(code) => onChange({ method: "recovery", code })}
           isDisabled={isDisabled}
@@ -86,13 +75,7 @@ export function SecondFactorInput({
           className="min-w-0"
         >
           <Label>{t("recoveryCodeLabel")}</Label>
-          <Input
-            className="font-mono"
-            placeholder="xxxxxxxx-xxxxxxxx"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={40}
-          />
+          <Input className="font-mono" placeholder="xxxxxxxx-xxxxxxxx" autoComplete="off" spellCheck={false} maxLength={40} />
           <Description>{t("recoveryCodeHint")}</Description>
         </TextField>
       )}
@@ -102,9 +85,7 @@ export function SecondFactorInput({
           variant="ghost"
           className="w-fit"
           isDisabled={isDisabled}
-          onPress={() =>
-            onChange({ method: value.method === "totp" ? "recovery" : "totp", code: "" })
-          }
+          onPress={() => onChange({ method: value.method === "totp" ? "recovery" : "totp", code: "" })}
         >
           {t("switchMethod", { method: value.method })}
         </Button>

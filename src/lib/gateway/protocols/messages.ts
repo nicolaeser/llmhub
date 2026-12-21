@@ -240,7 +240,10 @@ export function messagesToChat(request: MessagesRequest): JsonMap {
   const system =
     typeof request.system === "string"
       ? request.system
-      : (request.system ?? []).map((block) => block.text).filter(Boolean).join("\n");
+      : (request.system ?? [])
+          .map((block) => block.text)
+          .filter(Boolean)
+          .join("\n");
   if (system) messages.push({ role: "system", content: system });
   for (const message of request.messages) {
     if (message.role === "system") {
@@ -306,9 +309,7 @@ function anthropicUsageFromChat(usage: unknown): AnthropicUsage {
   const rec = asRecord(usage);
   const prompt = tokenCount(rec?.prompt_tokens ?? rec?.input_tokens);
   const read = tokenCount(
-    rec?.cache_read_input_tokens ??
-      asRecord(rec?.prompt_tokens_details)?.cached_tokens ??
-      asRecord(rec?.input_tokens_details)?.cached_tokens,
+    rec?.cache_read_input_tokens ?? asRecord(rec?.prompt_tokens_details)?.cached_tokens ?? asRecord(rec?.input_tokens_details)?.cached_tokens,
   );
   const created = tokenCount(rec?.cache_creation_input_tokens);
   return {

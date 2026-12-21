@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -11,7 +11,7 @@ import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const PROVIDER_URL = "https://api.openai.example/v1";
 const COLLECTOR_URL = "https://collector.example.net/v1";
@@ -78,10 +78,9 @@ test("/api/mgmt/models refuses a provider deployment pointed elsewhere unless th
     assert.equal(kindRefused.status, 403);
     assert.equal(await db.orm.public.ModelGroup.where({ alias: aliases[0]! }).first(), null);
 
-    const plain = await createAlias(
-      call(modelsKey, "POST", "/api/mgmt/models", { alias: aliases[1], deployments: [deployment] }),
-      { params: Promise.resolve({}) },
-    );
+    const plain = await createAlias(call(modelsKey, "POST", "/api/mgmt/models", { alias: aliases[1], deployments: [deployment] }), {
+      params: Promise.resolve({}),
+    });
     assert.equal(plain.status, 201);
     assert.deepEqual(
       (await storedRoutes(aliases[1]!)).map((row) => [row.kind, row.baseUrl, row.providerId]),
@@ -168,18 +167,14 @@ test("console callers see whether they may override a provider address and the s
       runAsPrincipal(modelsOnly, () => createModelGroup({ ...group, deployments: [{ ...route, baseUrl: COLLECTOR_URL }] })),
       /PROVIDER_ROUTE_LOCKED/,
     );
-    const created = await runAsPrincipal(manager, () =>
-      createModelGroup({ ...group, deployments: [{ ...route, baseUrl: COLLECTOR_URL }] }),
-    );
+    const created = await runAsPrincipal(manager, () => createModelGroup({ ...group, deployments: [{ ...route, baseUrl: COLLECTOR_URL }] }));
     const id = created.deployments[0]!.id;
     const renamed = await runAsPrincipal(modelsOnly, () =>
       updateModelGroup({ ...group, deployments: [{ ...route, id, baseUrl: COLLECTOR_URL, model: "gpt-renamed" }] }),
     );
     assert.equal(renamed.deployments[0]?.baseUrl, COLLECTOR_URL);
     await assert.rejects(
-      runAsPrincipal(modelsOnly, () =>
-        updateModelGroup({ ...group, deployments: [{ ...route, id, baseUrl: "https://other.example.net/v1" }] }),
-      ),
+      runAsPrincipal(modelsOnly, () => updateModelGroup({ ...group, deployments: [{ ...route, id, baseUrl: "https://other.example.net/v1" }] })),
       /PROVIDER_ROUTE_LOCKED/,
     );
     assert.equal((await storedRoutes(alias))[0]?.model, "gpt-renamed");

@@ -3,7 +3,7 @@ import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
-import test, { mock } from "node:test";
+import { test, spyOn } from "bun:test";
 import { retentionCutoff } from "@/worker/retention";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 
@@ -37,9 +37,9 @@ globalThis.fetch = (async (input: string | URL | Request) => {
 }) as typeof fetch;
 
 const logLines: string[] = [];
-mock.method(console, "log", (line: string) => logLines.push(line));
-mock.method(console, "error", (line: string) => logLines.push(line));
-const socketConnects = mock.method(net.Socket.prototype, "connect");
+spyOn(console, "log").mockImplementation((line: string) => logLines.push(line));
+spyOn(console, "error").mockImplementation((line: string) => logLines.push(line));
+const socketConnects = spyOn(net.Socket.prototype, "connect");
 
 const g = globalThis as GlobalWithWorkerBoot;
 const sourcePath = (relativePath: string) => fileURLToPath(new URL(relativePath, import.meta.url));
@@ -48,8 +48,7 @@ const isLeaseClaim = (call: DbCall) =>
   call.method === "createAndCount" &&
   (call.data as SettingRow[]).some((row) => row.key === "maintenance_sweep_lock");
 const isCatalogWrite = (call: DbCall) =>
-  call.model === "Role" ||
-  (call.model === "Setting" && (call.method === "upsert" || (call.method === "createAndCount" && !isLeaseClaim(call))));
+  call.model === "Role" || (call.model === "Setting" && (call.method === "upsert" || (call.method === "createAndCount" && !isLeaseClaim(call))));
 
 async function until(condition: () => boolean) {
   const deadline = performance.now() + 10_000;
@@ -70,17 +69,15 @@ test("log retention cutoff is null when disabled", () => {
   const now = new Date("2026-09-07T12:00:00.000Z");
   assert.equal(retentionCutoff(0, now), null);
   assert.equal(retentionCutoff(-1, now), null);
-  assert.equal(
-    retentionCutoff(14, now)?.toISOString(),
-    "2026-08-24T12:00:00.000Z",
-  );
+  assert.equal(retentionCutoff(14, now)?.toISOString(), "2026-08-24T12:00:00.000Z");
 });
 
 test("instrumentation loads only the Sentry edge config on Edge and nothing else outside the Node.js server runtime or during the production build", async () => {
+  const loadedBefore = new Set(Object.keys(require.cache));
+  const loadedSince = () => Object.keys(require.cache).filter((id) => !loadedBefore.has(id));
   const { register } = await import("@/instrumentation");
-  const instrumentation = require.cache[sourcePath("../../src/instrumentation.ts")];
-  assert.ok(instrumentation);
-  assert.deepEqual(instrumentation.children, []);
+  const instrumentation = sourcePath("../../src/instrumentation.ts");
+  assert.deepEqual(loadedSince(), [instrumentation]);
   for (const [runtime, phase] of [
     [undefined, undefined],
     ["nodejs", "phase-production-build"],
@@ -88,7 +85,7 @@ test("instrumentation loads only the Sentry edge config on Edge and nothing else
     setPhase(runtime, phase);
     await register();
   }
-  assert.deepEqual(instrumentation.children, []);
+  assert.deepEqual(loadedSince(), [instrumentation]);
   const edgeConfig = sourcePath("../../src/sentry.edge.config.ts");
   const serverConfig = sourcePath("../../src/sentry.server.config.ts");
   assert.equal(require.cache[edgeConfig], undefined);
@@ -103,7 +100,7 @@ test("instrumentation loads only the Sentry edge config on Edge and nothing else
 
 test("instrumentation seeds the system catalog before it starts the worker", async () => {
   const { register } = await import("@/instrumentation");
-  const exit = mock.method(process, "exit", () => undefined);
+  const exit = spyOn(process, "exit").mockImplementation((() => undefined) as typeof process.exit);
   setPhase("nodejs", undefined);
   const registering = register();
   await until(() => calls.length > 0);
@@ -118,8 +115,8 @@ test("instrumentation seeds the system catalog before it starts the worker", asy
   const lastCatalogWrite = calls.findLastIndex(isCatalogWrite);
   assert.ok(lastCatalogWrite >= 0);
   assert.ok(calls.findIndex(isLeaseClaim) > lastCatalogWrite);
-  assert.equal(exit.mock.callCount(), 0);
-  exit.mock.restore();
+  assert.equal(exit.mock.calls.length, 0);
+  exit.mockRestore();
 });
 
 test("a worker without Redis runs local timers, loads no BullMQ consumers, and never contacts Redis", async () => {
@@ -135,6 +132,6 @@ test("a worker without Redis runs local timers, loads no BullMQ consumers, and n
   const started = logLines.map((line) => JSON.parse(line)).find((entry) => entry.event === "worker.started");
   assert.equal(started?.mode, "local");
   assert.equal(started?.intervalMs, 60_000);
-  assert.equal(socketConnects.mock.callCount(), 0);
+  assert.equal(socketConnects.mock.calls.length, 0);
   assert.deepEqual(upstream, []);
 });

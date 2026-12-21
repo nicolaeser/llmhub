@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { endpointAllowed, endpointOf } from "@/lib/gateway/access/key-restrictions";
 import { searchRequest } from "@/lib/rag/api";
@@ -16,12 +16,7 @@ import {
 import { rerankResults, rerankUsage } from "@/lib/rag/models";
 import { playgroundSink } from "@/lib/rag/playground-knowledge";
 import { scrollSelectedTabIntoView } from "@/components/console/page-tabs";
-import {
-  createVectorStoreSchema,
-  fileBatchSchema,
-  rerankRequestSchema,
-  searchVectorStoreSchema,
-} from "@/schemas/rag";
+import { createVectorStoreSchema, fileBatchSchema, rerankRequestSchema, searchVectorStoreSchema } from "@/schemas/rag";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 
@@ -33,7 +28,10 @@ test("vector store schemas enforce OpenAI limits", () => {
     }).success,
     false,
   );
-  assert.equal(createVectorStoreSchema.safeParse({ metadata: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, "v"])) }).success, false);
+  assert.equal(
+    createVectorStoreSchema.safeParse({ metadata: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, "v"])) }).success,
+    false,
+  );
   assert.equal(fileBatchSchema.safeParse({}).success, false);
   assert.equal(fileBatchSchema.safeParse({ file_ids: ["a"], files: [{ file_id: "b" }] }).success, false);
   assert.equal(fileBatchSchema.safeParse({ files: [{ file_id: "b", attributes: { year: 2026 } }] }).success, true);
@@ -42,7 +40,13 @@ test("vector store schemas enforce OpenAI limits", () => {
   assert.equal(
     searchVectorStoreSchema.safeParse({
       query: "q",
-      filters: { type: "and", filters: [{ type: "eq", key: "a", value: 1 }, { type: "or", filters: [{ type: "in", key: "b", value: ["x"] }] }] },
+      filters: {
+        type: "and",
+        filters: [
+          { type: "eq", key: "a", value: 1 },
+          { type: "or", filters: [{ type: "in", key: "b", value: ["x"] }] },
+        ],
+      },
     }).success,
     true,
   );
@@ -67,10 +71,18 @@ test("searchRequest maps OpenAI search options and the rerank override", () => {
 });
 
 test("rerank responses from Cohere, Jina, vLLM, and TEI are understood", () => {
-  assert.deepEqual(rerankResults({ results: [{ index: 1, relevance_score: 0.9 }, { index: 0, relevance_score: 0.1 }] }), [
-    { index: 1, score: 0.9 },
-    { index: 0, score: 0.1 },
-  ]);
+  assert.deepEqual(
+    rerankResults({
+      results: [
+        { index: 1, relevance_score: 0.9 },
+        { index: 0, relevance_score: 0.1 },
+      ],
+    }),
+    [
+      { index: 1, score: 0.9 },
+      { index: 0, score: 0.1 },
+    ],
+  );
   assert.deepEqual(rerankResults([{ index: 0, score: 2.5 }]), [{ index: 0, score: 2.5 }]);
   assert.deepEqual(rerankResults({ data: [{ index: "x" }] }), []);
   assert.deepEqual(rerankUsage({ usage: { total_tokens: 120 } }), { prompt_tokens: 120, completion_tokens: 0, total_tokens: 120 });
@@ -94,10 +106,19 @@ test("takeFileSearchTool strips the hosted tool and validates it", () => {
   assert.equal(taken.tool?.maxResults, 4);
   assert.equal(takeFileSearchTool({ model: "m" }).tool, null);
   const invalid = (tools: unknown[]) =>
-    assert.throws(() => takeFileSearchTool({ tools }), (err: unknown) => err instanceof GateError && err.status === 400);
+    assert.throws(
+      () => takeFileSearchTool({ tools }),
+      (err: unknown) => err instanceof GateError && err.status === 400,
+    );
   invalid([{ type: "file_search" }]);
-  invalid([{ type: "file_search", vector_store_ids: ["a"] }, { type: "file_search", vector_store_ids: ["b"] }]);
-  invalid([{ type: "file_search", vector_store_ids: ["a"] }, { type: "function", name: "file_search" }]);
+  invalid([
+    { type: "file_search", vector_store_ids: ["a"] },
+    { type: "file_search", vector_store_ids: ["b"] },
+  ]);
+  invalid([
+    { type: "file_search", vector_store_ids: ["a"] },
+    { type: "function", name: "file_search" },
+  ]);
 });
 
 test("withFileSearch adds the search function and maps tool_choice", () => {

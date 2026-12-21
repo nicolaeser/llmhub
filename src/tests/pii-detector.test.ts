@@ -1,17 +1,9 @@
 import "./support/redactor-env";
-import {
-  chatReply,
-  gateway,
-  gatewayRequest,
-  groupRow,
-  resetGateway,
-  setKeyOverride,
-  type UpstreamCall,
-} from "./support/gateway-harness";
+import { chatReply, gateway, gatewayRequest, groupRow, resetGateway, setKeyOverride, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { ensureRedactorProvider, REDACTOR_ALIAS, REDACTOR_PROVIDER_ID, syncRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
@@ -282,7 +274,10 @@ test("secrets always go through patterns first and never reach the redaction mod
   const out = (await redactWithPolicy(structuredClone(body), policy({ detector: "model" }), found, new PiiVault())) as JsonMap;
   assert.deepEqual(contentsOf(out), ["Use [SECRET] as [PERSON_1]. My password is [SECRET]"]);
   assert.ok(received.length > 0);
-  assert.ok(received.every((text) => !text.includes(key)), "the key never left the gateway");
+  assert.ok(
+    received.every((text) => !text.includes(key)),
+    "the key never left the gateway",
+  );
   assert.ok(found.has("SECRET") && found.has("PERSON"));
 
   setup();
@@ -355,7 +350,17 @@ test("a gateway request detects with the model, logs the detector call without c
     User: {
       first: (call) =>
         whereValue(call.where, "id") === gateway.key.userId
-          ? { id: gateway.key.userId, blocked: false, orgId: null, spend: "0", maxBudget: "0", budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true }
+          ? {
+              id: gateway.key.userId,
+              blocked: false,
+              orgId: null,
+              spend: "0",
+              maxBudget: "0",
+              budgetDuration: "",
+              spendResetAt: null,
+              createdAt: new Date(0),
+              logContent: true,
+            }
           : null,
     },
   };
@@ -372,7 +377,7 @@ test("a gateway request detects with the model, logs the detector call without c
   assert.ok(JSON.stringify(chat?.body).includes("I am [PERSON_1], mail [EMAIL_ADDRESS_1]"));
   assert.doesNotMatch(JSON.stringify(chat?.body), /Ada Lovelace|ada@acme\.com/);
 
-  const rows = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
+  const rows = recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
   const detector = rows.filter((row) => row.endpoint === "internal:pii");
   assert.equal(detector.length, 1);
   assert.equal(detector[0]?.model, alias);
@@ -394,13 +399,19 @@ test("the PII model test needs platform settings managers and lists the spans", 
     ipAddress: null,
     userAgent: null,
   });
-  await assert.rejects(runAsPrincipal(session(["settings:read"]), () => testPiiModel({ model: alias, text: "Ada Lovelace" })), /FORBIDDEN/);
+  await assert.rejects(
+    runAsPrincipal(session(["settings:read"]), () => testPiiModel({ model: alias, text: "Ada Lovelace" })),
+    /FORBIDDEN/,
+  );
   const result = await runAsPrincipal(session(["settings:read", "settings:manage"]), () =>
     testPiiModel({ model: alias, text: "Ich bin Anna Schneider, Hauptstraße 12, 10115 Berlin." }),
   );
   assert.equal(result.ok, true);
-  assert.deepEqual(result.spans.map((span) => span.entity), ["PERSON", "ADDRESS"]);
-  const rows = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
+  assert.deepEqual(
+    result.spans.map((span) => span.entity),
+    ["PERSON", "ADDRESS"],
+  );
+  const rows = recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
   assert.ok(rows.some((row) => row.endpoint === "internal:model_test" && row.contentSkip === "system"));
 });
 
@@ -413,7 +424,10 @@ test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disa
   const group = recordedDb.called("ModelGroup", "createAndCount")[0];
   assert.deepEqual([(group?.data as JsonMap[] | undefined)?.[0]?.alias, group?.args[1]], [REDACTOR_ALIAS, { onConflict: "skip" }]);
   const route = recordedDb.called("Deployment", "upsert")[0]?.data as { create: JsonMap };
-  assert.deepEqual([route.create.providerId, route.create.groupAlias, route.create.kind], [REDACTOR_PROVIDER_ID, REDACTOR_ALIAS, "openai_compat"]);
+  assert.deepEqual(
+    [route.create.providerId, route.create.groupAlias, route.create.kind],
+    [REDACTOR_PROVIDER_ID, REDACTOR_ALIAS, "openai_compat"],
+  );
   assert.equal(await featureModel("pii", "redaction"), REDACTOR_ALIAS);
 
   recordedDb.reset();
@@ -430,5 +444,5 @@ test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disa
     logs.restore();
   }
   assert.ok(logs.lines.some((line) => line.includes("redactor.provider_sync_failed")));
-  assert.equal((recordedDb.called("ProviderConnection", "upsert")[0]?.data as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
+  assert.equal((recordedDb.called("ProviderConnection", "upsert")[0]!.data as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
 });

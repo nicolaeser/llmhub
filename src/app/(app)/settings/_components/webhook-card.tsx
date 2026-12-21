@@ -42,13 +42,7 @@ export default function WebhookCard({
         ) : null}
       </Card.Header>
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
-        <TextField
-          fullWidth
-          isRequired
-          value={draft.url}
-          onChange={(url) => onChange({ ...draft, url })}
-          isDisabled={isDisabled}
-        >
+        <TextField fullWidth isRequired value={draft.url} onChange={(url) => onChange({ ...draft, url })} isDisabled={isDisabled}>
           <Label>{t("webhook")}</Label>
           <Input placeholder="https://hooks.example.com/llmhub" />
         </TextField>
@@ -61,10 +55,7 @@ export default function WebhookCard({
               isDisabled={isDisabled || draft.clearSecret}
             >
               <Label>{t("webhookSecret")}</Label>
-              <Input
-                type="password"
-                placeholder={t("webhookSecretState", { set: draft.secretSet ? "true" : "false" })}
-              />
+              <Input type="password" placeholder={t("webhookSecretState", { set: draft.secretSet ? "true" : "false" })} />
             </TextField>
             {draft.secretSet ? (
               <Button
@@ -81,9 +72,7 @@ export default function WebhookCard({
         <Select
           fullWidth
           selectedKey={draft.format}
-          onSelectionChange={(key) =>
-            onChange({ ...draft, format: WEBHOOK_FORMATS.find((format) => format === key) ?? "json" })
-          }
+          onSelectionChange={(key) => onChange({ ...draft, format: WEBHOOK_FORMATS.find((format) => format === key) ?? "json" })}
           isDisabled={isDisabled}
         >
           <Label>{t("format")}</Label>

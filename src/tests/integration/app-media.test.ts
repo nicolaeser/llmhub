@@ -1,6 +1,6 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS as P } from "@/lib/auth/permissions";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -18,8 +18,8 @@ import { closeDatabase, uniqueName } from "./support/database";
 import { enrollTotp, givePassword } from "./support/factors";
 import { TestData } from "./support/fixtures";
 
-before(ensureSystemCatalog);
-after(closeDatabase);
+beforeAll(ensureSystemCatalog);
+afterAll(closeDatabase);
 
 type Item = Record<string, unknown> & { id: string; pricing: Record<string, unknown> | null };
 type Counts = { requests: number; errors: number; cost: number };
@@ -79,14 +79,17 @@ test("the media catalog and operator prices are platform-only and round-trip to 
     assert.equal(catalog.data?.currency, "USD");
     assert.match(String(catalog.data?.revision), /^[0-9a-f]+$/);
     const routes = catalog.data?.routes as { operation: string; path: string; models: string[] }[];
-    assert.ok(routes.every((route) => route.path.startsWith("/api/v1/")), JSON.stringify(routes.map((route) => route.path)));
+    assert.ok(
+      routes.every((route) => route.path.startsWith("/api/v1/")),
+      JSON.stringify(routes.map((route) => route.path)),
+    );
     assert.ok(routes.find((route) => route.operation === "audio.speech")?.models.includes(alias));
-    const listed = (catalog.data?.models as Record<string, unknown>[]).find((model) => model.alias === alias);
+    const listed = (catalog.data!.models as Record<string, unknown>[]).find((model) => model.alias === alias);
     assert.equal(listed?.indexedBy, "registry");
     assert.equal(listed?.modality, "audio");
     const referenceRates = [{ unit: "character", price: 0.000015 }];
-    assert.deepEqual((listed?.pricing as Record<string, unknown>).source, "reference");
-    assert.deepEqual((listed?.pricing as Record<string, unknown>).referenceRates, referenceRates);
+    assert.deepEqual((listed!.pricing as Record<string, unknown>).source, "reference");
+    assert.deepEqual((listed!.pricing as Record<string, unknown>).referenceRates, referenceRates);
 
     assert.deepEqual(
       [(await call(catalogGet, { token: outsider.token })).status, (await call(catalogGet, { token: outsider.token })).code],
@@ -110,12 +113,12 @@ test("the media catalog and operator prices are platform-only and round-trip to 
     const set = await call(pricePut, { method: "PUT", token: manager.token, params, body: { rates } });
     assert.equal(set.status, 200, JSON.stringify(set));
     assert.equal(set.data?.alias, alias);
-    assert.equal((set.data?.pricing as Record<string, unknown>).source, "operator");
-    assert.deepEqual((set.data?.pricing as Record<string, unknown>).rates, rates);
-    assert.deepEqual((set.data?.pricing as Record<string, unknown>).referenceRates, referenceRates);
+    assert.equal((set.data!.pricing as Record<string, unknown>).source, "operator");
+    assert.deepEqual((set.data!.pricing as Record<string, unknown>).rates, rates);
+    assert.deepEqual((set.data!.pricing as Record<string, unknown>).referenceRates, referenceRates);
     const reread = await call(catalogGet, { token: manager.token });
-    const stored = (reread.data?.models as Record<string, unknown>[]).find((model) => model.alias === alias);
-    assert.equal((stored?.pricing as Record<string, unknown>).source, "operator");
+    const stored = (reread.data!.models as Record<string, unknown>[]).find((model) => model.alias === alias);
+    assert.equal((stored!.pricing as Record<string, unknown>).source, "operator");
     assert.notEqual(reread.data?.revision, catalog.data?.revision);
 
     const invalid = await call(pricePut, {
@@ -141,8 +144,8 @@ test("the media catalog and operator prices are platform-only and round-trip to 
 
     const cleared = await call(priceDelete, { method: "DELETE", token: manager.token, params });
     assert.equal(cleared.status, 200);
-    assert.equal((cleared.data?.pricing as Record<string, unknown>).source, "reference");
-    assert.deepEqual((cleared.data?.pricing as Record<string, unknown>).rates, referenceRates);
+    assert.equal((cleared.data!.pricing as Record<string, unknown>).source, "reference");
+    assert.deepEqual((cleared.data!.pricing as Record<string, unknown>).rates, referenceRates);
     assert.equal(await db.orm.public.MediaPrice.where({ alias }).first(), null);
 
     const view = await call(workspacePut, { method: "PUT", token: manager.token, body: { orgId: org.id } });
@@ -176,13 +179,83 @@ test("media usage and requests stay inside the caller's spend scope and never re
     const key = await data.key({ orgId: mine.id, userId: member.user.id });
     const now = Date.now();
     const rows = [
-      { orgId: mine.id, userId: member.user.id, keyId: key.id, model: voice, endpoint: "/api/v1/audio/speech", status: 200, cost: 0.5, media: capture(0.5, 100), at: now - HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: voice, endpoint: "/api/v1/audio/speech", status: 502, cost: 0, media: null, at: now - 2 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/images/generations", status: 200, cost: 2, media: null, at: now - 3 * 24 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/videos/vid_123/remix", status: 200, cost: 1.25, media: null, at: now - 4 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/chat/completions", status: 200, cost: 9, media: null, at: now - HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/images/generations", status: 200, cost: 7, media: null, at: now - 30 * 24 * HOUR_MS },
-      { orgId: theirs.id, userId: stranger.user.id, keyId: "", model: voice, endpoint: "/api/v1/audio/speech", status: 200, cost: 4, media: null, at: now - HOUR_MS },
+      {
+        orgId: mine.id,
+        userId: member.user.id,
+        keyId: key.id,
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 200,
+        cost: 0.5,
+        media: capture(0.5, 100),
+        at: now - HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 502,
+        cost: 0,
+        media: null,
+        at: now - 2 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/images/generations",
+        status: 200,
+        cost: 2,
+        media: null,
+        at: now - 3 * 24 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/videos/vid_123/remix",
+        status: 200,
+        cost: 1.25,
+        media: null,
+        at: now - 4 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/chat/completions",
+        status: 200,
+        cost: 9,
+        media: null,
+        at: now - HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/images/generations",
+        status: 200,
+        cost: 7,
+        media: null,
+        at: now - 30 * 24 * HOUR_MS,
+      },
+      {
+        orgId: theirs.id,
+        userId: stranger.user.id,
+        keyId: "",
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 200,
+        cost: 4,
+        media: null,
+        at: now - HOUR_MS,
+      },
     ];
     for (const row of rows) {
       const created = await db.orm.public.RequestLog.create({
@@ -220,7 +293,7 @@ test("media usage and requests stay inside the caller's spend scope and never re
     assert.equal(week.data?.currency, "USD");
     assert.deepEqual(week.data?.totals, { requests: 4, errors: 1, cost: 3.75 });
     assert.deepEqual(
-      (week.data?.byModality as ({ modality: string } & Counts)[]).map((entry) => [entry.modality, entry.requests, entry.errors, entry.cost]),
+      (week.data!.byModality as ({ modality: string } & Counts)[]).map((entry) => [entry.modality, entry.requests, entry.errors, entry.cost]),
       [
         ["image", 1, 0, 2],
         ["audio", 2, 1, 0.5],
@@ -228,7 +301,7 @@ test("media usage and requests stay inside the caller's spend scope and never re
       ],
     );
     assert.deepEqual(
-      (week.data?.byOperation as ({ operation: string } & Counts)[]).map((entry) => [entry.operation, entry.requests]),
+      (week.data!.byOperation as ({ operation: string } & Counts)[]).map((entry) => [entry.operation, entry.requests]),
       [
         ["image.generation", 1],
         ["audio.speech", 2],
@@ -236,7 +309,12 @@ test("media usage and requests stay inside the caller's spend scope and never re
       ],
     );
     assert.deepEqual(
-      (week.data?.byModel as ({ model: string; modality: string } & Counts)[]).map((entry) => [entry.model, entry.modality, entry.requests, entry.cost]),
+      (week.data!.byModel as ({ model: string; modality: string } & Counts)[]).map((entry) => [
+        entry.model,
+        entry.modality,
+        entry.requests,
+        entry.cost,
+      ]),
       [
         [painter, "image", 2, 3.25],
         [voice, "audio", 2, 0.5],
@@ -245,7 +323,10 @@ test("media usage and requests stay inside the caller's spend scope and never re
     const daily = week.data?.daily as ({ day: string } & Counts)[];
     assert.ok(daily.length === 7 || daily.length === 8);
     assert.equal(daily.at(-1)?.day, new Date(Date.now()).toISOString().slice(0, 10));
-    assert.equal(daily.reduce((sum, day) => sum + day.requests, 0), 4);
+    assert.equal(
+      daily.reduce((sum, day) => sum + day.requests, 0),
+      4,
+    );
     assert.ok(daily.every((day, index) => index === 0 || day.day > daily[index - 1]!.day));
 
     const quarter = await call(usageGet, { token: auditor.token, search: "?days=90" });
@@ -307,26 +388,26 @@ test("media usage and requests stay inside the caller's spend scope and never re
 
     const second = await call(requestsGet, { token: auditor.token, search: "?pageSize=2&page=2" });
     assert.deepEqual(
-      (second.data?.items as Item[]).map((item) => item.endpoint),
+      (second.data!.items as Item[]).map((item) => item.endpoint),
       ["/v1/videos/vid_123/remix", "/v1/images/generations"],
     );
     assert.equal(second.data?.hasMore, true);
     const video = await call(requestsGet, { token: auditor.token, search: "?modality=video" });
     assert.deepEqual(
-      (video.data?.items as Item[]).map((item) => [item.operation, item.modality]),
+      (video.data!.items as Item[]).map((item) => [item.operation, item.modality]),
       [["video.remix", "video"]],
     );
     const byModel = await call(requestsGet, { token: auditor.token, search: `?model=${encodeURIComponent(voice)}` });
-    assert.equal((byModel.data?.items as Item[]).length, 2);
+    assert.equal((byModel.data!.items as Item[]).length, 2);
 
     const memberRows = await call(requestsGet, { token: member.token });
     assert.deepEqual(
-      (memberRows.data?.items as Item[]).map((item) => item.id),
+      (memberRows.data!.items as Item[]).map((item) => item.id),
       [logIds[0]],
     );
     const strangerRows = await call(requestsGet, { token: stranger.token });
     assert.deepEqual(
-      (strangerRows.data?.items as Item[]).map((item) => item.id),
+      (strangerRows.data!.items as Item[]).map((item) => item.id),
       [logIds[6]],
     );
   } finally {

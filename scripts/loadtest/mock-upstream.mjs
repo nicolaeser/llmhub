@@ -278,7 +278,11 @@ async function streamMessage(res, ctx) {
       if (!(await step())) return "aborted";
       sse(res, "content_block_delta", { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: part } });
     }
-    sse(res, "content_block_delta", { type: "content_block_delta", index, delta: { type: "signature_delta", signature: randomBytes(96).toString("base64") } });
+    sse(res, "content_block_delta", {
+      type: "content_block_delta",
+      index,
+      delta: { type: "signature_delta", signature: randomBytes(96).toString("base64") },
+    });
     sse(res, "content_block_stop", { type: "content_block_stop", index });
     index += 1;
   }
@@ -298,7 +302,11 @@ async function streamMessage(res, ctx) {
     });
     for (let i = 0; i < input.length; i += 24) {
       if (!(await step())) return "aborted";
-      sse(res, "content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: input.slice(i, i + 24) } });
+      sse(res, "content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: { type: "input_json_delta", partial_json: input.slice(i, i + 24) },
+      });
     }
     sse(res, "content_block_stop", { type: "content_block_stop", index });
   }
@@ -320,7 +328,8 @@ async function plainMessage(res, ctx) {
   await sleep(varied(settings.ttfbMs, settings.jitter) + (output / Math.max(1, settings.tokensPerSec)) * 1000);
   if (res.destroyed) return "client_gone";
   const content = [];
-  if (shape.thinking) content.push({ type: "thinking", thinking: words(shape.thinking).join(" "), signature: randomBytes(96).toString("base64") });
+  if (shape.thinking)
+    content.push({ type: "thinking", thinking: words(shape.thinking).join(" "), signature: randomBytes(96).toString("base64") });
   content.push({ type: "text", text: words(shape.text).join(" ") });
   if (shape.tool) {
     content.push({ type: "tool_use", id: `toolu_mock_${randomBytes(8).toString("hex")}`, name: shape.name, input: { command: "ls" } });
@@ -329,7 +338,12 @@ async function plainMessage(res, ctx) {
   json(
     res,
     200,
-    { ...messageShell(id, model, usage), content, stop_reason: shape.tool ? "tool_use" : "end_turn", usage: { ...usage, output_tokens: output } },
+    {
+      ...messageShell(id, model, usage),
+      content,
+      stop_reason: shape.tool ? "tool_use" : "end_turn",
+      usage: { ...usage, output_tokens: output },
+    },
     oauth ? unifiedHeaders(account, false, 0) : {},
   );
   accountTokens.set(account, (accountTokens.get(account) ?? 0) + output + usage.input_tokens);
@@ -413,7 +427,13 @@ async function oauthToken(req, res) {
 function profile(req, res) {
   const { label } = accountOf(req);
   json(res, 200, {
-    account: { uuid: accountUuid(label), email: `${label}@loadtest.invalid`, email_address: `${label}@loadtest.invalid`, has_claude_max: true, display_name: label },
+    account: {
+      uuid: accountUuid(label),
+      email: `${label}@loadtest.invalid`,
+      email_address: `${label}@loadtest.invalid`,
+      has_claude_max: true,
+      display_name: label,
+    },
     organization: { uuid: accountUuid(`${label}-org`), rate_limit_tier: "default_claude_max_20x", organization_type: "claude_max" },
   });
 }
@@ -508,7 +528,11 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && path === "/__stats") return json(res, 200, stats());
     if (req.method === "GET" && path === "/__timings") {
       const since = Number(url.searchParams.get("since") ?? 0);
-      return json(res, 200, timings.filter((item) => item.receivedAt >= since));
+      return json(
+        res,
+        200,
+        timings.filter((item) => item.receivedAt >= since),
+      );
     }
     json(res, 404, errorPayload("not_found_error", `no mock for ${req.method} ${path}`));
   } catch (err) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { isForeignKeyViolation, isNoRows, isSerializationFailure, isUniqueViolation, violatedConstraint } from "@/lib/db/errors";
 import { containsPattern } from "@/lib/db/like";
@@ -8,7 +8,7 @@ import { arrays, atomic } from "@/lib/db/sql";
 import { withSerializableRetry } from "@/lib/db/serializable";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const ZERO_CACHE = {
   responseCacheHits: 0,
@@ -50,7 +50,10 @@ test("increment sets values, touches updatedAt, and matches null", async () => {
   assert.deepEqual(after.resets, { at: 1 });
   assert.equal(after.resetsAt?.getTime(), 0);
   assert.ok(after.updatedAt.getTime() > before.updatedAt.getTime());
-  const rows = await atomic.incrementReturning(db, "ProviderLimitSnapshot", { providerId: provider.id }, { version: 1 }, { resets: null }, ["version", "resets"]);
+  const rows = await atomic.incrementReturning(db, "ProviderLimitSnapshot", { providerId: provider.id }, { version: 1 }, { resets: null }, [
+    "version",
+    "resets",
+  ]);
   assert.deepEqual(rows, [{ version: 3, resets: null }]);
 });
 
@@ -77,25 +80,63 @@ test("upsertIncrement creates once and then adds", async () => {
 
 test("array filters match inside ORM where callbacks", async () => {
   const alias = uniqueName("group");
-  await db.orm.public.ModelGroup.create({ alias, extraNames: ["a-1", "b-2"] } as never);
-  await db.orm.public.ModelGroup.create({ alias: `${alias}-empty` } as never);
-  const has = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.has(fns, g.extraNames, "a-1")).select("alias").all();
-  assert.deepEqual(has.map((row) => row.alias), [alias]);
-  const some = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, ["zz", "b-2"])).select("alias").all();
-  assert.deepEqual(some.map((row) => row.alias), [alias]);
-  const none = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, [])).all();
-  assert.equal(none.length, 0);
-  const empty = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
-  assert.deepEqual(empty.map((row) => row.alias), [`${alias}-empty`]);
-  const filled = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isNotEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
-  assert.deepEqual(filled.map((row) => row.alias), [alias]);
-  const escaped = await db.orm.public.ModelGroup.where((g) => g.alias.like(containsPattern("%"))).all();
-  assert.equal(escaped.length, 0);
+  try {
+    await db.orm.public.ModelGroup.create({ alias, extraNames: ["a-1", "b-2"] } as never);
+    await db.orm.public.ModelGroup.create({ alias: `${alias}-empty` } as never);
+    const has = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.has(fns, g.extraNames, "a-1"), g.alias.like(`${alias}%`)))
+      .select("alias")
+      .all();
+    assert.deepEqual(
+      has.map((row) => row.alias),
+      [alias],
+    );
+    const some = await db.orm.public.ModelGroup.where((g, { fns }) =>
+      fns.and(arrays.hasSome(fns, g.extraNames, ["zz", "b-2"]), g.alias.like(`${alias}%`)),
+    )
+      .select("alias")
+      .all();
+    assert.deepEqual(
+      some.map((row) => row.alias),
+      [alias],
+    );
+    const none = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, [])).all();
+    assert.equal(none.length, 0);
+    const empty = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isEmpty(fns, g.extraNames), g.alias.like(`${alias}%`)))
+      .select("alias")
+      .all();
+    assert.deepEqual(
+      empty.map((row) => row.alias),
+      [`${alias}-empty`],
+    );
+    const filled = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isNotEmpty(fns, g.extraNames), g.alias.like(`${alias}%`)))
+      .select("alias")
+      .all();
+    assert.deepEqual(
+      filled.map((row) => row.alias),
+      [alias],
+    );
+    const escaped = await db.orm.public.ModelGroup.where((g) => g.alias.like(containsPattern("%"))).all();
+    assert.equal(escaped.length, 0);
+  } finally {
+    await db.orm.public.ModelGroup.where((g) => g.alias.like(`${alias}%`)).deleteAndCount();
+  }
 });
 
 test("usage rollups insert once and add on conflict", async () => {
   const slice = { day: "2026-12-01", keyId: uniqueName("key"), teamId: "", orgId: "", projectId: "", memberId: "", userId: "", model: "m" };
-  const usage = { requests: 1, errors: 0, rateLimited: 1, latencyMs: 20, promptTokens: 10, completionTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cost: "0.5", purchaseCost: 0.25, cacheSavings: 0 };
+  const usage = {
+    requests: 1,
+    errors: 0,
+    rateLimited: 1,
+    latencyMs: 20,
+    promptTokens: 10,
+    completionTokens: 5,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cost: "0.5",
+    purchaseCost: 0.25,
+    cacheSavings: 0,
+  };
   await Promise.all(Array.from({ length: 5 }, () => rollups.addUsageDaily(db, slice, { ...usage, ...ZERO_CACHE, responseCacheHits: 1 })));
   const row = await db.orm.public.UsageDaily.where({ keyId: slice.keyId }).firstOrThrow();
   assert.equal(row.requests, 5);
@@ -119,9 +160,13 @@ test("database errors are recognized by SQL state", async () => {
   assert.equal(isUniqueViolation(duplicate), true);
   assert.equal(isUniqueViolation(duplicate, "Setting_pkey"), true);
   assert.equal(violatedConstraint(duplicate), "Setting_pkey");
-  const missingParent = await db.orm.public.ProviderLimitSnapshot.create({ providerId: uniqueName("none") } as never).catch((error: unknown) => error);
+  const missingParent = await db.orm.public.ProviderLimitSnapshot.create({ providerId: uniqueName("none") } as never).catch(
+    (error: unknown) => error,
+  );
   assert.equal(isForeignKeyViolation(missingParent), true);
-  const noRow = await db.orm.public.Setting.where({ key: uniqueName("none") }).firstOrThrow().catch((error: unknown) => error);
+  const noRow = await db.orm.public.Setting.where({ key: uniqueName("none") })
+    .firstOrThrow()
+    .catch((error: unknown) => error);
   assert.equal(isNoRows(noRow), true);
   assert.equal(isSerializationFailure(noRow), false);
 });

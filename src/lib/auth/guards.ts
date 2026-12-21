@@ -46,9 +46,7 @@ export async function requireAppSession(): Promise<AuthenticatedSession> {
   return delegated;
 }
 
-export async function requirePermission(
-  permission: Permission,
-): Promise<AuthenticatedSession> {
+export async function requirePermission(permission: Permission): Promise<AuthenticatedSession> {
   const session = await requireActor();
   if (!hasPerm(session.permissions, permission)) {
     throw new AuthError("FORBIDDEN");

@@ -70,17 +70,8 @@ export default function ResetOptionCard({
   const upstream = upstreamLabel(option);
 
   return (
-    <Card
-      variant="secondary"
-      className={`relative gap-3 p-3 ${selected ? "border border-accent bg-accent/8" : "border border-transparent"}`}
-    >
-      <Radio
-        value={option.id}
-        isDisabled={!isSpendable(option)}
-        autoFocus={autoFocus}
-        aria-describedby={detailsId}
-        className="mt-0 w-full"
-      >
+    <Card variant="secondary" className={`relative gap-3 p-3 ${selected ? "border border-accent bg-accent/8" : "border border-transparent"}`}>
+      <Radio value={option.id} isDisabled={!isSpendable(option)} autoFocus={autoFocus} aria-describedby={detailsId} className="mt-0 w-full">
         <Radio.Content className="static w-full items-start gap-3 after:absolute after:inset-0 after:content-['']">
           <Radio.Control>
             <Radio.Indicator />
@@ -94,9 +85,7 @@ export default function ResetOptionCard({
       <div id={detailsId} className="space-y-3 ps-7">
         <div className="space-y-1 text-xs text-muted">
           {option.refills.length > 0 || !option.givesBack ? <p>{labels.effect(option)}</p> : null}
-          {option.givesBack ? (
-            <p>{labels.givesBack({ scope: option.givesBack.scope, percent: option.givesBack.percentOfWeekly })}</p>
-          ) : null}
+          {option.givesBack ? <p>{labels.givesBack({ scope: option.givesBack.scope, percent: option.givesBack.percentOfWeekly })}</p> : null}
         </div>
         {option.refills.length > 0 ? (
           <ul className="space-y-2">

@@ -1,20 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Description,
-  Input,
-  Label,
-  NumberField,
-  Spinner,
-  Switch,
-  TextField,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Alert, Button, Card, Description, Input, Label, NumberField, Spinner, Switch, TextField, toast, useOverlayState } from "@heroui/react";
 import { FolderSync, Link2, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -103,7 +90,12 @@ function ConnectionChoice({
 }) {
   const t = useTranslations("KnowledgeSync");
   return (
-    <Card variant="secondary" className={selected ? "flex-row items-center gap-3 border border-accent bg-accent/8" : "flex-row items-center gap-3 border border-transparent"}>
+    <Card
+      variant="secondary"
+      className={
+        selected ? "flex-row items-center gap-3 border border-accent bg-accent/8" : "flex-row items-center gap-3 border border-transparent"
+      }
+    >
       <IconTile icon={PROVIDER_ICONS[connection.provider]} tone={selected ? "accent" : "neutral"} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -121,7 +113,13 @@ function ConnectionChoice({
   );
 }
 
-function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: KnowledgeConnectionList & { update: (next: KnowledgeConnectionList) => void } }) {
+function SyncFlow({
+  props,
+  list,
+}: {
+  props: KnowledgeSourceEditProps;
+  list: KnowledgeConnectionList & { update: (next: KnowledgeConnectionList) => void };
+}) {
   const t = useTranslations("KnowledgeSync");
   const labelOf = useLocationLabel();
   const showError = useErrorToast();
@@ -215,7 +213,13 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
       <div className="flex flex-col gap-3">
         {shown.length ? (
           shown.map((item) => (
-            <ConnectionChoice key={item.id} connection={item} selected={item.id === connectionId} onSelect={() => choose(item.id)} isDisabled={pending || Boolean(editing)} />
+            <ConnectionChoice
+              key={item.id}
+              connection={item}
+              selected={item.id === connectionId}
+              onSelect={() => choose(item.id)}
+              isDisabled={pending || Boolean(editing)}
+            />
           ))
         ) : (
           <Alert status="default">
@@ -280,7 +284,14 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
                   <Label>{t("sync.name")}</Label>
                   <Input autoComplete="off" placeholder={connection ? `${connection.name} · ${labelOf(connection.provider, location)}` : ""} />
                 </TextField>
-                <FolderPicker label={t("sync.folder")} rootLabel={t("sync.folderRoot")} folders={props.folders} value={folderId} onChange={setFolderId} isDisabled={pending} />
+                <FolderPicker
+                  label={t("sync.folder")}
+                  rootLabel={t("sync.folderRoot")}
+                  folders={props.folders}
+                  value={folderId}
+                  onChange={setFolderId}
+                  isDisabled={pending}
+                />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField fullWidth value={include} onChange={setInclude} isDisabled={pending}>
@@ -316,7 +327,11 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
                 columns={2}
                 onChange={setSchedule}
                 isDisabled={pending}
-                options={SYNC_SCHEDULES.map((id) => ({ id, label: t("sync.scheduleOption", { schedule: id }), hint: t("sync.scheduleHint", { schedule: id }) }))}
+                options={SYNC_SCHEDULES.map((id) => ({
+                  id,
+                  label: t("sync.scheduleOption", { schedule: id }),
+                  hint: t("sync.scheduleHint", { schedule: id }),
+                }))}
               />
               <Switch isSelected={autoRemove} onChange={setAutoRemove} isDisabled={pending}>
                 <Switch.Content>

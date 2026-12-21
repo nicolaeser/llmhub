@@ -11,7 +11,6 @@ export const GET = appRoute(
   ({ params, query }) => appMcpInstances({ serverId: params.id, ...query }),
 );
 
-export const POST = appRoute(
-  { permission: MCP_INSTALLER, params: idParamsSchema, body: mcpInstanceCreateBodySchema },
-  ({ params, body }) => appCreateMcpInstance({ ...body, serverId: params.id }),
+export const POST = appRoute({ permission: MCP_INSTALLER, params: idParamsSchema, body: mcpInstanceCreateBodySchema }, ({ params, body }) =>
+  appCreateMcpInstance({ ...body, serverId: params.id }),
 );

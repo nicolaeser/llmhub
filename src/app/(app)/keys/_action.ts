@@ -1,16 +1,7 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
-import {
-  createKey,
-  loadKeyDetailPage,
-  loadKeysPage,
-  pauseKey,
-  resumeKey,
-  revokeKey,
-  rotateKey,
-  updateKey,
-} from "@/lib/keys/manage";
+import { createKey, loadKeyDetailPage, loadKeysPage, pauseKey, resumeKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import { addBoost, loadBudget, removeBoost, setBudget } from "@/lib/tenancy/budgets";
 import type { BoostInput, BudgetInput, BudgetRef } from "@/types/structure";

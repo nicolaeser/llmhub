@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
@@ -76,7 +76,7 @@ function readsGroup(call: DbCall): boolean {
 
 function createdRoutes(): { kind: string; baseUrl: string; providerId: string | null }[] {
   const call = recordedDb.called("ModelGroup", "create")[0];
-  const relation = (call?.data as { deployments?: { steps: { method: string; args: unknown[] }[] } }).deployments;
+  const relation = (call!.data as { deployments?: { steps: { method: string; args: unknown[] }[] } }).deployments;
   return (relation?.steps.find((step) => step.method === "create")?.args[0] ?? []) as never[];
 }
 
@@ -132,7 +132,10 @@ test("a model manager without providers:manage cannot point a provider's deploym
 
 test("a model manager may bind a provider's deployment to the provider's own address", async () => {
   await create(MODELS_ONLY, route());
-  assert.deepEqual(createdRoutes().map((dep) => [dep.kind, dep.baseUrl, dep.providerId]), [["openai", "", PROVIDER.id]]);
+  assert.deepEqual(
+    createdRoutes().map((dep) => [dep.kind, dep.baseUrl, dep.providerId]),
+    [["openai", "", PROVIDER.id]],
+  );
   await create(MODELS_ONLY, route({ baseUrl: `${PROVIDER.baseUrl}/` }));
   assert.equal(createdRoutes()[0]?.baseUrl, "");
 });

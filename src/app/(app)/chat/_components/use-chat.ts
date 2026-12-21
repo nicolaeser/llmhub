@@ -27,15 +27,7 @@ import {
   stopChatAction,
   updateConversationAction,
 } from "../_action";
-import {
-  closeRun,
-  createSseParser,
-  EMPTY_RUN,
-  reduceRunEvents,
-  runMessages,
-  startedAssistant,
-  type ChatRun,
-} from "./chat-stream";
+import { closeRun, createSseParser, EMPTY_RUN, reduceRunEvents, runMessages, startedAssistant, type ChatRun } from "./chat-stream";
 import {
   accessError,
   activeToolCount,
@@ -120,10 +112,7 @@ type Attempt = {
   timer: ReturnType<typeof setTimeout> | null;
 };
 
-type Posted =
-  | { kind: "stream"; body: ReadableStream<Uint8Array> }
-  | { kind: "refused"; code: string }
-  | { kind: "unknown"; code: string };
+type Posted = { kind: "stream"; body: ReadableStream<Uint8Array> } | { kind: "refused"; code: string } | { kind: "unknown"; code: string };
 
 type Fresh = { model: string | null; settings: ChatSettingsResolved | null };
 
@@ -240,7 +229,11 @@ export function useChat() {
   const list = useActionData(listFirstPage);
   const { reloadWith: reloadList, setData: setList } = list;
   const { reload: reloadSetup } = setup;
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const online = useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
   const [query, setQuery] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [conversations, setConversations] = useState<Record<string, ChatConversation>>({});
@@ -276,19 +269,9 @@ export function useChat() {
   const data = setup.data;
 
   const view: ChatView =
-    openId === undefined
-      ? "booting"
-      : openId === null
-        ? "new"
-        : failure
-          ? "failed"
-          : conversation || live || starting
-            ? "ready"
-            : "loading";
+    openId === undefined ? "booting" : openId === null ? "new" : failure ? "failed" : conversation || live || starting ? "ready" : "loading";
   const model = conversation?.model ?? fresh.model ?? data?.defaultModel ?? null;
-  const settings: ChatSettingsResolved | null = data
-    ? (conversation?.settings ?? fresh.settings ?? defaultSettings(data))
-    : null;
+  const settings: ChatSettingsResolved | null = data ? (conversation?.settings ?? fresh.settings ?? defaultSettings(data)) : null;
   const messages = live
     ? [...live.base, ...runMessages(live.run, live.pendingUser, live.waiting)]
     : starting
@@ -795,9 +778,7 @@ export function useChat() {
       if (changed && changed !== sentSettings) void patch(id, { settings: usableSettings(changed, data) });
       if (!attempt.detached && locationOpenId() === null) {
         setDrafts((current) =>
-          draftEmpty(current[NEW_CHAT])
-            ? current
-            : { ...without(current, NEW_CHAT), [id]: mergeDrafts(current[NEW_CHAT], current[id]) },
+          draftEmpty(current[NEW_CHAT]) ? current : { ...without(current, NEW_CHAT), [id]: mergeDrafts(current[NEW_CHAT], current[id]) },
         );
         setSearchParams({ c: id });
       }

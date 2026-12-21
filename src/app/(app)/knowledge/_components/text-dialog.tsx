@@ -16,18 +16,7 @@ import {
   toast,
   type useOverlayState,
 } from "@heroui/react";
-import {
-  Bold,
-  Code,
-  Heading2,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
-  Quote,
-  Type,
-  type LucideIcon,
-} from "lucide-react";
+import { Bold, Code, Heading2, Italic, Link2, List, ListOrdered, Quote, Type, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import FormDialog from "@/components/console/form-dialog";
 import { SectionLoading } from "@/components/console/page-status";
@@ -180,11 +169,7 @@ export default function TextDialog({
           <Card variant="secondary">
             <Card.Content className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Tabs
-                  variant="secondary"
-                  selectedKey={tab}
-                  onSelectionChange={(key) => setTab(key === "preview" ? "preview" : "write")}
-                >
+                <Tabs variant="secondary" selectedKey={tab} onSelectionChange={(key) => setTab(key === "preview" ? "preview" : "write")}>
                   <Tabs.ListContainer>
                     <Tabs.List aria-label={t("content")}>
                       <Tabs.Tab id="write" className="w-auto whitespace-nowrap">

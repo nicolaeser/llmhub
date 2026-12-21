@@ -225,9 +225,7 @@ export default memo(function ToolCard({ part, stopped = false }: { part: ChatToo
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
                 <span className="truncate font-medium text-foreground">{title}</span>
-                {part.serverName ? (
-                  <span className="hidden min-w-0 flex-1 truncate text-xs text-muted sm:inline">{part.serverName}</span>
-                ) : null}
+                {part.serverName ? <span className="hidden min-w-0 flex-1 truncate text-xs text-muted sm:inline">{part.serverName}</span> : null}
               </span>
               {preview ? <span className="block truncate font-mono text-xs text-muted">{preview}</span> : null}
             </span>

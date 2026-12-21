@@ -25,8 +25,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const TOKEN_TTL_MS = HOUR_MS;
 const REGISTRATIONS_PER_CLIENT = 20;
 
-const errorLabel = (err: unknown) =>
-  err instanceof Error ? ("code" in err && typeof err.code === "string" ? err.code : err.name) : "unknown";
+const errorLabel = (err: unknown) => (err instanceof Error ? ("code" in err && typeof err.code === "string" ? err.code : err.name) : "unknown");
 
 async function sendResetLink(email: string) {
   const user = await db.orm.public.User.where({ email }).select("id", "email", "blocked").first();
@@ -71,26 +70,18 @@ export async function requestPasswordReset(raw: unknown, headers: Headers): Prom
   if (!body.success) throw new ApiProblem("VALIDATION", undefined, { errors: fieldErrors(body.error) });
   const email = body.data.email.toLowerCase();
   const client = clientBucket(clientIp(headers));
-  const allowed =
-    (await consumeQuota(`reset-ip:${client}`, 10, HOUR_MS)) &&
-    (await consumeQuota(`reset:${digest(email)}`, 3, HOUR_MS));
+  const allowed = (await consumeQuota(`reset-ip:${client}`, 10, HOUR_MS)) && (await consumeQuota(`reset:${digest(email)}`, 3, HOUR_MS));
   if (!allowed) throw new ApiProblem("RATE_LIMITED");
   after(() => sendResetLink(email).catch((err) => logger.error("auth.reset_token.failed", { err: errorLabel(err) })));
   return { ok: true };
 }
 
-export async function registerAccount(
-  raw: unknown,
-  headers: Headers,
-  transport: SignInTransport = webSignIn,
-): Promise<LoginStep> {
+export async function registerAccount(raw: unknown, headers: Headers, transport: SignInTransport = webSignIn): Promise<LoginStep> {
   if (!(await registrationEnabled())) throw new ApiProblem("REGISTRATION_DISABLED");
   const client = clientBucket(clientIp(headers));
   let reservation: string[];
   try {
-    reservation = await reserveAttempts([
-      { key: `register:${client}`, limit: REGISTRATIONS_PER_CLIENT, windowMs: HOUR_MS },
-    ]);
+    reservation = await reserveAttempts([{ key: `register:${client}`, limit: REGISTRATIONS_PER_CLIENT, windowMs: HOUR_MS }]);
   } catch (error) {
     if (error instanceof AuthError) throw new ApiProblem("RATE_LIMITED");
     throw error;

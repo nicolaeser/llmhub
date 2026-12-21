@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import { test, afterEach } from "bun:test";
 import { releaseChannel, updateStatus } from "@/lib/updates/release-status";
 import type { PublishedRelease } from "@/types/updates";
 
@@ -71,8 +71,18 @@ test("the GitHub check is cached, can be turned off, and survives failures", asy
   globalThis.fetch = (async (input: string | URL | Request) => {
     calls.push(String(input));
     return Response.json([
-      { tag_name: "v2026.10.07.671389b", html_url: "https://github.com/nicolaeser/llmhub/releases/tag/v2026.10.07.671389b", published_at: "2026-10-07T11:34:26Z", draft: false },
-      { tag_name: "v2026.10.07.38e8b1b", html_url: "https://github.com/nicolaeser/llmhub/releases/tag/v2026.10.07.38e8b1b", published_at: "2026-10-07T07:46:21Z", draft: false },
+      {
+        tag_name: "v2026.10.07.671389b",
+        html_url: "https://github.com/nicolaeser/llmhub/releases/tag/v2026.10.07.671389b",
+        published_at: "2026-10-07T11:34:26Z",
+        draft: false,
+      },
+      {
+        tag_name: "v2026.10.07.38e8b1b",
+        html_url: "https://github.com/nicolaeser/llmhub/releases/tag/v2026.10.07.38e8b1b",
+        published_at: "2026-10-07T07:46:21Z",
+        draft: false,
+      },
       { tag_name: "v2026.10.08.1234567", html_url: "https://evil.example/release", published_at: "2026-10-08T07:46:21Z", draft: false },
     ]);
   }) as typeof fetch;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { serializeQueries, type QueryRunner } from "@/lib/db/sequential-client";
 
 type Callback = (error: unknown, result?: unknown) => void;
@@ -101,14 +101,7 @@ test("callback queries share the same lane as promise queries and keep their val
     viaCallback(query, "fail-five").catch((error: Error) => error.message),
     query("six"),
   ]);
-  assert.deepEqual(results, [
-    { rows: ["one"] },
-    { rows: ["two"] },
-    { rows: ["three"] },
-    { rows: ["four"] },
-    "fail-five",
-    { rows: ["six"] },
-  ]);
+  assert.deepEqual(results, [{ rows: ["one"] }, { rows: ["two"] }, { rows: ["three"] }, { rows: ["four"] }, "fail-five", { rows: ["six"] }]);
   assert.deepEqual(
     connection.calls.map((call) => call.text),
     ["one", "two", "three", "four", "fail-five", "six"],

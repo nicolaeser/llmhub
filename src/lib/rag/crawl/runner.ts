@@ -2,23 +2,8 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { skippedUrl } from "@/lib/mcp/docs-crawl";
-import {
-  DOCUMENT_EXTENSIONS,
-  classifyContent,
-  pageContent,
-  pageDocument,
-  robotsHeader,
-  textTitle,
-} from "@/lib/rag/crawl/content";
-import {
-  configKey,
-  decodeProgress,
-  encodeProgress,
-  finishedCursor,
-  urlHash,
-  type CrawlProgress,
-  type QueueItem,
-} from "@/lib/rag/crawl/cursor";
+import { DOCUMENT_EXTENSIONS, classifyContent, pageContent, pageDocument, robotsHeader, textTitle } from "@/lib/rag/crawl/content";
+import { configKey, decodeProgress, encodeProgress, finishedCursor, urlHash, type CrawlProgress, type QueueItem } from "@/lib/rag/crawl/cursor";
 import { defaultCrawlDeps } from "@/lib/rag/crawl/fetch";
 import { urlFilter } from "@/lib/rag/crawl/patterns";
 import { CrawlSession } from "@/lib/rag/crawl/session";
@@ -97,7 +82,8 @@ class CrawlRun {
     this.filter = urlFilter(config.include, config.exclude);
     this.startedAt = deps.now();
     this.lastBeat = this.startedAt;
-    for (const [externalId, doc] of known) if (doc.contentHash && !this.hashOwners.has(doc.contentHash)) this.hashOwners.set(doc.contentHash, externalId);
+    for (const [externalId, doc] of known)
+      if (doc.contentHash && !this.hashOwners.has(doc.contentHash)) this.hashOwners.set(doc.contentHash, externalId);
   }
 
   get stats(): SourceStats {

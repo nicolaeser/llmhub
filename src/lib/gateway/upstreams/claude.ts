@@ -74,10 +74,7 @@ function blockText(block: JsonMap): string {
 export function isNativeClaudeCode(body: JsonMap): boolean {
   return systemBlocks(body.system).some((block) => {
     const text = blockText(block);
-    return (
-      text.startsWith(CLAUDE_CODE_BILLING_PREFIX) ||
-      CLAUDE_CODE_SYSTEM_PREFIXES.some((prefix) => text.startsWith(prefix))
-    );
+    return text.startsWith(CLAUDE_CODE_BILLING_PREFIX) || CLAUDE_CODE_SYSTEM_PREFIXES.some((prefix) => text.startsWith(prefix));
   });
 }
 

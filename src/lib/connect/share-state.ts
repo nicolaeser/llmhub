@@ -20,13 +20,7 @@ import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import { modelRole } from "@/lib/models/model-role";
 import { money } from "@/lib/utils/money";
-import type {
-  ConnectAccountStatus,
-  ConnectBudgetUsage,
-  ConnectShareAuth,
-  ConnectState,
-  ConnectStateAccount,
-} from "@/types/connect";
+import type { ConnectAccountStatus, ConnectBudgetUsage, ConnectShareAuth, ConnectState, ConnectStateAccount } from "@/types/connect";
 import type { SpendHolder } from "@/types/billing";
 import type { Principal } from "@/types/gateway";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
@@ -103,9 +97,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
           .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt"))
           .orderBy((provider) => provider.createdAt.asc())
           .all(),
-        db.orm.public.Deployment.where((route, { fns }) =>
-          fns.and(route.providerId.in(share.accountIds), route.group.some({ enabled: true })),
-        )
+        db.orm.public.Deployment.where((route, { fns }) => fns.and(route.providerId.in(share.accountIds), route.group.some({ enabled: true })))
           .select("providerId", "model", "groupAlias")
           .all(),
       ])

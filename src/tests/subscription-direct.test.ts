@@ -1,6 +1,6 @@
 import { API_KEY, gateway, gatewayRequest, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { isRouterError } from "@/lib/gateway/core";
 import { costOf } from "@/lib/gateway/billing/cost";
@@ -31,11 +31,7 @@ type FakeRoute = {
   discovered?: unknown[];
 };
 
-function groupRow(
-  alias: string,
-  routes: FakeRoute[],
-  extra: Record<string, unknown> = {},
-) {
+function groupRow(alias: string, routes: FakeRoute[], extra: Record<string, unknown> = {}) {
   return {
     alias,
     enabled: true,
@@ -124,20 +120,16 @@ function seedGroups() {
         priceOutput: 0,
       },
     ),
-    groupRow(
-      "paid-direct",
-      [{ id: "openai-paid", kind: "openai", costInput: 0.002, costOutput: 0.006 }],
-      { strategy: "least_inflight", subscriptionDirect: true, variants: ["fast"] },
-    ),
+    groupRow("paid-direct", [{ id: "openai-paid", kind: "openai", costInput: 0.002, costOutput: 0.006 }], {
+      strategy: "least_inflight",
+      subscriptionDirect: true,
+      variants: ["fast"],
+    }),
     groupRow("api-only", [{ id: "openai-only", kind: "openai", costInput: 0.002, costOutput: 0.006 }], {
       extraNames: ["api-alias"],
       subscriptionDirect: false,
     }),
-    groupRow(
-      "internal-direct",
-      [{ id: "internal-embed", kind: "openai_compat", internal: true }],
-      { subscriptionDirect: true },
-    ),
+    groupRow("internal-direct", [{ id: "internal-embed", kind: "openai_compat", internal: true }], { subscriptionDirect: true }),
     groupRow(
       "mixed-direct",
       [
@@ -168,10 +160,7 @@ test("subscriptionDirect helpers classify API-only, mixed, and internal models a
 
   assert.equal(effectivePool("subscription", [{ kind: "openai_compat" }], true), "api");
   assert.equal(effectivePool("subscription", [{ kind: "openai_compat" }], false), "subscription");
-  assert.equal(
-    effectivePool("subscription", [{ kind: "codex" }, { kind: "openai" }], true),
-    "subscription",
-  );
+  assert.equal(effectivePool("subscription", [{ kind: "codex" }, { kind: "openai" }], true), "subscription");
   assert.equal(
     effectivePool("subscription", [{ kind: "openai_compat", provider: { kind: "openai_compat", internal: true } }], true),
     "subscription",
@@ -241,7 +230,10 @@ test("subscriptionDirect models appear directly without api/ prefix on /api/subs
   const apiBody = (await apiRes.json()) as { data: JsonMap[] };
   const apiIds = apiBody.data.map((entry) => String(entry.id));
   assert.ok(apiIds.includes("qwen4-35b-a3b") && apiIds.includes("qwen-local") && apiIds.includes("api-only"), apiIds.join(","));
-  assert.equal(apiBody.data.some((entry) => "route" in entry), false);
+  assert.equal(
+    apiBody.data.some((entry) => "route" in entry),
+    false,
+  );
 });
 
 test("retrieveModelRoute serves direct, extra-name, anthropic/, and explicit api/ IDs for subscriptionDirect models", async () => {
@@ -290,20 +282,12 @@ test("routing on /api/subscription/v1 dispatches subscriptionDirect models to AP
   await assert.rejects(
     withDeployment(["api-only"], {}, pick, surface),
     (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 404 &&
-      err.message === "model api-only has no subscription route; use api/api-only",
+      err instanceof GateError && err.status === 404 && err.message === "model api-only has no subscription route; use api/api-only",
   );
   assert.equal((await withDeployment(["api/api-only"], {}, pick, surface)).result, "openai-only");
 
-  await assert.rejects(
-    withDeployment(["internal-direct"], {}, pick, surface),
-    (err: unknown) => isRouterError(err, "unknown_group"),
-  );
-  await assert.rejects(
-    withDeployment(["api/internal-direct"], {}, pick, surface),
-    (err: unknown) => isRouterError(err, "unknown_group"),
-  );
+  await assert.rejects(withDeployment(["internal-direct"], {}, pick, surface), (err: unknown) => isRouterError(err, "unknown_group"));
+  await assert.rejects(withDeployment(["api/internal-direct"], {}, pick, surface), (err: unknown) => isRouterError(err, "unknown_group"));
 
   assert.equal((await withDeployment(["mixed-direct"], {}, pick, surface)).result, "sub-seat");
   assert.equal((await withDeployment(["api/mixed-direct"], {}, pick, surface)).result, "api-seat");
@@ -321,10 +305,7 @@ test("routing on /api/subscription/v1 dispatches subscriptionDirect models to AP
   };
   await assert.rejects(
     withDeployment(["qwen4-35b-a3b"], {}, pick, { pool: "subscription", principal: connectPrincipal }),
-    (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 404 &&
-      err.message === "model qwen4-35b-a3b has no subscription route",
+    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model qwen4-35b-a3b has no subscription route",
   );
 
   const subCaller: Principal = {
@@ -337,7 +318,13 @@ test("routing on /api/subscription/v1 dispatches subscriptionDirect models to AP
     routeLimits: {},
     pool: "subscription",
   };
-  const forwarded = await forwardToModel(["qwen-local"], subCaller, "/chat/completions", { model: "qwen-local", messages: [] }, { pool: "subscription" });
+  const forwarded = await forwardToModel(
+    ["qwen-local"],
+    subCaller,
+    "/chat/completions",
+    { model: "qwen-local", messages: [] },
+    { pool: "subscription" },
+  );
   assert.equal(forwarded.depId, "ollama-qwen");
 
   gateway.upstream.length = 0;
@@ -366,10 +353,14 @@ test("subscriptionDirect requests bill at the routed API deployment price and ne
   const estimatedFree = estimateCost(freeDep, freeGroup, { model: "qwen4-35b-a3b" }, { prompt: 1000, completion: 1000 }, new Date());
   assert.equal(estimatedFree, 0);
   assert.equal(
-    costOf(freeDep, { prompt_tokens: 1000, completion_tokens: 1000 }, {
-      mode: "custom",
-      price: { cost_input_per_1k: 0, cost_output_per_1k: 0 },
-    }),
+    costOf(
+      freeDep,
+      { prompt_tokens: 1000, completion_tokens: 1000 },
+      {
+        mode: "custom",
+        price: { cost_input_per_1k: 0, cost_output_per_1k: 0 },
+      },
+    ),
     0,
   );
 });
@@ -377,7 +368,16 @@ test("subscriptionDirect requests bill at the routed API deployment price and ne
 test("catalog facts and Codex catalog expose context windows and speeds for subscriptionDirect models under subscription", async () => {
   seedGroups();
   const discovered = (id: string, contextLength: number, serviceTiers?: string[]) => [
-    { id, name: id, ownedBy: "x", contextLength, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none", ...(serviceTiers ? { serviceTiers } : {}) },
+    {
+      id,
+      name: id,
+      ownedBy: "x",
+      contextLength,
+      costInputPer1k: 0,
+      costOutputPer1k: 0,
+      priceSource: "none",
+      ...(serviceTiers ? { serviceTiers } : {}),
+    },
   ];
   const facts = routeCatalogFacts([
     {
@@ -424,7 +424,10 @@ test("catalog facts and Codex catalog expose context windows and speeds for subs
   const qwenLocal = entries.find((entry) => entry.slug === "qwen-local")!;
   assert.equal(qwenLocal.context_window, 131_072);
   assert.equal(qwenLocal.visibility, "hide");
-  assert.equal(entries.some((entry) => entry.slug === "api/qwen4-35b-a3b"), false);
+  assert.equal(
+    entries.some((entry) => entry.slug === "api/qwen4-35b-a3b"),
+    false,
+  );
   assert.deepEqual(
     gatewayDiscoveryEntries(modelEntries(models, "subscription", () => true, created))
       .map((entry) => entry.id)

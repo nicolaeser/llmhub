@@ -98,7 +98,12 @@ const PLAIN = new Set(["", "text", "txt", "plain", "plaintext", "output", "log",
 const lowlight = createLowlight(common);
 
 export function languageOf(info: string | null | undefined): string | null {
-  const word = (info ?? "").trim().split(/[\s{]/)[0]?.toLowerCase().replace(/^language-/, "") ?? "";
+  const word =
+    (info ?? "")
+      .trim()
+      .split(/[\s{]/)[0]
+      ?.toLowerCase()
+      .replace(/^language-/, "") ?? "";
   if (PLAIN.has(word)) return null;
   const name = ALIASES[word] ?? word;
   return lowlight.registered(name) ? name : null;
@@ -142,7 +147,11 @@ function collect(nodes: readonly ElementContent[], tone: CodeTone | null, out: C
 
 export function tokensOf(tree: Root): CodeToken[] {
   const out: CodeToken[] = [];
-  collect(tree.children.filter((node): node is ElementContent => node.type !== "doctype"), null, out);
+  collect(
+    tree.children.filter((node): node is ElementContent => node.type !== "doctype"),
+    null,
+    out,
+  );
   return out;
 }
 

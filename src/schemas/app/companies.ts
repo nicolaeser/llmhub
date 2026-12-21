@@ -31,9 +31,7 @@ export const labelKeysSchema = z.object({ keys: z.array(z.string().max(200)).max
 export const pauseHoursSchema = z.object({ hours: z.number().int().min(0).max(MAX_PAUSE_HOURS).default(0) }).strict();
 
 const departmentFields = { alias, rpm, tpm };
-export const departmentCreateSchema = z
-  .object({ ...departmentFields, rpm: rpm.default(0), tpm: tpm.default(0) })
-  .strict();
+export const departmentCreateSchema = z.object({ ...departmentFields, rpm: rpm.default(0), tpm: tpm.default(0) }).strict();
 export const departmentUpdateSchema = z.object(departmentFields).strict();
 
 const projectFields = { alias, teamId: optionalId, owner: z.string().trim().max(200) };

@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createFormatter, createTranslator, type Messages } from "next-intl";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";
@@ -97,10 +97,7 @@ test("chargeback rows carry the label value and keep model names with slashes in
   });
   assert.equal(chargebackParts(rows[1]!.name).label, "");
   assert.equal("label" in chargebackParts("o1/-/-/-/-/-/gpt"), false);
-  assert.deepEqual(
-    chargebackColumns(false, true).slice(9, 14),
-    ["user_id", "model", "label_key", "label_value", "spend"],
-  );
+  assert.deepEqual(chargebackColumns(false, true).slice(9, 14), ["user_id", "model", "label_key", "label_value", "spend"]);
   assert.equal(chargebackColumns(true).includes("label_key"), false);
   const [first] = chargebackTable(rows, { o1: "Acme" }, "cost_center");
   assert.deepEqual([first?.label_key, first?.label_value, first?.model], ["cost_center", "cc/4711", "openai/gpt-4o"]);
@@ -120,7 +117,7 @@ test("the label summary lists every key and value, with No label as an empty val
 });
 
 test("CSV cells that a spreadsheet would run as a formula are quoted as text", () => {
-  const csv = toCsv([{ label_value: "=HYPERLINK(\"x\")", other: "+1", at: "@me", minus: -5, plain: "ok" }]);
+  const csv = toCsv([{ label_value: '=HYPERLINK("x")', other: "+1", at: "@me", minus: -5, plain: "ok" }]);
   const [, line] = csv.trim().split("\n");
   assert.equal(line, `"'=HYPERLINK(""x"")",'+1,'@me,-5,ok`);
 });
@@ -257,14 +254,20 @@ test("loadUsage groups by a label key without changing the totals", async () => 
   assert.ok(usage.chargeback.every((row) => chargebackParts(row.name).label !== undefined));
   const [labelQuery] = recordedDb.called("UsageLabelDaily", "all");
   assert.equal(conditionOn(labelQuery?.where ?? [], "label", "eq")?.value, "env");
-  assert.equal(equalities(labelQuery?.where ?? []).some(([field]) => field === "value"), false);
+  assert.equal(
+    equalities(labelQuery?.where ?? []).some(([field]) => field === "value"),
+    false,
+  );
 });
 
 test("loadUsage filters by a label value through the label rollup and the log index", async () => {
   const usage = await load({ days: 7, labelKey: "env", labelValue: " prod " });
   assert.equal(usage.labelValue, "prod");
   assert.equal(usage.count, 10);
-  assert.deepEqual(usage.byLabel.map((row) => row.name), ["prod"]);
+  assert.deepEqual(
+    usage.byLabel.map((row) => row.name),
+    ["prod"],
+  );
   assert.equal(recordedDb.called("UsageDaily", "all").length, 0);
   const [latency] = recordedDb.called("RequestLog", "aggregate");
   assert.equal(conditionOn(latency?.where ?? [], "labels", "has")?.value, "env:prod");
@@ -329,7 +332,13 @@ test("scheduled report mails summarise every label key in the PDF and a labels C
   assert.ok(readPdf(pdf!.content as Uint8Array).texts.some((shown) => shown.text === "Acme"));
   const html = mail.html ?? "";
   assert.ok(html.startsWith('<!DOCTYPE html>\n<html lang="en">'));
-  for (const text of ["<title>Usage report</title>", "Acme · September 2026", "Spend by model", "Open usage in LLM Hub", "The CSV lists spend by project"]) {
+  for (const text of [
+    "<title>Usage report</title>",
+    "Acme · September 2026",
+    "Spend by model",
+    "Open usage in LLM Hub",
+    "The CSV lists spend by project",
+  ]) {
     assert.ok(html.includes(text), text);
   }
   assert.match(html, /<a href="http[^"]*\/usage"/);

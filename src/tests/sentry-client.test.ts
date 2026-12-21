@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest } from "next/server";
 import { publicSentryEnv, sentryInitOptions } from "@/lib/sentry/options";
@@ -21,12 +21,7 @@ test("the browser options come from literal NEXT_PUBLIC references", async () =>
   const entry = await source("src/instrumentation-client.ts");
   assert.match(entry, /sentryInitOptions\(publicSentryEnv\(\)\)/);
   assert.doesNotMatch(entry, /^import .*@sentry\//m, "a static import ships the SDK to every page without a DSN");
-  for (const file of [
-    "src/instrumentation-client.ts",
-    "src/lib/sentry/options.ts",
-    "src/lib/sentry/report-client-error.ts",
-    "src/proxy.ts",
-  ]) {
+  for (const file of ["src/instrumentation-client.ts", "src/lib/sentry/options.ts", "src/lib/sentry/report-client-error.ts", "src/proxy.ts"]) {
     assert.doesNotMatch(await source(file), /process\.env\[/, file);
   }
 });
@@ -53,10 +48,7 @@ test("a public DSN sets the browser options and opens the content security polic
     assert.equal(options.release, "llmhub@test");
     const { proxy } = await import("@/proxy");
     const res = await proxy(new NextRequest("http://localhost:3000/account/login"));
-    assert.match(
-      res.headers.get("content-security-policy") ?? "",
-      /connect-src 'self' https:\/\/o1\.ingest\.sentry\.example;/,
-    );
+    assert.match(res.headers.get("content-security-policy") ?? "", /connect-src 'self' https:\/\/o1\.ingest\.sentry\.example;/);
   } finally {
     delete process.env.NEXT_PUBLIC_SENTRY_DSN;
     delete process.env.NEXT_PUBLIC_SENTRY_RELEASE;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before, test } from "node:test";
+import { test, afterAll, afterEach, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
@@ -73,7 +73,7 @@ function holdNextEmbedding(): Hold {
   return { release, reached: reachedPromise, passed: passedPromise };
 }
 
-before(() => {
+beforeAll(() => {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url === `${UPSTREAM}/embeddings`) {
@@ -101,7 +101,7 @@ afterEach(() => {
   forgetKnowledgeAccess();
 });
 
-after(async () => {
+afterAll(async () => {
   globalThis.fetch = realFetch;
   await closeDatabase();
 });
@@ -215,7 +215,10 @@ test("feature access limits knowledge bases to enabled companies and listed user
     const outsider = await companyUser(data, orgB.id);
 
     assert.equal((await runAsPrincipal(outsider.session, () => loadKnowledge())).access.enabled, true);
-    await rejectsWith(runAsPrincipal(allowed.session, () => loadKnowledgeAccess()), "FORBIDDEN");
+    await rejectsWith(
+      runAsPrincipal(allowed.session, () => loadKnowledgeAccess()),
+      "FORBIDDEN",
+    );
 
     await runAsPrincipal(owner, () =>
       updateKnowledgeSettings({ access: "selected", storage_limit_mb: null, company_limit_mb: null, store_limit_mb: null }),
@@ -238,8 +241,14 @@ test("feature access limits knowledge bases to enabled companies and listed user
     assert.equal((await runAsPrincipal(allowed.session, () => loadKnowledge())).access.enabled, true);
     const blocked = await runAsPrincipal(other.session, () => loadKnowledge());
     assert.deepEqual([blocked.access.enabled, blocked.stores, blocked.canManage], [false, [], false]);
-    await rejectsWith(runAsPrincipal(other.session, () => createKnowledge(storeInput(orgA.id, ""))), "KNOWLEDGE_DISABLED");
-    await rejectsWith(runAsPrincipal(outsider.session, () => loadKnowledgeStore("vs_missing")), "KNOWLEDGE_DISABLED");
+    await rejectsWith(
+      runAsPrincipal(other.session, () => createKnowledge(storeInput(orgA.id, ""))),
+      "KNOWLEDGE_DISABLED",
+    );
+    await rejectsWith(
+      runAsPrincipal(outsider.session, () => loadKnowledgeStore("vs_missing")),
+      "KNOWLEDGE_DISABLED",
+    );
     assert.equal((await runAsPrincipal(owner, () => loadKnowledge())).access.enabled, true);
 
     await assert.rejects(assertKnowledgeEnabled(orgB.id), (err: unknown) => err instanceof GateError && err.status === 403);
@@ -279,7 +288,10 @@ test("console stores, folders, text documents, storage limits, and expiry behave
       runAsPrincipal(owner, () => createKnowledgeFolder({ storeId: store.id, parentId: null, name: "guides" })),
       "FOLDER_EXISTS",
     );
-    await rejectsWith(runAsPrincipal(owner, () => moveKnowledgeFolder({ storeId: store.id, id: guides.id, parentId: deep.id })), "FOLDER_CYCLE");
+    await rejectsWith(
+      runAsPrincipal(owner, () => moveKnowledgeFolder({ storeId: store.id, id: guides.id, parentId: deep.id })),
+      "FOLDER_CYCLE",
+    );
     const renamed = await runAsPrincipal(owner, () => renameKnowledgeFolder({ storeId: store.id, id: deep.id, name: "Deeper" }));
     assert.equal(renamed.folders.find((folder) => folder.id === deep.id)?.name, "Deeper");
 
@@ -302,8 +314,12 @@ test("console stores, folders, text documents, storage limits, and expiry behave
       }),
     );
     assert.equal(edited.replaced, created.document.fileId);
-    assert.equal((await db.orm.public.StoredObject.where({ id: created.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
-    const ingestBy = (await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: edited.document.fileId }).firstOrThrow()).ingestBy as JsonMap;
+    assert.equal(
+      (await db.orm.public.StoredObject.where({ id: created.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      0,
+    );
+    const ingestBy = (await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: edited.document.fileId }).firstOrThrow())
+      .ingestBy as JsonMap;
     assert.deepEqual([ingestBy.kind, ingestBy.storeId], ["store", store.id]);
 
     const moved = await runAsPrincipal(owner, () =>
@@ -311,29 +327,33 @@ test("console stores, folders, text documents, storage limits, and expiry behave
     );
     assert.equal(moved.moved, 1);
 
-    await runAsPrincipal(owner, () => updateKnowledge({
-      id: store.id,
-      name: store.name,
-      description: "",
-      rerankModel: "",
-      ocrModel: "",
-      expiresAfterDays: 30,
-      storageLimitMb: 1,
-    }));
+    await runAsPrincipal(owner, () =>
+      updateKnowledge({
+        id: store.id,
+        name: store.name,
+        description: "",
+        rerankModel: "",
+        ocrModel: "",
+        expiresAfterDays: 30,
+        storageLimitMb: 1,
+      }),
+    );
     const big = "x".repeat(1_100_000);
     await rejectsWith(
       runAsPrincipal(owner, () => saveKnowledgeText({ storeId: store.id, folderId: null, title: "Big", content: big })),
       "STORAGE_LIMIT_REACHED",
     );
-    await runAsPrincipal(owner, () => updateKnowledge({
-      id: store.id,
-      name: store.name,
-      description: "",
-      rerankModel: "",
-      ocrModel: "",
-      expiresAfterDays: 30,
-      storageLimitMb: null,
-    }));
+    await runAsPrincipal(owner, () =>
+      updateKnowledge({
+        id: store.id,
+        name: store.name,
+        description: "",
+        rerankModel: "",
+        ocrModel: "",
+        expiresAfterDays: 30,
+        storageLimitMb: null,
+      }),
+    );
     await runAsPrincipal(owner, () =>
       updateKnowledgePolicy({ orgId: org.id, enabled: true, storageLimitMb: 1, userLimitMb: null, restrictUsers: false, userIds: [] }),
     );
@@ -347,23 +367,27 @@ test("console stores, folders, text documents, storage limits, and expiry behave
 
     const longAgo = new Date(Date.now() - 100 * 86_400_000);
     await db.orm.public.VectorStore.where({ id: store.id }).update({ lastActiveAt: longAgo, expiresAt: new Date(Date.now() + 86_400_000) });
-    const unchanged = await runAsPrincipal(owner, () => updateKnowledge({
-      id: store.id,
-      name: store.name,
-      description: "",
-      rerankModel: "",
-      ocrModel: "",
-      expiresAfterDays: 30,
-    }));
+    const unchanged = await runAsPrincipal(owner, () =>
+      updateKnowledge({
+        id: store.id,
+        name: store.name,
+        description: "",
+        rerankModel: "",
+        ocrModel: "",
+        expiresAfterDays: 30,
+      }),
+    );
     assert.ok(Date.parse(unchanged.store.expiresAt ?? "") < Date.now() + 2 * 86_400_000);
-    const shortened = await runAsPrincipal(owner, () => updateKnowledge({
-      id: store.id,
-      name: store.name,
-      description: "",
-      rerankModel: "",
-      ocrModel: "",
-      expiresAfterDays: 7,
-    }));
+    const shortened = await runAsPrincipal(owner, () =>
+      updateKnowledge({
+        id: store.id,
+        name: store.name,
+        description: "",
+        rerankModel: "",
+        ocrModel: "",
+        expiresAfterDays: 7,
+      }),
+    );
     const expiresAt = Date.parse(shortened.store.expiresAt ?? "");
     assert.ok(expiresAt > Date.now() + 6 * 86_400_000 && expiresAt < Date.now() + 8 * 86_400_000);
 
@@ -381,14 +405,21 @@ test("console stores, folders, text documents, storage limits, and expiry behave
       ).rows,
       0,
     );
-    assert.equal((await db.orm.public.KnowledgeFolder.where({ storeId: store.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
+    assert.equal(
+      (await db.orm.public.KnowledgeFolder.where({ storeId: store.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      0,
+    );
 
     const last = await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: store.id, folderId: null, title: "Last", content: "Bye" }));
     const bulk = await runAsPrincipal(owner, () => removeKnowledgeDocuments({ storeId: store.id, fileIds: [last.document.fileId] }));
     assert.equal(bulk.removed, 1);
     await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: store.id, folderId: null, title: "Kept", content: "Stay" }));
     await runAsPrincipal(owner, () => deleteKnowledge(store.id));
-    assert.equal((await db.orm.public.StoredObject.where({ owner: consoleFileOwner(store.id) }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
+    assert.equal(
+      (await db.orm.public.StoredObject.where({ owner: consoleFileOwner(store.id) }).aggregate((aggregate) => ({ rows: aggregate.count() })))
+        .rows,
+      0,
+    );
   } finally {
     await purgeStores(storeIds);
     await model.cleanup();
@@ -409,28 +440,61 @@ test("a company session cannot read or change another company's stores, folders,
     const own = (await runAsPrincipal(session, () => createKnowledge(storeInput(orgA.id, model.alias)))).store;
     const foreign = (await runAsPrincipal(owner, () => createKnowledge(storeInput(orgB.id, model.alias)))).store;
     storeIds.push(own.id, foreign.id);
-    await rejectsWith(runAsPrincipal(session, () => createKnowledge(storeInput(orgB.id, model.alias))), "FORBIDDEN");
+    await rejectsWith(
+      runAsPrincipal(session, () => createKnowledge(storeInput(orgB.id, model.alias))),
+      "FORBIDDEN",
+    );
     const folder = (await runAsPrincipal(owner, () => createKnowledgeFolder({ storeId: foreign.id, parentId: null, name: "B" }))).folder;
     const text = await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: foreign.id, folderId: null, title: "B", content: "secret" }));
     const source = await db.orm.public.KnowledgeSource.create({ storeId: foreign.id, kind: "crawl", name: "B site" });
 
-    await rejectsWith(runAsPrincipal(session, () => loadKnowledgeStore(foreign.id)), "NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => deleteKnowledge(foreign.id)), "NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => createKnowledgeFolder({ storeId: foreign.id, parentId: null, name: "x" })), "NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => createKnowledgeFolder({ storeId: own.id, parentId: folder.id, name: "x" })), "FOLDER_NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => renameKnowledgeFolder({ storeId: own.id, id: folder.id, name: "x" })), "FOLDER_NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => deleteKnowledgeFolder({ storeId: own.id, id: folder.id })), "FOLDER_NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => runKnowledgeSource({ storeId: own.id, id: source.id })), "SOURCE_NOT_FOUND");
-    await rejectsWith(runAsPrincipal(session, () => readKnowledgeText({ storeId: own.id, fileId: text.document.fileId })), "NOT_FOUND");
+    await rejectsWith(
+      runAsPrincipal(session, () => loadKnowledgeStore(foreign.id)),
+      "NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => deleteKnowledge(foreign.id)),
+      "NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => createKnowledgeFolder({ storeId: foreign.id, parentId: null, name: "x" })),
+      "NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => createKnowledgeFolder({ storeId: own.id, parentId: folder.id, name: "x" })),
+      "FOLDER_NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => renameKnowledgeFolder({ storeId: own.id, id: folder.id, name: "x" })),
+      "FOLDER_NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => deleteKnowledgeFolder({ storeId: own.id, id: folder.id })),
+      "FOLDER_NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => runKnowledgeSource({ storeId: own.id, id: source.id })),
+      "SOURCE_NOT_FOUND",
+    );
+    await rejectsWith(
+      runAsPrincipal(session, () => readKnowledgeText({ storeId: own.id, fileId: text.document.fileId })),
+      "NOT_FOUND",
+    );
     await rejectsWith(
       runAsPrincipal(session, () => moveKnowledgeDocuments({ storeId: own.id, fileIds: [text.document.fileId], folderId: folder.id })),
       "FOLDER_NOT_FOUND",
     );
     const removed = await runAsPrincipal(session, () => removeKnowledgeDocuments({ storeId: own.id, fileIds: [text.document.fileId] }));
     assert.equal(removed.removed, 0);
-    assert.equal((await db.orm.public.StoredObject.where({ id: text.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
+    assert.equal(
+      (await db.orm.public.StoredObject.where({ id: text.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      1,
+    );
     const visible = await runAsPrincipal(session, () => loadKnowledge());
-    assert.deepEqual(visible.stores.map((store) => store.id), [own.id]);
+    assert.deepEqual(
+      visible.stores.map((store) => store.id),
+      [own.id],
+    );
   } finally {
     await purgeStores(storeIds);
     await model.cleanup();
@@ -447,9 +511,7 @@ test("the upload route files a document, ingest indexes it for a blocked uploade
   try {
     const org = await data.org();
     const project = await data.project(org.id);
-    const { store } = await runAsPrincipal(owner, () =>
-      createKnowledge(storeInput(org.id, model.alias, { projectId: project.id })),
-    );
+    const { store } = await runAsPrincipal(owner, () => createKnowledge(storeInput(org.id, model.alias, { projectId: project.id })));
     storeIds.push(store.id);
     const folder = (await runAsPrincipal(owner, () => createKnowledgeFolder({ storeId: store.id, parentId: null, name: "Docs" }))).folder;
 
@@ -552,7 +614,9 @@ test("re-attaching a file while it ingests lets only the newest generation write
     );
     assert.equal(winner.status, "completed");
     assert.equal(winner.generation, before.generation + 1);
-    const winnerChunks = (await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows;
+    const winnerChunks = (
+      await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))
+    ).rows;
     assert.ok(winnerChunks > 1);
 
     stalled.release();
@@ -560,7 +624,14 @@ test("re-attaching a file while it ingests lets only the newest generation write
     await new Promise((resolve) => setTimeout(resolve, 500));
     const settled = await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: first.fileId }).firstOrThrow();
     assert.deepEqual([settled.status, settled.chunkCount, settled.generation], ["completed", winnerChunks, winner.generation]);
-    assert.equal((await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, winnerChunks);
+    assert.equal(
+      (
+        await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({
+          rows: aggregate.count(),
+        }))
+      ).rows,
+      winnerChunks,
+    );
     assert.ok(embedCalls > calls);
   } finally {
     await purgeStores(storeIds);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import test from "node:test";
+import { test } from "bun:test";
 import { drainServer, holdShutdown, isDraining, isGatewayRequest, trackRequests } from "@/lib/http/drain";
 
 test("gateway requests are told apart from console and probe requests", () => {

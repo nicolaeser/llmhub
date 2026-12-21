@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { getEnterprise, normalizeMobileApp, patchEnterprise } from "@/lib/settings/enterprise";
@@ -15,7 +15,7 @@ import type { SearchResult } from "@/types/search";
 const P = PERMISSIONS;
 const roleIds: string[] = [];
 
-after(async () => {
+afterAll(async () => {
   if (roleIds.length) await db.orm.public.Role.where((role) => role.id.in(roleIds)).deleteAndCount();
   await closeDatabase();
 });

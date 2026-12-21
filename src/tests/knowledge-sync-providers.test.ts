@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SyncError, createSyncHttp } from "@/lib/rag/sync/http";
 import { blocksMarkdown, confluenceHtml } from "@/lib/rag/sync/markup";
 import { confluenceConnector } from "@/lib/rag/sync/providers/confluence";
@@ -49,7 +49,15 @@ function contextOf(
   return {
     calls,
     ctx: {
-      connection: { id: "conn", orgId: "org", provider, authType: options.authType ?? "static", config, secret, internal: options.internal ?? false },
+      connection: {
+        id: "conn",
+        orgId: "org",
+        provider,
+        authType: options.authType ?? "static",
+        config,
+        secret,
+        internal: options.internal ?? false,
+      },
       http,
       signal: new AbortController().signal,
       fileBytes: 1024 * 1024,
@@ -66,7 +74,14 @@ function codeOf(err: unknown): string {
   return err instanceof SyncError ? err.code : String(err);
 }
 
-async function listAll(connector: { listPage: (ctx: ConnectorContext, source: Record<string, unknown>, state: SyncPage["next"], delta: string | null) => Promise<SyncPage> }, ctx: ConnectorContext, source: Record<string, unknown>, delta: string | null = null) {
+async function listAll(
+  connector: {
+    listPage: (ctx: ConnectorContext, source: Record<string, unknown>, state: SyncPage["next"], delta: string | null) => Promise<SyncPage>;
+  },
+  ctx: ConnectorContext,
+  source: Record<string, unknown>,
+  delta: string | null = null,
+) {
   const items: SyncItem[] = [];
   const removed: string[] = [];
   let state: SyncPage["next"] = null;
@@ -88,7 +103,10 @@ test("S3 lists objects page by page with ETag versions and signs path-style requ
   const page = (keys: string[], next: string) =>
     xml(
       `<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>${next ? "true" : "false"}</IsTruncated>${keys
-        .map((key) => `<Contents><Key>${key}</Key><ETag>&quot;etag-${key}&quot;</ETag><Size>12</Size><LastModified>2026-11-01T00:00:00.000Z</LastModified></Contents>`)
+        .map(
+          (key) =>
+            `<Contents><Key>${key}</Key><ETag>&quot;etag-${key}&quot;</ETag><Size>12</Size><LastModified>2026-11-01T00:00:00.000Z</LastModified></Contents>`,
+        )
         .join("")}${next ? `<NextContinuationToken>${next}</NextContinuationToken>` : ""}</ListBucketResult>`,
     );
   const { ctx, calls } = contextOf(
@@ -103,11 +121,14 @@ test("S3 lists objects page by page with ETag versions and signs path-style requ
   );
   const listing = await listAll(s3Connector, ctx, { bucket: "handbook", prefix: "docs/" });
   assert.equal(listing.pages, 2);
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.version]), [
-    ["docs/a.md", "a.md", "etag-docs/a.md"],
-    ["docs/sub/b.md", "sub/b.md", "etag-docs/sub/b.md"],
-    ["docs/c.pdf", "c.pdf", "etag-docs/c.pdf"],
-  ]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.version]),
+    [
+      ["docs/a.md", "a.md", "etag-docs/a.md"],
+      ["docs/sub/b.md", "sub/b.md", "etag-docs/sub/b.md"],
+      ["docs/c.pdf", "c.pdf", "etag-docs/c.pdf"],
+    ],
+  );
   assert.ok(calls[0]!.url.startsWith("https://minio.example.com/handbook?"));
   assert.match(calls[0]!.headers.authorization!, /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\//);
   const fetched = await s3Connector.fetch(ctx, { bucket: "handbook" }, listing.items[0]!);
@@ -133,23 +154,38 @@ test("WebDAV walks Nextcloud folders with PROPFIND depth 1 and uses ETags as ver
   const entry = (href: string, folder: boolean, etag = "") =>
     `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${folder ? "<d:resourcetype><d:collection/></d:resourcetype>" : "<d:resourcetype/>"}<d:getetag>&quot;${etag}&quot;</d:getetag><d:getcontentlength>5</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
   const root = "/remote.php/dav/files/anna";
-  const { ctx, calls } = contextOf("webdav", { flavor: "nextcloud", baseUrl: "https://cloud.example.com", username: "anna" }, { password: "app-pass" }, [
-    (call) =>
-      call.method === "PROPFIND" && call.url === `https://cloud.example.com${root}/Handbook/`
-        ? multistatus(entry(`${root}/Handbook/`, true) + entry(`${root}/Handbook/Intro%20Text.md`, false, "e1") + entry(`${root}/Handbook/Sub/`, true))
-        : null,
-    (call) => (call.method === "PROPFIND" && call.url.endsWith("/Handbook/Sub/") ? multistatus(entry(`${root}/Handbook/Sub/`, true) + entry(`${root}/Handbook/Sub/b.pdf`, false, "e2")) : null),
-    (call) => (call.method === "GET" && call.url.endsWith("/Handbook/Intro%20Text.md") ? new Response("hello") : null),
-  ]);
+  const { ctx, calls } = contextOf(
+    "webdav",
+    { flavor: "nextcloud", baseUrl: "https://cloud.example.com", username: "anna" },
+    { password: "app-pass" },
+    [
+      (call) =>
+        call.method === "PROPFIND" && call.url === `https://cloud.example.com${root}/Handbook/`
+          ? multistatus(
+              entry(`${root}/Handbook/`, true) + entry(`${root}/Handbook/Intro%20Text.md`, false, "e1") + entry(`${root}/Handbook/Sub/`, true),
+            )
+          : null,
+      (call) =>
+        call.method === "PROPFIND" && call.url.endsWith("/Handbook/Sub/")
+          ? multistatus(entry(`${root}/Handbook/Sub/`, true) + entry(`${root}/Handbook/Sub/b.pdf`, false, "e2"))
+          : null,
+      (call) => (call.method === "GET" && call.url.endsWith("/Handbook/Intro%20Text.md") ? new Response("hello") : null),
+    ],
+  );
   const listing = await listAll(webdavConnector, ctx, { path: "/Handbook" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.version]), [
-    ["Handbook/Intro Text.md", "Intro Text.md", "e1"],
-    ["Handbook/Sub/b.pdf", "Sub/b.pdf", "e2"],
-  ]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.version]),
+    [
+      ["Handbook/Intro Text.md", "Intro Text.md", "e1"],
+      ["Handbook/Sub/b.pdf", "Sub/b.pdf", "e2"],
+    ],
+  );
   assert.equal(calls[0]!.headers.depth, "1");
   assert.equal(calls[0]!.headers.authorization, `Basic ${Buffer.from("anna:app-pass").toString("base64")}`);
   assert.equal(text((await webdavConnector.fetch(ctx, {}, listing.items[0]!)).payload), "hello");
-  const rejected = contextOf("webdav", { flavor: "webdav", baseUrl: "https://dav.example.com", username: "x" }, { password: "bad" }, [() => new Response("", { status: 401 })]);
+  const rejected = contextOf("webdav", { flavor: "webdav", baseUrl: "https://dav.example.com", username: "x" }, { password: "bad" }, [
+    () => new Response("", { status: 401 }),
+  ]);
   await assert.rejects(webdavConnector.test(rejected.ctx), (err) => codeOf(err) === "CONNECTION_REJECTED");
 });
 
@@ -158,16 +194,22 @@ test("GitHub lists a recursive tree under a path prefix with blob SHAs and fetch
     (call) => (call.url.includes("/repos/acme/docs/commits?") ? json([{ sha: "c1", commit: { tree: { sha: "t1" } } }]) : null),
     (call) =>
       call.url.endsWith("/repos/acme/docs/git/trees/t1?recursive=1")
-        ? json({ truncated: false, tree: [
-            { path: "wiki", type: "tree", sha: "t2" },
-            { path: "wiki/Home.md", type: "blob", sha: "b1", size: 10 },
-            { path: "src/index.ts", type: "blob", sha: "b2", size: 10 },
-          ] })
+        ? json({
+            truncated: false,
+            tree: [
+              { path: "wiki", type: "tree", sha: "t2" },
+              { path: "wiki/Home.md", type: "blob", sha: "b1", size: 10 },
+              { path: "src/index.ts", type: "blob", sha: "b2", size: 10 },
+            ],
+          })
         : null,
     (call) => (call.url.endsWith("/git/blobs/b1") ? new Response("# Home") : null),
   ]);
   const listing = await listAll(gitConnector, ctx, { repo: "acme/docs", ref: "main", path: "wiki" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.version]), [["wiki/Home.md", "Home.md", "b1"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.version]),
+    [["wiki/Home.md", "Home.md", "b1"]],
+  );
   assert.ok(calls[0]!.url.includes("sha=main"));
   assert.equal(calls[0]!.headers.authorization, "Bearer ghp_x");
   const fetched = await gitConnector.fetch(ctx, { repo: "acme/docs" }, listing.items[0]!);
@@ -178,9 +220,18 @@ test("GitHub lists a recursive tree under a path prefix with blob SHAs and fetch
 test("GitHub falls back to walking trees when the recursive tree is truncated", async () => {
   const { ctx } = contextOf("git", { flavor: "github" }, { token: "t" }, [
     (call) => (call.url.endsWith("/repos/acme/big") ? json({ default_branch: "trunk" }) : null),
-    (call) => (call.url.includes("/commits?") && call.url.includes("sha=trunk") ? json([{ sha: "c1", commit: { tree: { sha: "root" } } }]) : null),
+    (call) =>
+      call.url.includes("/commits?") && call.url.includes("sha=trunk") ? json([{ sha: "c1", commit: { tree: { sha: "root" } } }]) : null,
     (call) => (call.url.endsWith("/git/trees/root?recursive=1") ? json({ truncated: true, tree: [] }) : null),
-    (call) => (call.url.endsWith("/git/trees/root") ? json({ tree: [{ path: "docs", type: "tree", sha: "d" }, { path: "README.md", type: "blob", sha: "r" }] }) : null),
+    (call) =>
+      call.url.endsWith("/git/trees/root")
+        ? json({
+            tree: [
+              { path: "docs", type: "tree", sha: "d" },
+              { path: "README.md", type: "blob", sha: "r" },
+            ],
+          })
+        : null,
     (call) => (call.url.endsWith("/git/trees/d") ? json({ tree: [{ path: "a.md", type: "blob", sha: "a" }] }) : null),
   ]);
   const listing = await listAll(gitConnector, ctx, { repo: "acme/big", ref: "" });
@@ -191,13 +242,28 @@ test("GitLab pages through the repository tree and fetches raw blobs from a self
   const { ctx, calls } = contextOf("git", { flavor: "gitlab", baseUrl: "https://git.example.com" }, { token: "glpat" }, [
     (call) =>
       call.url.includes("/repository/tree") && call.url.includes("page=1&")
-        ? json([{ id: "s1", name: "a.md", type: "blob", path: "docs/a.md" }, { id: "t", name: "sub", type: "tree", path: "docs/sub" }], { headers: { "x-next-page": "2" } })
+        ? json(
+            [
+              { id: "s1", name: "a.md", type: "blob", path: "docs/a.md" },
+              { id: "t", name: "sub", type: "tree", path: "docs/sub" },
+            ],
+            { headers: { "x-next-page": "2" } },
+          )
         : null,
-    (call) => (call.url.includes("/repository/tree") && call.url.includes("page=2&") ? json([{ id: "s2", name: "b.md", type: "blob", path: "docs/sub/b.md" }]) : null),
+    (call) =>
+      call.url.includes("/repository/tree") && call.url.includes("page=2&")
+        ? json([{ id: "s2", name: "b.md", type: "blob", path: "docs/sub/b.md" }])
+        : null,
     (call) => (call.url.endsWith("/repository/blobs/s1/raw") ? new Response("A") : null),
   ]);
   const listing = await listAll(gitConnector, ctx, { repo: "group/handbook", ref: "main", path: "docs" });
-  assert.deepEqual(listing.items.map((entry) => [entry.path, entry.version]), [["a.md", "s1"], ["sub/b.md", "s2"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.path, entry.version]),
+    [
+      ["a.md", "s1"],
+      ["sub/b.md", "s2"],
+    ],
+  );
   assert.ok(calls[0]!.url.startsWith("https://git.example.com/api/v4/projects/group%2Fhandbook/repository/tree?"));
   assert.equal(text((await gitConnector.fetch(ctx, { repo: "group/handbook" }, listing.items[0]!)).payload), "A");
 });
@@ -206,78 +272,143 @@ test("Google Drive walks folders, exports Google Docs to Office formats, and dow
   const { ctx, calls } = contextOf("google_drive", { clientId: "cid" }, { clientSecret: "s" }, [
     (call) =>
       driveQuery(call) === "'root-folder' in parents and trashed = false" && !call.url.includes("pageToken")
-        ? json({ nextPageToken: "p2", files: [
-            { id: "doc1", name: "Handbook", mimeType: "application/vnd.google-apps.document", version: "7", modifiedTime: "2026-11-01T00:00:00Z" },
-            { id: "fold", name: "Policies", mimeType: "application/vnd.google-apps.folder" },
-          ] })
+        ? json({
+            nextPageToken: "p2",
+            files: [
+              {
+                id: "doc1",
+                name: "Handbook",
+                mimeType: "application/vnd.google-apps.document",
+                version: "7",
+                modifiedTime: "2026-11-01T00:00:00Z",
+              },
+              { id: "fold", name: "Policies", mimeType: "application/vnd.google-apps.folder" },
+            ],
+          })
         : null,
     (call) =>
       call.url.includes("pageToken=p2")
-        ? json({ files: [
-            { id: "pdf1", name: "Rules.pdf", mimeType: "application/pdf", md5Checksum: "m1", size: "100", version: "3" },
-            { id: "form", name: "Survey", mimeType: "application/vnd.google-apps.form", version: "1" },
-          ] })
+        ? json({
+            files: [
+              { id: "pdf1", name: "Rules.pdf", mimeType: "application/pdf", md5Checksum: "m1", size: "100", version: "3" },
+              { id: "form", name: "Survey", mimeType: "application/vnd.google-apps.form", version: "1" },
+            ],
+          })
         : null,
-    (call) => (driveQuery(call) === "'fold' in parents and trashed = false" ? json({ files: [{ id: "sheet", name: "Budget", mimeType: "application/vnd.google-apps.spreadsheet", version: "2" }] }) : null),
+    (call) =>
+      driveQuery(call) === "'fold' in parents and trashed = false"
+        ? json({ files: [{ id: "sheet", name: "Budget", mimeType: "application/vnd.google-apps.spreadsheet", version: "2" }] })
+        : null,
     (call) => (call.url.includes("/files/doc1/export?") ? new Response("PK-docx") : null),
     (call) => (call.url.includes("/files/pdf1?alt=media") ? new Response("%PDF") : null),
   ]);
   const listing = await listAll(googleDriveConnector, ctx, { folderId: "root-folder", driveId: "" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.contentType.split(".").pop(), entry.version]), [
-    ["doc1", "Handbook.docx", "document", "7"],
-    ["pdf1", "Rules.pdf", "application/pdf", "3"],
-    ["sheet", "Policies/Budget.xlsx", "sheet", "2"],
-  ]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.contentType.split(".").pop(), entry.version]),
+    [
+      ["doc1", "Handbook.docx", "document", "7"],
+      ["pdf1", "Rules.pdf", "application/pdf", "3"],
+      ["sheet", "Policies/Budget.xlsx", "sheet", "2"],
+    ],
+  );
   assert.equal(calls[0]!.headers.authorization, "Bearer oauth-token");
   const exported = await googleDriveConnector.fetch(ctx, {}, listing.items[0]!);
   assert.equal(text(exported.payload), "PK-docx");
-  assert.ok(calls.at(-1)!.url.includes(`mimeType=${encodeURIComponent("application/vnd.openxmlformats-officedocument.wordprocessingml.document")}`));
+  assert.ok(
+    calls.at(-1)!.url.includes(`mimeType=${encodeURIComponent("application/vnd.openxmlformats-officedocument.wordprocessingml.document")}`),
+  );
   assert.equal(text((await googleDriveConnector.fetch(ctx, {}, listing.items[1]!)).payload), "%PDF");
 });
 
 test("OneDrive follows delta pages, reports deletions and moves out of scope, and refuses foreign next links", async () => {
   const base = "https://graph.microsoft.com/v1.0";
   const { ctx, calls } = contextOf("onedrive", { mode: "delegated", tenantId: "contoso", clientId: "c" }, { clientSecret: "s" }, [
-    (call) => (call.url.startsWith(`${base}/drives/d1/items/f1?`) ? json({ id: "f1", name: "Docs", parentReference: { path: "/drive/root:" } }) : null),
-    (call) => (call.url.endsWith("token=page2") ? json({ value: [{ id: "i9", deleted: {} }], "@odata.deltaLink": `${base}/drives/d1/root/delta?token=next` }) : null),
+    (call) =>
+      call.url.startsWith(`${base}/drives/d1/items/f1?`) ? json({ id: "f1", name: "Docs", parentReference: { path: "/drive/root:" } }) : null,
+    (call) =>
+      call.url.endsWith("token=page2")
+        ? json({ value: [{ id: "i9", deleted: {} }], "@odata.deltaLink": `${base}/drives/d1/root/delta?token=next` })
+        : null,
     (call) =>
       call.url.startsWith(`${base}/drives/d1/root/delta?`)
         ? json({
             value: [
               { id: "f1", name: "Docs", folder: {}, parentReference: { path: "/drive/root:" } },
-              { id: "i1", name: "Guide.docx", file: { mimeType: "application/msword" }, cTag: "c1", eTag: "e1", size: 4, parentReference: { driveId: "d1", path: "/drive/root:/Docs/Team%20A" } },
+              {
+                id: "i1",
+                name: "Guide.docx",
+                file: { mimeType: "application/msword" },
+                cTag: "c1",
+                eTag: "e1",
+                size: 4,
+                parentReference: { driveId: "d1", path: "/drive/root:/Docs/Team%20A" },
+              },
               { id: "i2", name: "Other.md", file: {}, cTag: "c2", parentReference: { driveId: "d1", path: "/drive/root:/Private" } },
             ],
             "@odata.nextLink": `${base}/drives/d1/root/delta?token=page2`,
           })
         : null,
-    (call) => (call.url.endsWith("/items/i1/content") ? new Response(null, { status: 302, headers: { location: "https://contoso.sharepoint.com/download/i1" } }) : null),
+    (call) =>
+      call.url.endsWith("/items/i1/content")
+        ? new Response(null, { status: 302, headers: { location: "https://contoso.sharepoint.com/download/i1" } })
+        : null,
     (call) => (call.url === "https://contoso.sharepoint.com/download/i1" ? new Response("DOCX") : null),
   ]);
   const listing = await listAll(onedriveConnector, ctx, { driveId: "d1", folderId: "f1" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.version]), [["i1", "Team A/Guide.docx", "c1"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.version]),
+    [["i1", "Team A/Guide.docx", "c1"]],
+  );
   assert.deepEqual(listing.removed, ["i2", "i9"]);
   assert.equal(listing.delta, `${base}/drives/d1/root/delta?token=next`);
   const fetched = await onedriveConnector.fetch(ctx, {}, listing.items[0]!);
   assert.equal(text(fetched.payload), "DOCX");
   assert.equal(calls.at(-1)!.headers.authorization, undefined);
-  await assert.rejects(onedriveConnector.listPage(ctx, { driveId: "d1" }, { next: "https://evil.example.com/steal", scope: "" }, null), (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID");
+  await assert.rejects(
+    onedriveConnector.listPage(ctx, { driveId: "d1" }, { next: "https://evil.example.com/steal", scope: "" }, null),
+    (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID",
+  );
 });
 
 test("Confluence pages through a space and turns export or storage bodies into clean HTML", async () => {
-  const { ctx, calls } = contextOf("confluence", { flavor: "cloud", baseUrl: "https://acme.atlassian.net", email: "ops@acme.test" }, { token: "api" }, [
-    (call) => (call.url.includes("cursor=abc") ? json({ results: [{ id: "12", title: "On call", version: { number: 1 } }], _links: { base: "https://acme.atlassian.net/wiki" } }) : null),
-    (call) =>
-      call.url.includes("/wiki/rest/api/content?") && call.url.includes("spaceKey=ENG")
-        ? json({ results: [{ id: "11", title: "Runbook", version: { number: 4 } }], _links: { base: "https://acme.atlassian.net/wiki", next: "/rest/api/content?spaceKey=ENG&cursor=abc" } })
-        : null,
-    (call) =>
-      call.url.includes("/content/11?")
-        ? json({ title: "Runbook", body: { storage: { value: '<p>Restart <ac:link><ri:page ri:content-title="Service A"/></ac:link></p><ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[systemctl restart a <now>]]></ac:plain-text-body></ac:structured-macro><script>alert(1)</script>' } } })
-        : null,
-  ]);
+  const { ctx, calls } = contextOf(
+    "confluence",
+    { flavor: "cloud", baseUrl: "https://acme.atlassian.net", email: "ops@acme.test" },
+    { token: "api" },
+    [
+      (call) =>
+        call.url.includes("cursor=abc")
+          ? json({ results: [{ id: "12", title: "On call", version: { number: 1 } }], _links: { base: "https://acme.atlassian.net/wiki" } })
+          : null,
+      (call) =>
+        call.url.includes("/wiki/rest/api/content?") && call.url.includes("spaceKey=ENG")
+          ? json({
+              results: [{ id: "11", title: "Runbook", version: { number: 4 } }],
+              _links: { base: "https://acme.atlassian.net/wiki", next: "/rest/api/content?spaceKey=ENG&cursor=abc" },
+            })
+          : null,
+      (call) =>
+        call.url.includes("/content/11?")
+          ? json({
+              title: "Runbook",
+              body: {
+                storage: {
+                  value:
+                    '<p>Restart <ac:link><ri:page ri:content-title="Service A"/></ac:link></p><ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[systemctl restart a <now>]]></ac:plain-text-body></ac:structured-macro><script>alert(1)</script>',
+                },
+              },
+            })
+          : null,
+    ],
+  );
   const listing = await listAll(confluenceConnector, ctx, { spaceKey: "ENG" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.name, entry.version]), [["11", "Runbook.html", "4"], ["12", "On call.html", "1"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.name, entry.version]),
+    [
+      ["11", "Runbook.html", "4"],
+      ["12", "On call.html", "1"],
+    ],
+  );
   assert.equal(calls[0]!.headers.authorization, `Basic ${Buffer.from("ops@acme.test:api").toString("base64")}`);
   const html = text((await confluenceConnector.fetch(ctx, {}, listing.items[0]!)).payload);
   assert.match(html, /<title>Runbook<\/title>/);
@@ -292,7 +423,10 @@ test("Confluence pages through a space and turns export or storage bodies into c
   const foreign = contextOf("confluence", { flavor: "cloud", baseUrl: "https://acme.atlassian.net" }, { token: "x" }, [
     () => json({ results: [], _links: { base: "https://evil.example.com", next: "/steal" } }),
   ]);
-  await assert.rejects(confluenceConnector.listPage(foreign.ctx, { spaceKey: "ENG" }, null, null), (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID");
+  await assert.rejects(
+    confluenceConnector.listPage(foreign.ctx, { spaceKey: "ENG" }, null, null),
+    (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID",
+  );
 });
 
 test("Notion lists shared pages with their edit time and renders nested blocks as Markdown", async () => {
@@ -300,15 +434,35 @@ test("Notion lists shared pages with their edit time and renders nested blocks a
   const { ctx, calls } = contextOf("notion", {}, { token: "secret_x" }, [
     (call) =>
       call.url.endsWith("/v1/search") && !call.body?.includes("start_cursor")
-        ? json({ results: [{ object: "page", id: "p-1", last_edited_time: "2026-11-02T10:00:00.000Z", properties: { Name: { type: "title", title: rich("Onboarding") } } }], has_more: true, next_cursor: "n2" })
+        ? json({
+            results: [
+              {
+                object: "page",
+                id: "p-1",
+                last_edited_time: "2026-11-02T10:00:00.000Z",
+                properties: { Name: { type: "title", title: rich("Onboarding") } },
+              },
+            ],
+            has_more: true,
+            next_cursor: "n2",
+          })
         : null,
-    (call) => (call.url.endsWith("/v1/search") ? json({ results: [{ object: "page", id: "p-2", archived: true, properties: {} }], has_more: false }) : null),
+    (call) =>
+      call.url.endsWith("/v1/search")
+        ? json({ results: [{ object: "page", id: "p-2", archived: true, properties: {} }], has_more: false })
+        : null,
     (call) =>
       call.url.includes("/blocks/p1/children")
         ? json({
             results: [
               { id: "b1", type: "heading_1", heading_1: { rich_text: rich("Welcome") } },
-              { id: "b2", type: "paragraph", paragraph: { rich_text: [...rich("Read the "), { plain_text: "guide", annotations: { bold: true }, href: "https://example.com/g" }] } },
+              {
+                id: "b2",
+                type: "paragraph",
+                paragraph: {
+                  rich_text: [...rich("Read the "), { plain_text: "guide", annotations: { bold: true }, href: "https://example.com/g" }],
+                },
+              },
               { id: "b3", type: "bulleted_list_item", has_children: true, bulleted_list_item: { rich_text: rich("Accounts") } },
               { id: "b4", type: "to_do", to_do: { rich_text: rich("Laptop"), checked: true } },
               { id: "b5", type: "code", code: { language: "bash", rich_text: rich("make setup") } },
@@ -318,17 +472,26 @@ test("Notion lists shared pages with their edit time and renders nested blocks a
             has_more: false,
           })
         : null,
-    (call) => (call.url.includes("/blocks/b3/children") ? json({ results: [{ id: "c1", type: "numbered_list_item", numbered_list_item: { rich_text: rich("Email") } }], has_more: false }) : null),
+    (call) =>
+      call.url.includes("/blocks/b3/children")
+        ? json({ results: [{ id: "c1", type: "numbered_list_item", numbered_list_item: { rich_text: rich("Email") } }], has_more: false })
+        : null,
     (call) =>
       call.url.includes("/blocks/b7/children")
-        ? json({ results: [
-            { id: "r1", type: "table_row", table_row: { cells: [rich("Tool"), rich("Owner")] } },
-            { id: "r2", type: "table_row", table_row: { cells: [rich("VPN"), rich("IT | Ops")] } },
-          ], has_more: false })
+        ? json({
+            results: [
+              { id: "r1", type: "table_row", table_row: { cells: [rich("Tool"), rich("Owner")] } },
+              { id: "r2", type: "table_row", table_row: { cells: [rich("VPN"), rich("IT | Ops")] } },
+            ],
+            has_more: false,
+          })
         : null,
   ]);
   const listing = await listAll(notionConnector, ctx, { rootType: "all" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.name, entry.version]), [["p-1", "Onboarding.md", "2026-11-02T10:00:00.000Z"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.name, entry.version]),
+    [["p-1", "Onboarding.md", "2026-11-02T10:00:00.000Z"]],
+  );
   assert.equal(calls[0]!.headers["notion-version"], "2022-06-28");
   assert.ok(notionConnector.minIntervalMs >= 334 && NOTION_INTERVAL_MS >= 334);
   const markdown = text((await notionConnector.fetch(ctx, {}, listing.items[0]!)).payload);
@@ -360,23 +523,45 @@ test("Wiki.js lists pages below a path with update times and maps GraphQL permis
   const { ctx, calls } = contextOf("wikijs", { baseUrl: "https://wiki.example.com" }, { apiKey: "key" }, [
     (call) =>
       call.body?.includes("list(")
-        ? json({ data: { pages: { list: [
-            { id: 1, path: "handbook/intro", locale: "en", title: "Intro", updatedAt: "2026-11-01T00:00:00Z", isPublished: true },
-            { id: 2, path: "blog/post", locale: "en", title: "Post", updatedAt: "2026-11-01T00:00:00Z", isPublished: true },
-          ] } } })
+        ? json({
+            data: {
+              pages: {
+                list: [
+                  { id: 1, path: "handbook/intro", locale: "en", title: "Intro", updatedAt: "2026-11-01T00:00:00Z", isPublished: true },
+                  { id: 2, path: "blog/post", locale: "en", title: "Post", updatedAt: "2026-11-01T00:00:00Z", isPublished: true },
+                ],
+              },
+            },
+          })
         : null,
-    (call) => (call.body?.includes("single(") ? json({ data: { pages: { single: { id: 1, path: "handbook/intro", title: "Intro", description: "Start here", contentType: "markdown", content: "Hello" } } } }) : null),
+    (call) =>
+      call.body?.includes("single(")
+        ? json({
+            data: {
+              pages: {
+                single: { id: 1, path: "handbook/intro", title: "Intro", description: "Start here", contentType: "markdown", content: "Hello" },
+              },
+            },
+          })
+        : null,
   ]);
   const listing = await listAll(wikijsConnector, ctx, { pathPrefix: "handbook", locale: "" });
-  assert.deepEqual(listing.items.map((entry) => [entry.externalId, entry.path, entry.version]), [["1", "en/handbook/intro", "2026-11-01T00:00:00Z"]]);
+  assert.deepEqual(
+    listing.items.map((entry) => [entry.externalId, entry.path, entry.version]),
+    [["1", "en/handbook/intro", "2026-11-01T00:00:00Z"]],
+  );
   assert.equal(calls[0]!.url, "https://wiki.example.com/graphql");
   assert.equal(calls[0]!.headers.authorization, "Bearer key");
   assert.equal(text((await wikijsConnector.fetch(ctx, {}, listing.items[0]!)).payload), "# Intro\n\nStart here\n\nHello\n");
-  const forbidden = contextOf("wikijs", { baseUrl: "https://wiki.example.com" }, { apiKey: "bad" }, [() => json({ errors: [{ message: "Forbidden" }] })]);
+  const forbidden = contextOf("wikijs", { baseUrl: "https://wiki.example.com" }, { apiKey: "bad" }, [
+    () => json({ errors: [{ message: "Forbidden" }] }),
+  ]);
   await assert.rejects(wikijsConnector.test(forbidden.ctx), (err) => codeOf(err) === "CONNECTION_REJECTED");
   const internal = contextOf("wikijs", { baseUrl: "http://192.168.0.10" }, { apiKey: "k" }, [() => json({ data: { pages: { list: [] } } })]);
   await assert.rejects(wikijsConnector.test(internal.ctx), (err) => codeOf(err) === "CONNECTION_URL_BLOCKED");
-  const allowed = contextOf("wikijs", { baseUrl: "http://192.168.0.10" }, { apiKey: "k" }, [() => json({ data: { pages: { list: [] } } })], { internal: true });
+  const allowed = contextOf("wikijs", { baseUrl: "http://192.168.0.10" }, { apiKey: "k" }, [() => json({ data: { pages: { list: [] } } })], {
+    internal: true,
+  });
   assert.equal((await wikijsConnector.test(allowed.ctx)).account, "192.168.0.10");
 });
 
@@ -431,26 +616,59 @@ test("client-supplied locations cannot climb out of their API path with dot segm
 test("signed-in Confluence, GitHub, GitLab, and Notion connections send the OAuth token and Confluence goes through the Atlassian gateway", async () => {
   const cloudId = "11111111-aaaa-bbbb-cccc-000000000001";
   const gateway = `https://api.atlassian.com/ex/confluence/${cloudId}/wiki`;
-  const confluence = contextOf("confluence", { flavor: "cloud", cloudId, siteUrl: "https://acme.atlassian.net" }, {}, [
-    (call) => (call.url.includes("cursor=abc") ? json({ results: [{ id: "12", title: "On call", version: { number: 1 } }], _links: { base: "https://acme.atlassian.net/wiki" } }) : null),
-    (call) =>
-      call.url.startsWith(`${gateway}/rest/api/content?`)
-        ? json({ results: [{ id: "11", title: "Runbook", version: { number: 4 } }], _links: { base: "https://acme.atlassian.net/wiki", next: "/rest/api/content?spaceKey=ENG&cursor=abc" } })
-        : null,
-    (call) => (call.url === `${gateway}/rest/api/user/current` ? json({ displayName: "Anna" }) : null),
-  ], { authType: "oauth" });
+  const confluence = contextOf(
+    "confluence",
+    { flavor: "cloud", cloudId, siteUrl: "https://acme.atlassian.net" },
+    {},
+    [
+      (call) =>
+        call.url.includes("cursor=abc")
+          ? json({ results: [{ id: "12", title: "On call", version: { number: 1 } }], _links: { base: "https://acme.atlassian.net/wiki" } })
+          : null,
+      (call) =>
+        call.url.startsWith(`${gateway}/rest/api/content?`)
+          ? json({
+              results: [{ id: "11", title: "Runbook", version: { number: 4 } }],
+              _links: { base: "https://acme.atlassian.net/wiki", next: "/rest/api/content?spaceKey=ENG&cursor=abc" },
+            })
+          : null,
+      (call) => (call.url === `${gateway}/rest/api/user/current` ? json({ displayName: "Anna" }) : null),
+    ],
+    { authType: "oauth" },
+  );
   const listing = await listAll(confluenceConnector, confluence.ctx, { spaceKey: "ENG" });
-  assert.deepEqual(listing.items.map((entry) => entry.externalId), ["11", "12"]);
+  assert.deepEqual(
+    listing.items.map((entry) => entry.externalId),
+    ["11", "12"],
+  );
   assert.ok(confluence.calls.every((call) => call.url.startsWith(gateway) && call.headers.authorization === "Bearer oauth-token"));
   assert.equal((await confluenceConnector.test(confluence.ctx)).account, "Anna");
 
-  const github = contextOf("git", { flavor: "github" }, {}, [(call) => (call.url === "https://api.github.com/user" ? json({ login: "anna" }) : null)], { authType: "oauth" });
+  const github = contextOf(
+    "git",
+    { flavor: "github" },
+    {},
+    [(call) => (call.url === "https://api.github.com/user" ? json({ login: "anna" }) : null)],
+    { authType: "oauth" },
+  );
   await gitConnector.test(github.ctx);
   assert.equal(github.calls[0]!.headers.authorization, "Bearer oauth-token");
-  const gitlab = contextOf("git", { flavor: "gitlab", baseUrl: "https://git.example.com" }, {}, [(call) => (call.url === "https://git.example.com/api/v4/user" ? json({ username: "anna" }) : null)], { authType: "oauth" });
+  const gitlab = contextOf(
+    "git",
+    { flavor: "gitlab", baseUrl: "https://git.example.com" },
+    {},
+    [(call) => (call.url === "https://git.example.com/api/v4/user" ? json({ username: "anna" }) : null)],
+    { authType: "oauth" },
+  );
   await gitConnector.test(gitlab.ctx);
   assert.equal(gitlab.calls[0]!.headers.authorization, "Bearer oauth-token");
-  const notion = contextOf("notion", {}, {}, [(call) => (call.url.endsWith("/users/me") ? json({ name: "Docs", bot: { workspace_name: "Acme" } }) : null)], { authType: "oauth" });
+  const notion = contextOf(
+    "notion",
+    {},
+    {},
+    [(call) => (call.url.endsWith("/users/me") ? json({ name: "Docs", bot: { workspace_name: "Acme" } }) : null)],
+    { authType: "oauth" },
+  );
   assert.equal((await notionConnector.test(notion.ctx)).detail, "Acme");
   assert.equal(notion.calls[0]!.headers.authorization, "Bearer oauth-token");
 });

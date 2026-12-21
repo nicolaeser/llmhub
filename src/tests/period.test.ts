@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import {
-  capExceeded,
-  parseBudgetDurationMs,
-  periodElapsed,
-} from "@/lib/gateway/billing/period";
+import { test } from "bun:test";
+import { capExceeded, parseBudgetDurationMs, periodElapsed } from "@/lib/gateway/billing/period";
 
 test("parseBudgetDurationMs understands common periods", () => {
   assert.equal(parseBudgetDurationMs(""), null);

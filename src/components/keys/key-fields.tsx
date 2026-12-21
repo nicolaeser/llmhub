@@ -86,12 +86,7 @@ function ModeCards({
   onChange: (mode: AccessMode) => void;
 }) {
   return (
-    <RadioGroup
-      value={value}
-      onChange={(next) => onChange(next === "some" ? "some" : "all")}
-      isDisabled={isDisabled}
-      className="gap-3"
-    >
+    <RadioGroup value={value} onChange={(next) => onChange(next === "some" ? "some" : "all")} isDisabled={isDisabled} className="gap-3">
       <Label>{label}</Label>
       <div className="grid gap-3 sm:grid-cols-2">
         {modes.map((item) => {
@@ -126,15 +121,7 @@ function fromOptional(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-export function KeyNameField({
-  value,
-  onChange,
-  isDisabled,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  isDisabled: boolean;
-}) {
+export function KeyNameField({ value, onChange, isDisabled }: { value: string; onChange: (value: string) => void; isDisabled: boolean }) {
   const t = useTranslations("Keys");
   return (
     <TextField fullWidth isRequired autoFocus value={value} onChange={onChange} isDisabled={isDisabled} maxLength={80}>
@@ -197,9 +184,7 @@ export function BindingFields({
                     <IconTile icon={item.icon} tone={selected ? "accent" : "neutral"} size="sm" />
                     <span className="min-w-0 flex-1 space-y-1">
                       <Label>{t("binding.kind", { kind: item.id })}</Label>
-                      <span className="block text-xs font-normal text-muted">
-                        {t("binding.short", { kind: item.id })}
-                      </span>
+                      <span className="block text-xs font-normal text-muted">{t("binding.short", { kind: item.id })}</span>
                     </span>
                     <Radio.Control>
                       <Radio.Indicator />
@@ -235,7 +220,13 @@ export function BindingFields({
   );
 }
 
-export function AccessSummaryCard({ draft, options }: { draft: Pick<KeyDraft, "restricted" | "models" | "templateIds">; options: Pick<KeyOptions, "templates" | "models"> }) {
+export function AccessSummaryCard({
+  draft,
+  options,
+}: {
+  draft: Pick<KeyDraft, "restricted" | "models" | "templateIds">;
+  options: Pick<KeyOptions, "templates" | "models">;
+}) {
   const t = useTranslations("Keys");
   const summary = accessSummary(draft, options.templates);
 
@@ -335,9 +326,7 @@ export function ModelAccessFields({
             items={options.templates.map((template) => ({
               id: template.id,
               label: template.name,
-              detail: [template.description, tTemplates("matchCount", { count: template.matches.length })]
-                .filter(Boolean)
-                .join(" · "),
+              detail: [template.description, tTemplates("matchCount", { count: template.matches.length })].filter(Boolean).join(" · "),
             }))}
             selected={draft.templateIds}
             onChange={(templateIds) => onChange({ templateIds })}
@@ -435,15 +424,7 @@ export function AccountAccessFields({
   );
 }
 
-export function RateLimitFields({
-  draft,
-  isDisabled,
-  onChange,
-}: {
-  draft: KeyDraft;
-  isDisabled: boolean;
-  onChange: DraftChange;
-}) {
+export function RateLimitFields({ draft, isDisabled, onChange }: { draft: KeyDraft; isDisabled: boolean; onChange: DraftChange }) {
   const t = useTranslations("Keys");
   return (
     <div className="space-y-4">
@@ -498,15 +479,7 @@ export function RateLimitFields({
   );
 }
 
-export function BudgetFields({
-  draft,
-  isDisabled,
-  onChange,
-}: {
-  draft: KeyDraft;
-  isDisabled: boolean;
-  onChange: DraftChange;
-}) {
+export function BudgetFields({ draft, isDisabled, onChange }: { draft: KeyDraft; isDisabled: boolean; onChange: DraftChange }) {
   const t = useTranslations("Keys");
   const tBudgets = useTranslations("Budgets");
   const periodLabel = useId();
@@ -559,15 +532,7 @@ export function BudgetFields({
   );
 }
 
-export function ExpiryField({
-  days,
-  isDisabled,
-  onChange,
-}: {
-  days: number;
-  isDisabled: boolean;
-  onChange: (days: number) => void;
-}) {
+export function ExpiryField({ days, isDisabled, onChange }: { days: number; isDisabled: boolean; onChange: (days: number) => void }) {
   const t = useTranslations("Keys");
   const format = useFormatter();
   const now = useClock(60_000);
@@ -606,15 +571,7 @@ export function ExpiryField({
   );
 }
 
-export function IpAllowlistField({
-  value,
-  isDisabled,
-  onChange,
-}: {
-  value: string;
-  isDisabled: boolean;
-  onChange: (value: string) => void;
-}) {
+export function IpAllowlistField({ value, isDisabled, onChange }: { value: string; isDisabled: boolean; onChange: (value: string) => void }) {
   const t = useTranslations("Keys");
   const format = useFormatter();
   const invalid = invalidIps(value);
@@ -631,15 +588,7 @@ export function IpAllowlistField({
   );
 }
 
-export function EndpointsField({
-  draft,
-  isDisabled,
-  onChange,
-}: {
-  draft: KeyDraft;
-  isDisabled: boolean;
-  onChange: DraftChange;
-}) {
+export function EndpointsField({ draft, isDisabled, onChange }: { draft: KeyDraft; isDisabled: boolean; onChange: DraftChange }) {
   const t = useTranslations("Keys");
   return (
     <MultiPicker

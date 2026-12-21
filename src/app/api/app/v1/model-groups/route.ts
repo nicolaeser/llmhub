@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.MODELS_READ, platformOnly: true }, () => loadModels());
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, body: modelGroupCreateSchema },
-  ({ body }) => createModelGroup(body),
+export const POST = appRoute({ permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, body: modelGroupCreateSchema }, ({ body }) =>
+  createModelGroup(body),
 );

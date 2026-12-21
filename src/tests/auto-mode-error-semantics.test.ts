@@ -1,6 +1,6 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { gateResponse } from "@/lib/gateway/access/gate";
 import { upstreamError } from "@/lib/gateway/dispatch/upstream";
@@ -97,9 +97,15 @@ function anthropicError(status: number, type: string, message: string, extra: Js
 }
 
 function retiredReply(): Response {
-  return anthropicError(400, "invalid_request_error", RETIRED_MESSAGE, { details: { error_code: AUTO_MODE_CHECK_RETIRED } }, {
-    "x-should-retry": "false",
-  });
+  return anthropicError(
+    400,
+    "invalid_request_error",
+    RETIRED_MESSAGE,
+    { details: { error_code: AUTO_MODE_CHECK_RETIRED } },
+    {
+      "x-should-retry": "false",
+    },
+  );
 }
 
 async function messagesPost(body: JsonMap): Promise<Response> {
@@ -282,7 +288,10 @@ test("a 403 that refuses the review beta neither cools the account nor moves to 
 
 test("400 and 422 request-shape answers for the review stay with the caller without health marks", async () => {
   const cases: Array<[number, JsonMap]> = [
-    [400, { type: "error", error: { type: "invalid_request_error", message: RETIRED_MESSAGE, details: { error_code: AUTO_MODE_CHECK_RETIRED } } }],
+    [
+      400,
+      { type: "error", error: { type: "invalid_request_error", message: RETIRED_MESSAGE, details: { error_code: AUTO_MODE_CHECK_RETIRED } } },
+    ],
     [400, { type: "error", error: { type: "invalid_request_error", message: BETA_SENTENCE } }],
     [422, { type: "error", error: { type: "invalid_request_error", message: "safeguards: Extra inputs are not permitted" } }],
   ];

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { seal } from "@/lib/crypto";
@@ -23,7 +23,7 @@ import type { HostedTool, McpEndpointList } from "@/types/mcp";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const NODES: HostedTool = {
   name: "list_nodes",
@@ -52,12 +52,12 @@ const api = createServer((req: IncomingMessage, res: ServerResponse) => {
   res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ host, path }));
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 });
 
-after(() => {
+afterAll(() => {
   api.close();
 });
 
@@ -168,7 +168,7 @@ test("each company sees its own instances as the instance argument and tool call
     assert.equal(listedA.status, 200);
     const [toolA] = toolsOf(listedA.body);
     assert.deepEqual(instanceProperty(toolA)?.enum, ["pve-01", "pve-02", "acme"]);
-    assert.deepEqual((toolA?.inputSchema as JsonMap).required, ["instance"]);
+    assert.deepEqual((toolA!.inputSchema as JsonMap).required, ["instance"]);
     assert.match(String(instanceProperty(toolA)?.description), /acme — Acme cluster/);
     assert.equal(JSON.stringify(listedA.body).includes("globex"), false);
     const [toolB] = toolsOf((await viaServer(secretB, server.id, LIST)).body);
@@ -185,7 +185,10 @@ test("each company sees its own instances as the instance argument and tool call
     hits.length = 0;
     const missing = resultOf((await viaServer(secretA, server.id, call({}))).body);
     assert.equal(missing.isError, true);
-    assert.match(missing.text, /"instance" argument is required\. Pass "instance" as one of: pve-01 — pve-01 Frankfurt; pve-02 — pve-02 Berlin; acme — Acme cluster\./);
+    assert.match(
+      missing.text,
+      /"instance" argument is required\. Pass "instance" as one of: pve-01 — pve-01 Frankfurt; pve-02 — pve-02 Berlin; acme — Acme cluster\./,
+    );
     const foreign = resultOf((await viaServer(secretA, server.id, call({ instance: "globex" }))).body);
     const unknown = resultOf((await viaServer(secretA, server.id, call({ instance: "nowhere" }))).body);
     assert.equal(foreign.isError, true);
@@ -193,7 +196,9 @@ test("each company sees its own instances as the instance argument and tool call
     assert.equal(foreign.text.includes("Globex secret cluster"), false);
     assert.deepEqual(hits, []);
 
-    const listed = (await (await discovery(new Request("http://hub.local/api/v1/mcp", { headers: { authorization: `Bearer ${secretA}` } }))).json()) as McpEndpointList;
+    const listed = (await (
+      await discovery(new Request("http://hub.local/api/v1/mcp", { headers: { authorization: `Bearer ${secretA}` } }))
+    ).json()) as McpEndpointList;
     const entry = listed.data.find((item) => item.id === server.id);
     assert.deepEqual(
       entry?.instances?.map((item) => [item.slug, item.scope, item.path]),
@@ -311,7 +316,11 @@ test("OAuth tokens for a pinned endpoint work only there and server-endpoint tok
 
     async function accessToken(instanceSlug?: string): Promise<string> {
       const verifier = randomBytes(32).toString("base64url");
-      const resource = resourceOfScope(oauthIssuer(), { kind: "server", serverId: server.id, ...(instanceSlug ? { instance: instanceSlug } : {}) });
+      const resource = resourceOfScope(oauthIssuer(), {
+        kind: "server",
+        serverId: server.id,
+        ...(instanceSlug ? { instance: instanceSlug } : {}),
+      });
       const started = await startAuthorization(
         new URLSearchParams({
           response_type: "code",
@@ -326,7 +335,9 @@ test("OAuth tokens for a pinned endpoint work only there and server-endpoint tok
       const requestId = started.kind === "consent" ? started.requestId : "";
       const view = await runAsPrincipal(session, () => loadConsent(requestId));
       assert.deepEqual(view.endpoint, { kind: "server", serverId: server.id, ...(instanceSlug ? { instance: instanceSlug } : {}) });
-      const approved = await runAsPrincipal(session, () => approveConsent({ requestId, servers: [{ id: server.id, access: "read" }], lifetimeDays: 1 }));
+      const approved = await runAsPrincipal(session, () =>
+        approveConsent({ requestId, servers: [{ id: server.id, access: "read" }], lifetimeDays: 1 }),
+      );
       const code = new URL(approved.redirect).searchParams.get("code") ?? "";
       const issued = await tokenEndpoint(
         new Request("http://hub.local/oauth/token", { method: "POST" }),

@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
 
 const ALIAS = "claude-stream";
@@ -87,8 +87,7 @@ async function streamBody(): Promise<string> {
       }),
     },
   };
-  gateway.reply = (call) =>
-    call.url.includes("/oauth/usage") ? Response.json({}) : sseResponse(UPSTREAM_FRAMES);
+  gateway.reply = (call) => (call.url.includes("/oauth/usage") ? Response.json({}) : sseResponse(UPSTREAM_FRAMES));
   const { POST } = await import("@/app/api/subscription/v1/chat/completions/route");
   const res = await POST(
     gatewayRequest(`/api/subscription/v1/chat/completions`, {
@@ -105,7 +104,10 @@ async function streamBody(): Promise<string> {
 
 test("a failing subscription chat stream ends with an error chunk and [DONE]", async () => {
   const text = await streamBody();
-  const frames = text.split("\n\n").map((frame) => frame.trim()).filter(Boolean);
+  const frames = text
+    .split("\n\n")
+    .map((frame) => frame.trim())
+    .filter(Boolean);
   assert.ok(frames.length >= 2, text);
   const last = frames.at(-1)!;
   assert.equal(last, "data: [DONE]");

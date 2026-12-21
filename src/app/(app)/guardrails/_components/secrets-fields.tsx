@@ -20,11 +20,7 @@ export default function SecretsFields({
 
   return (
     <div className="space-y-5">
-      <Switch
-        isSelected={value.enabled}
-        onChange={(enabled) => onChange({ ...value, enabled })}
-        isDisabled={isDisabled}
-      >
+      <Switch isSelected={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} isDisabled={isDisabled}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />
@@ -44,11 +40,7 @@ export default function SecretsFields({
         onChange={(action) => onChange({ ...value, action })}
         isDisabled={off}
       />
-      <CheckboxGroup
-        value={value.entities}
-        onChange={(entities) => onChange({ ...value, entities })}
-        isDisabled={off}
-      >
+      <CheckboxGroup value={value.entities} onChange={(entities) => onChange({ ...value, entities })} isDisabled={off}>
         <Label>{t("secrets.entities")}</Label>
         <div className="grid gap-2 sm:grid-cols-2">
           {SECRET_ENTITIES.map((id) => (

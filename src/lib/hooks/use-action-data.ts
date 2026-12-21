@@ -57,9 +57,7 @@ export function useActionData<T>(load: ActionLoader<T>, onLoad?: (data: T) => vo
   );
 
   const setData = useCallback((update: ActionDataUpdate<T>) => {
-    setSnapshot((current) =>
-      current.data === null ? current : { ...current, data: applyUpdate(update, current.data) },
-    );
+    setSnapshot((current) => (current.data === null ? current : { ...current, data: applyUpdate(update, current.data) }));
   }, []);
 
   return { ...snapshot, reload, reloadWith, setData };

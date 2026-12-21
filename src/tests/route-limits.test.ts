@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { DeploymentRule } from "@/types/model-templates";
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
@@ -108,7 +108,10 @@ test("permittedDeployments drops custom endpoints under any data rule", async ()
     permittedDeployments(backup.mapped, undefined).map((dep) => dep.id),
     ["backup-local", "backup-us"],
   );
-  assert.deepEqual(permittedDeployments(backup.mapped, [usOnly]).map((dep) => dep.id), ["backup-us"]);
+  assert.deepEqual(
+    permittedDeployments(backup.mapped, [usOnly]).map((dep) => dep.id),
+    ["backup-us"],
+  );
   assert.deepEqual(permittedDeployments(backup.mapped, [zdrOnly]), []);
 });
 

@@ -12,12 +12,7 @@ import { setSearchParams } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
 import type { ActionFail } from "@/types/actions";
 import type { McpServerView } from "@/types/mcp";
-import {
-  refreshMcpServerAction,
-  setMcpServerEnabledAction,
-  startMcpOAuthAction,
-  startPersonalMcpOAuthAction,
-} from "../_action";
+import { refreshMcpServerAction, setMcpServerEnabledAction, startMcpOAuthAction, startPersonalMcpOAuthAction } from "../_action";
 import { connectParams } from "./connect-target";
 import type { NextStep } from "./server-view";
 
@@ -109,7 +104,8 @@ export default function NextStepButton({
     return button(t("server.step.companySetup", { auth: step.auth }), step.auth === "oauth" ? LogIn : KeyRound, onOpenConnection);
   }
   if (step.kind === "personal") {
-    if (step.auth === "static") return button(t("server.step.personal", { auth: "static", again: "false", name: server.name }), KeyRound, onOpenConnection);
+    if (step.auth === "static")
+      return button(t("server.step.personal", { auth: "static", again: "false", name: server.name }), KeyRound, onOpenConnection);
     return button(t("server.step.personal", { auth: "oauth", again: String(step.again), name: server.name }), LogIn, () =>
       redirectTo(() => startPersonalMcpOAuthAction(server.id)),
     );

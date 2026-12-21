@@ -31,7 +31,9 @@ function Sources({ sources }: { sources: PlaygroundSource[] }) {
                   <span className="min-w-0 truncate font-medium text-foreground">
                     [{index + 1}] {source.filename || source.file_id}
                   </span>
-                  <span className="shrink-0 text-muted tabular-nums">{format.number(source.score, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
+                  <span className="shrink-0 text-muted tabular-nums">
+                    {format.number(source.score, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                  </span>
                 </p>
                 {source.text ? <p className="mt-1 line-clamp-3 text-xs text-muted">{source.text}</p> : null}
               </li>
@@ -79,10 +81,7 @@ export default function ChatTranscript({
         messages.map((m, i) => {
           const text = visibleText(m.content, t("imageMarker"));
           return (
-            <div
-              key={i}
-              className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
-            >
+            <div key={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
               <div
                 className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm ${m.role === "user" ? "bg-accent text-accent-foreground" : "bg-surface-secondary"}`}
               >

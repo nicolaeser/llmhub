@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, MODEL, resetGateway, virtualKeyRow } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 
 beforeEach(() => {
   resetGateway();
@@ -8,9 +8,7 @@ beforeEach(() => {
 
 async function chatFrom(headers: Record<string, string>): Promise<{ status: number; code: string | null }> {
   const { POST } = await import("@/app/api/v1/chat/completions/route");
-  const res = await POST(
-    gatewayRequest("/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "hi" }] }, headers),
-  );
+  const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "hi" }] }, headers));
   const body = (await res.json()) as { error?: { code?: string } };
   return { status: res.status, code: body.error?.code ?? null };
 }

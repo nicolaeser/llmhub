@@ -12,13 +12,7 @@ const SESSION_AFFINITY_HEADERS: readonly OpenApiHeader[] = [
   { name: "x-llmhub-deployment", direction: "response" },
 ];
 
-export const OPENAPI_METHODS = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-] as const satisfies readonly OpenApiMethod[];
+export const OPENAPI_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const satisfies readonly OpenApiMethod[];
 
 function isOpenApiMethod(value: string): value is OpenApiMethod {
   return (OPENAPI_METHODS as readonly string[]).includes(value);
@@ -28,25 +22,16 @@ export function openApiPathParams(path: string): string[] {
   return [...path.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((match) => match[1]!);
 }
 
-function fillOpenApiPath(
-  path: string,
-  params: Record<string, string>,
-): string {
+function fillOpenApiPath(path: string, params: Record<string, string>): string {
   return path.replace(/\{([A-Za-z0-9_]+)\}/g, (_, name: string) => {
     const value = params[name]?.trim() ?? "";
     return value ? encodeURIComponent(value) : `{${name}}`;
   });
 }
 
-export function resolveTryTarget(
-  method: string,
-  templatePath: string,
-  params: Record<string, string>,
-): TryTarget {
+export function resolveTryTarget(method: string, templatePath: string, params: Record<string, string>): TryTarget {
   if (!isOpenApiMethod(method)) return { ok: false, error: "UNKNOWN_ENDPOINT" };
-  const spec = OPENAPI_PATHS.find(
-    (row) => row.method === method && row.path === templatePath,
-  );
+  const spec = OPENAPI_PATHS.find((row) => row.method === method && row.path === templatePath);
   if (!spec || spec.style === "management" || spec.style === "app") return { ok: false, error: "UNKNOWN_ENDPOINT" };
   const filled: Record<string, string> = {};
   for (const name of openApiPathParams(spec.path)) {
@@ -55,22 +40,13 @@ export function resolveTryTarget(
     filled[name] = value;
   }
   const path = fillOpenApiPath(spec.path, filled);
-  if (
-    path.includes("{") ||
-    !gatewayPath(path).startsWith("/v1/") ||
-    path.includes("..") ||
-    path.includes("//")
-  ) {
+  if (path.includes("{") || !gatewayPath(path).startsWith("/v1/") || path.includes("..") || path.includes("//")) {
     return { ok: false, error: "MISSING_PARAM" };
   }
   return { ok: true, method: spec.method, path };
 }
 
-export function exampleRequestBody(
-  method: OpenApiMethod,
-  path: string,
-  model: string,
-): string | null {
+export function exampleRequestBody(method: OpenApiMethod, path: string, model: string): string | null {
   if (method === "GET" || method === "DELETE") return null;
   const alias = model.trim() || "my-alias";
   const examples: Record<string, unknown> = {
@@ -201,7 +177,13 @@ export function exampleRequestBody(
 }
 
 const GATEWAY_PATHS: OpenApiPath[] = [
-  { method: "POST", path: "/api/v1/chat/completions", summary: "Create a chat completion (assigned MCP tools and the file_search tool run on the hub)", style: "openai", headers: SESSION_AFFINITY_HEADERS },
+  {
+    method: "POST",
+    path: "/api/v1/chat/completions",
+    summary: "Create a chat completion (assigned MCP tools and the file_search tool run on the hub)",
+    style: "openai",
+    headers: SESSION_AFFINITY_HEADERS,
+  },
   { method: "POST", path: "/api/v1/completions", summary: "Create a text completion", style: "openai" },
   { method: "POST", path: "/api/v1/embeddings", summary: "Create embeddings", style: "openai" },
   { method: "POST", path: "/api/v1/rerank", summary: "Rerank documents by relevance to a query", style: "openai" },
@@ -233,11 +215,26 @@ const GATEWAY_PATHS: OpenApiPath[] = [
   { method: "GET", path: "/api/v1/vector_stores/{id}/files/{file_id}", summary: "Retrieve a vector store file", style: "openai" },
   { method: "POST", path: "/api/v1/vector_stores/{id}/files/{file_id}", summary: "Update a vector store file's attributes", style: "openai" },
   { method: "DELETE", path: "/api/v1/vector_stores/{id}/files/{file_id}", summary: "Remove a file from a vector store", style: "openai" },
-  { method: "GET", path: "/api/v1/vector_stores/{id}/files/{file_id}/content", summary: "Retrieve a vector store file's indexed chunks", style: "openai" },
+  {
+    method: "GET",
+    path: "/api/v1/vector_stores/{id}/files/{file_id}/content",
+    summary: "Retrieve a vector store file's indexed chunks",
+    style: "openai",
+  },
   { method: "POST", path: "/api/v1/vector_stores/{id}/file_batches", summary: "Add a batch of files to a vector store", style: "openai" },
   { method: "GET", path: "/api/v1/vector_stores/{id}/file_batches/{batch_id}", summary: "Retrieve a vector store file batch", style: "openai" },
-  { method: "POST", path: "/api/v1/vector_stores/{id}/file_batches/{batch_id}/cancel", summary: "Cancel a vector store file batch", style: "openai" },
-  { method: "GET", path: "/api/v1/vector_stores/{id}/file_batches/{batch_id}/files", summary: "List files in a vector store file batch", style: "openai" },
+  {
+    method: "POST",
+    path: "/api/v1/vector_stores/{id}/file_batches/{batch_id}/cancel",
+    summary: "Cancel a vector store file batch",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/vector_stores/{id}/file_batches/{batch_id}/files",
+    summary: "List files in a vector store file batch",
+    style: "openai",
+  },
   { method: "GET", path: "/api/v1/batches", summary: "List batches", style: "openai" },
   { method: "POST", path: "/api/v1/batches", summary: "Create a batch", style: "openai" },
   { method: "GET", path: "/api/v1/batches/{id}", summary: "Retrieve a batch", style: "openai" },
@@ -255,12 +252,24 @@ const GATEWAY_PATHS: OpenApiPath[] = [
   { method: "GET", path: "/api/v1/videos/{id}/content", summary: "Download video content", style: "openai" },
   { method: "POST", path: "/api/v1/videos/{id}/remix", summary: "Remix a video", style: "openai" },
   { method: "GET", path: "/api/v1/responses", summary: "List responses", style: "openai" },
-  { method: "POST", path: "/api/v1/responses", summary: "Create a response (hosted file_search and assigned MCP tools run on the hub)", style: "openai", headers: SESSION_AFFINITY_HEADERS },
+  {
+    method: "POST",
+    path: "/api/v1/responses",
+    summary: "Create a response (hosted file_search and assigned MCP tools run on the hub)",
+    style: "openai",
+    headers: SESSION_AFFINITY_HEADERS,
+  },
   { method: "GET", path: "/api/v1/responses/{id}", summary: "Retrieve a response", style: "openai" },
   { method: "DELETE", path: "/api/v1/responses/{id}", summary: "Delete a response", style: "openai" },
   { method: "GET", path: "/api/v1/responses/{id}/input_items", summary: "List a response's input items", style: "openai" },
   { method: "POST", path: "/api/v1/responses/input_tokens", summary: "Count Responses input tokens", style: "openai" },
-  { method: "POST", path: "/api/v1/messages", summary: "Create an Anthropic Messages response", style: "anthropic", headers: SESSION_AFFINITY_HEADERS },
+  {
+    method: "POST",
+    path: "/api/v1/messages",
+    summary: "Create an Anthropic Messages response",
+    style: "anthropic",
+    headers: SESSION_AFFINITY_HEADERS,
+  },
   { method: "POST", path: "/api/v1/messages/count_tokens", summary: "Count Anthropic Messages input tokens", style: "anthropic" },
   {
     method: "POST",
@@ -270,39 +279,178 @@ const GATEWAY_PATHS: OpenApiPath[] = [
     headers: SYSTEM_ONE_OPT_INS.map((name) => ({ name, direction: "request" })),
   },
   { method: "POST", path: "/api/v1/integrations/mcp", summary: "Call a published integration tool over MCP", style: "openai" },
-  { method: "POST", path: "/api/v1/mcp", summary: "Answer MCP clients of the removed combined endpoint with a JSON-RPC error that points to /api/v1/mcp/{serverId}", style: "openai" },
-  { method: "GET", path: "/api/v1/mcp", summary: "List the caller's MCP endpoints: one per MCP server, one per readable knowledge base, all knowledge bases, and the LLM Hub system endpoint when allowed", style: "openai" },
-  { method: "POST", path: "/api/v1/mcp/{serverId}", summary: "List and call the tools of one MCP server under their own names, and read its resources and prompts", style: "openai" },
-  { method: "GET", path: "/api/v1/mcp/{serverId}", summary: "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one MCP server", style: "openai" },
-  { method: "DELETE", path: "/api/v1/mcp/{serverId}", summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one MCP server", style: "openai" },
-  { method: "GET", path: "/api/v1/mcp/{serverId}/sse", summary: "Open the deprecated MCP HTTP+SSE stream for one MCP server (2024-11-05 transport)", style: "openai" },
-  { method: "POST", path: "/api/v1/mcp/{serverId}/messages", summary: "Send a message on an open MCP HTTP+SSE stream of one MCP server", style: "openai" },
-  { method: "POST", path: "/api/v1/mcp/{serverId}/{instance}", summary: "List and call the tools of one instance of an MCP server, without the instance argument", style: "openai" },
-  { method: "GET", path: "/api/v1/mcp/{serverId}/{instance}", summary: "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one instance of an MCP server", style: "openai" },
-  { method: "DELETE", path: "/api/v1/mcp/{serverId}/{instance}", summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one instance of an MCP server", style: "openai" },
-  { method: "GET", path: "/api/v1/mcp/{serverId}/{instance}/sse", summary: "Open the deprecated MCP HTTP+SSE stream for one instance of an MCP server (2024-11-05 transport)", style: "openai" },
-  { method: "POST", path: "/api/v1/mcp/{serverId}/{instance}/messages", summary: "Send a message on an open MCP HTTP+SSE stream of one instance of an MCP server", style: "openai" },
-  { method: "POST", path: "/api/v1/mcpkb", summary: "Search and read every knowledge base the caller may read over MCP, as tools, resources, and prompts", style: "openai" },
-  { method: "GET", path: "/api/v1/mcpkb", summary: "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for all knowledge bases", style: "openai" },
-  { method: "DELETE", path: "/api/v1/mcpkb", summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of all knowledge bases", style: "openai" },
-  { method: "GET", path: "/api/v1/mcpkb/sse", summary: "Open the deprecated MCP HTTP+SSE stream for all knowledge bases (2024-11-05 transport)", style: "openai" },
-  { method: "POST", path: "/api/v1/mcpkb/messages", summary: "Send a message on an open MCP HTTP+SSE stream of all knowledge bases", style: "openai" },
-  { method: "POST", path: "/api/v1/mcpkb/{storeId}", summary: "Search and read one knowledge base over MCP, as tools, resources, and prompts", style: "openai" },
-  { method: "GET", path: "/api/v1/mcpkb/{storeId}", summary: "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one knowledge base", style: "openai" },
-  { method: "DELETE", path: "/api/v1/mcpkb/{storeId}", summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one knowledge base", style: "openai" },
-  { method: "GET", path: "/api/v1/mcpkb/{storeId}/sse", summary: "Open the deprecated MCP HTTP+SSE stream for one knowledge base (2024-11-05 transport)", style: "openai" },
-  { method: "POST", path: "/api/v1/mcpkb/{storeId}/messages", summary: "Send a message on an open MCP HTTP+SSE stream of one knowledge base", style: "openai" },
+  {
+    method: "POST",
+    path: "/api/v1/mcp",
+    summary: "Answer MCP clients of the removed combined endpoint with a JSON-RPC error that points to /api/v1/mcp/{serverId}",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcp",
+    summary:
+      "List the caller's MCP endpoints: one per MCP server, one per readable knowledge base, all knowledge bases, and the LLM Hub system endpoint when allowed",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcp/{serverId}",
+    summary: "List and call the tools of one MCP server under their own names, and read its resources and prompts",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcp/{serverId}",
+    summary: "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one MCP server",
+    style: "openai",
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/mcp/{serverId}",
+    summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one MCP server",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcp/{serverId}/sse",
+    summary: "Open the deprecated MCP HTTP+SSE stream for one MCP server (2024-11-05 transport)",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcp/{serverId}/messages",
+    summary: "Send a message on an open MCP HTTP+SSE stream of one MCP server",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcp/{serverId}/{instance}",
+    summary: "List and call the tools of one instance of an MCP server, without the instance argument",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcp/{serverId}/{instance}",
+    summary:
+      "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one instance of an MCP server",
+    style: "openai",
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/mcp/{serverId}/{instance}",
+    summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one instance of an MCP server",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcp/{serverId}/{instance}/sse",
+    summary: "Open the deprecated MCP HTTP+SSE stream for one instance of an MCP server (2024-11-05 transport)",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcp/{serverId}/{instance}/messages",
+    summary: "Send a message on an open MCP HTTP+SSE stream of one instance of an MCP server",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcpkb",
+    summary: "Search and read every knowledge base the caller may read over MCP, as tools, resources, and prompts",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcpkb",
+    summary:
+      "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for all knowledge bases",
+    style: "openai",
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/mcpkb",
+    summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of all knowledge bases",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcpkb/sse",
+    summary: "Open the deprecated MCP HTTP+SSE stream for all knowledge bases (2024-11-05 transport)",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcpkb/messages",
+    summary: "Send a message on an open MCP HTTP+SSE stream of all knowledge bases",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcpkb/{storeId}",
+    summary: "Search and read one knowledge base over MCP, as tools, resources, and prompts",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcpkb/{storeId}",
+    summary:
+      "Open the MCP notification stream (Streamable HTTP 2025-03-26 to 2025-11-25) or the deprecated HTTP+SSE stream for one knowledge base",
+    style: "openai",
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/mcpkb/{storeId}",
+    summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of one knowledge base",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcpkb/{storeId}/sse",
+    summary: "Open the deprecated MCP HTTP+SSE stream for one knowledge base (2024-11-05 transport)",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcpkb/{storeId}/messages",
+    summary: "Send a message on an open MCP HTTP+SSE stream of one knowledge base",
+    style: "openai",
+  },
   { method: "POST", path: "/api/v1/mcpsys", summary: "Use LLM Hub itself over MCP within the token's system permissions", style: "openai" },
   { method: "GET", path: "/api/v1/mcpsys", summary: "Open the deprecated MCP HTTP+SSE stream for the LLM Hub system tools", style: "openai" },
-  { method: "DELETE", path: "/api/v1/mcpsys", summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of the LLM Hub system tools", style: "openai" },
-  { method: "GET", path: "/api/v1/mcpsys/sse", summary: "Open the deprecated MCP HTTP+SSE stream for the LLM Hub system tools (2024-11-05 transport)", style: "openai" },
-  { method: "POST", path: "/api/v1/mcpsys/messages", summary: "Send a message on an open MCP HTTP+SSE stream of the LLM Hub system tools", style: "openai" },
+  {
+    method: "DELETE",
+    path: "/api/v1/mcpsys",
+    summary: "End an MCP Streamable HTTP session (2025-03-26 to 2025-11-25) of the LLM Hub system tools",
+    style: "openai",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mcpsys/sse",
+    summary: "Open the deprecated MCP HTTP+SSE stream for the LLM Hub system tools (2024-11-05 transport)",
+    style: "openai",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mcpsys/messages",
+    summary: "Send a message on an open MCP HTTP+SSE stream of the LLM Hub system tools",
+    style: "openai",
+  },
   { method: "POST", path: "/api/v1/moderations", summary: "Classify content", style: "openai" },
   { method: "POST", path: "/api/v1/ocr", summary: "Extract text from images", style: "openai" },
   { method: "POST", path: "/api/subscription/v1/chat/completions", summary: "Create a chat completion on a subscription", style: "openai" },
   { method: "POST", path: "/api/subscription/v1/responses", summary: "Create a response on a subscription", style: "openai" },
-  { method: "POST", path: "/api/subscription/v1/messages", summary: "Create an Anthropic Messages response on a subscription", style: "anthropic" },
-  { method: "POST", path: "/api/subscription/v1/messages/count_tokens", summary: "Count Anthropic Messages input tokens on a subscription", style: "anthropic" },
+  {
+    method: "POST",
+    path: "/api/subscription/v1/messages",
+    summary: "Create an Anthropic Messages response on a subscription",
+    style: "anthropic",
+  },
+  {
+    method: "POST",
+    path: "/api/subscription/v1/messages/count_tokens",
+    summary: "Count Anthropic Messages input tokens on a subscription",
+    style: "anthropic",
+  },
   { method: "GET", path: "/api/subscription/v1/models", summary: "List models served by subscriptions", style: "dual" },
   { method: "GET", path: "/api/subscription/v1/models/{id}", summary: "Retrieve a model served by subscriptions", style: "dual" },
   { method: "GET", path: "/api/mgmt/me", summary: "Show the key's user and effective permissions", style: "management" },

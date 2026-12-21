@@ -2,13 +2,7 @@ import { NextResponse } from "next/server";
 import { gateRequest, gateResponse } from "@/lib/gateway/access/gate";
 import { asStringMap } from "@/lib/gateway/core";
 import { allowCallerModels, parseBody } from "@/lib/rag/api";
-import {
-  deleteVectorStore,
-  readableStore,
-  storesJson,
-  updateVectorStore,
-  writableStore,
-} from "@/lib/rag/stores";
+import { deleteVectorStore, readableStore, storesJson, updateVectorStore, writableStore } from "@/lib/rag/stores";
 import { updateVectorStoreSchema } from "@/schemas/rag";
 
 type Context = { params: Promise<{ id: string }> };

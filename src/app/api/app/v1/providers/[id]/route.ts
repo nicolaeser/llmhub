@@ -16,7 +16,6 @@ export const PATCH = appRoute(
   ({ params, body }) => updateProvider({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteProvider(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteProvider(params.id),
 );

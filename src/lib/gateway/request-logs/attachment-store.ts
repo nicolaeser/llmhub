@@ -16,7 +16,9 @@ export async function storeAttachments(files: ExtractedAttachment[]): Promise<nu
   if (!files.length) return 0;
   const ids = files.map((file) => file.id);
   await db.orm.public.LogAttachment.where((attachment) => attachment.id.in(ids)).updateAndCount({ usedAt: new Date() });
-  const known = await db.orm.public.LogAttachment.select("id").where((attachment) => attachment.id.in(ids)).all();
+  const known = await db.orm.public.LogAttachment.select("id")
+    .where((attachment) => attachment.id.in(ids))
+    .all();
   const existing = new Set(known.map((row) => row.id));
   const fresh = files.filter((file) => !existing.has(file.id));
   if (!fresh.length) return 0;
@@ -40,10 +42,7 @@ export async function storeAttachments(files: ExtractedAttachment[]): Promise<nu
   return count ? fresh.reduce((sum, file) => sum + file.payload.byteLength, 0) : 0;
 }
 
-export async function readAttachment(
-  scope: SpendScope,
-  id: string,
-): Promise<{ contentType: string; payload: Uint8Array } | null> {
+export async function readAttachment(scope: SpendScope, id: string): Promise<{ contentType: string; payload: Uint8Array } | null> {
   if (!ATTACHMENT_ID.test(id)) return null;
   const ref = await db.orm.public.RequestLogAttachment.select("attachmentId")
     .where({ attachmentId: id })

@@ -80,6 +80,6 @@ export function liveOverview(page: OverviewPage, usage: UsageToday | null): Over
     at,
     ...overviewTotals([...page.daily.slice(0, -1), today]),
     attention: rankAttention(attention),
-    steps: page.steps.map((step) => step.id === "request" && today.requests > 0 ? { ...step, done: true } : step),
+    steps: page.steps.map((step) => (step.id === "request" && today.requests > 0 ? { ...step, done: true } : step)),
   };
 }

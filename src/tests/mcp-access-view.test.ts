@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import { createTranslator } from "next-intl";
 import {
   explainRule,
@@ -17,7 +17,15 @@ import {
 } from "@/app/(app)/mcp/_components/access-view";
 import { clientRows, grantRow, levelOf, matchesClient, tokenRow } from "@/app/(app)/mcp/_components/clients-view";
 import { grantLevelsUpTo, pinnedLevel } from "@/app/(app)/mcp/_components/token-levels";
-import type { McpAssignmentView, McpDiagnosisStep, McpRuleAccess, McpTargetOption, McpTargetOptions, McpTokenView, McpToolSpec } from "@/types/mcp";
+import type {
+  McpAssignmentView,
+  McpDiagnosisStep,
+  McpRuleAccess,
+  McpTargetOption,
+  McpTargetOptions,
+  McpTokenView,
+  McpToolSpec,
+} from "@/types/mcp";
 import type { OAuthGrantView } from "@/types/oauth";
 
 function tool(name: string, action?: McpToolSpec["action"]): McpToolSpec {
@@ -36,7 +44,19 @@ function rule(scope: McpAssignmentView["scope"], id: string, access: McpRuleAcce
 }
 
 function option(id: string, change: Partial<McpTargetOption> = {}): McpTargetOption {
-  return { id, label: id, detail: "", orgId: "", teamId: "", projectId: "", memberId: "", userId: "", serverIds: [], narrowsOnly: false, ...change };
+  return {
+    id,
+    label: id,
+    detail: "",
+    orgId: "",
+    teamId: "",
+    projectId: "",
+    memberId: "",
+    userId: "",
+    serverIds: [],
+    narrowsOnly: false,
+    ...change,
+  };
 }
 
 const OPTIONS: McpTargetOptions = {
@@ -235,7 +255,9 @@ test("tokens and connected apps become one client list", () => {
         ],
         systemPermissions: ["spend:read"],
       }),
-    ).endpoints.map((endpoint) => endpoint.kind).join(","),
+    )
+      .endpoints.map((endpoint) => endpoint.kind)
+      .join(","),
     "server,removed,system",
   );
 });

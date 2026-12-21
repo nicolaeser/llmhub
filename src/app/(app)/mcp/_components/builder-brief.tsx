@@ -1,18 +1,7 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
-import {
-  Alert,
-  Description,
-  Label,
-  Input,
-  ListBox,
-  Select,
-  TextArea,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@heroui/react";
+import { Alert, Description, Label, Input, ListBox, Select, TextArea, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import ModelTestButton from "@/components/console/model-test";
 import { InternalBadge } from "@/components/console/subscription-badge";
@@ -85,9 +74,7 @@ export default function BuilderBrief({
 
   function editInstruction(value: string) {
     onInstruction(value);
-    const match = MCP_BUILDER_TEMPLATES.find(
-      (item) => item !== "custom" && t("builder.templateText", { template: item }) === value,
-    );
+    const match = MCP_BUILDER_TEMPLATES.find((item) => item !== "custom" && t("builder.templateText", { template: item }) === value);
     onTemplate(match ?? "custom");
   }
 

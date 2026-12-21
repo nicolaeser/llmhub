@@ -57,11 +57,7 @@ function isAwsHost(host: string): boolean {
   return host === "s3.amazonaws.com" || host.endsWith(".amazonaws.com");
 }
 
-export function resolveAddressing(input: {
-  addressing: S3AddressingSetting;
-  bucket: string;
-  endpoint: string;
-}): S3AddressingStyle {
+export function resolveAddressing(input: { addressing: S3AddressingSetting; bucket: string; endpoint: string }): S3AddressingStyle {
   if (input.addressing !== "auto") return input.addressing;
   const endpoint = originOf(input.endpoint);
   const host = new URL(endpoint).hostname;

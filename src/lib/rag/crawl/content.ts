@@ -16,15 +16,55 @@ const SOFT_404_TEXT = 2_000;
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscript"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const SKIPPED = new Set([
-  "script", "style", "noscript", "template", "svg", "math", "iframe", "frame", "object", "canvas", "head",
-  "nav", "aside", "form", "dialog", "button", "select", "textarea", "title", "xmp",
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "svg",
+  "math",
+  "iframe",
+  "frame",
+  "object",
+  "canvas",
+  "head",
+  "nav",
+  "aside",
+  "form",
+  "dialog",
+  "button",
+  "select",
+  "textarea",
+  "title",
+  "xmp",
 ]);
 const CHROME = new Set(["header", "footer"]);
 const CONTENT = new Set(["main", "article"]);
 const SKIPPED_ROLES = new Set(["navigation", "banner", "contentinfo", "complementary", "search", "menu", "menubar", "dialog"]);
 const BLOCKS = new Set([
-  "p", "div", "section", "article", "main", "table", "thead", "tbody", "tfoot", "ul", "ol", "dl", "dt", "dd",
-  "figure", "figcaption", "blockquote", "address", "details", "summary", "fieldset", "header", "footer", "hr",
+  "p",
+  "div",
+  "section",
+  "article",
+  "main",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "ul",
+  "ol",
+  "dl",
+  "dt",
+  "dd",
+  "figure",
+  "figcaption",
+  "blockquote",
+  "address",
+  "details",
+  "summary",
+  "fieldset",
+  "header",
+  "footer",
+  "hr",
 ]);
 const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const NOT_FOUND = /\b(?:404|not found|page not found|nicht gefunden|seite nicht gefunden|introuvable|no encontrada)\b/i;
@@ -91,7 +131,10 @@ function attributesOf(raw: string): Map<string, string> {
 }
 
 function words(value: string): string[] {
-  return value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  return value
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
 }
 
 function cleanTitle(raw: string): string {
@@ -209,10 +252,7 @@ function tidy(text: string): string {
     .trim();
 }
 
-export function pageContent(
-  html: string,
-  page: { url: string; requested: string; redirected: boolean },
-): CrawlPage {
+export function pageContent(html: string, page: { url: string; requested: string; redirected: boolean }): CrawlPage {
   const tokens = tokenize(html);
   let base = page.url;
   let canonical: string | null = null;
@@ -275,7 +315,10 @@ export function pageContent(
   }
   const markdown = markdownOf(tokens);
   const finalTitle = title || ogTitle || firstHeading;
-  const text = markdown.replace(/[#`|*-]/g, " ").replace(/\s+/g, " ").trim();
+  const text = markdown
+    .replace(/[#`|*-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const wall = loginWall(html, text, { url: new URL(page.url), requested: new URL(page.requested), redirected: page.redirected });
   const soft404 = text.length < SOFT_404_TEXT && (NOT_FOUND.test(title) || NOT_FOUND.test(firstHeading));
   return { title: finalTitle, markdown, links, canonical, noindex, nofollow, loginWall: wall, soft404 };
@@ -334,12 +377,13 @@ export function textTitle(text: string, fallback: string): string {
 }
 
 export function robotsHeader(headers: Headers): { noindex: boolean; nofollow: boolean } {
-  const directives = headers
-    .get("x-robots-tag")
-    ?.split(",")
-    .map((part) => part.trim().toLowerCase())
-    .filter((part) => !part.includes(":") || part.startsWith("llmhubbot:"))
-    .map((part) => part.replace(/^llmhubbot:\s*/, "")) ?? [];
+  const directives =
+    headers
+      .get("x-robots-tag")
+      ?.split(",")
+      .map((part) => part.trim().toLowerCase())
+      .filter((part) => !part.includes(":") || part.startsWith("llmhubbot:"))
+      .map((part) => part.replace(/^llmhubbot:\s*/, "")) ?? [];
   return {
     noindex: directives.includes("noindex") || directives.includes("none"),
     nofollow: directives.includes("nofollow") || directives.includes("none"),

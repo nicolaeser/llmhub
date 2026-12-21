@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   capRequestCost,
   costFilter,
@@ -82,8 +82,7 @@ test("requestTokens counts prompt text and caps output by max_tokens times choic
   });
   assert.equal(tokens.prompt, 100);
   assert.equal(tokens.completion, 1500);
-  const image = (url: string) =>
-    requestTokens({ messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }] }] }).prompt;
+  const image = (url: string) => requestTokens({ messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }] }] }).prompt;
   assert.equal(image(`data:image/png;base64,${"A".repeat(100_000)}`), image("data:image/png;base64,AAAA"));
   assert.equal(requestTokens({ input: "hi", max_output_tokens: 64 }).completion, 64);
   assert.equal(requestTokens({ messages: [] }).completion, 0);
@@ -173,8 +172,28 @@ const groups = new Map([
       numRetries: 0,
       fallbackGroups: ["cheap"],
       deployments: [
-        { id: "pricey", kind: "openai_compat", baseUrl: "https://a.example.test/v1", model: "pricey", weight: 10, costInput: 10, costOutput: 10, providerId: null, provider: null },
-        { id: "budget", kind: "openai_compat", baseUrl: "https://b.example.test/v1", model: "budget", weight: 1, costInput: 1, costOutput: 1, providerId: null, provider: null },
+        {
+          id: "pricey",
+          kind: "openai_compat",
+          baseUrl: "https://a.example.test/v1",
+          model: "pricey",
+          weight: 10,
+          costInput: 10,
+          costOutput: 10,
+          providerId: null,
+          provider: null,
+        },
+        {
+          id: "budget",
+          kind: "openai_compat",
+          baseUrl: "https://b.example.test/v1",
+          model: "budget",
+          weight: 1,
+          costInput: 1,
+          costOutput: 1,
+          providerId: null,
+          provider: null,
+        },
       ],
     },
   ],
@@ -193,7 +212,17 @@ const groups = new Map([
       numRetries: 0,
       fallbackGroups: [],
       deployments: [
-        { id: "tiny", kind: "openai_compat", baseUrl: "https://c.example.test/v1", model: "tiny", weight: 1, costInput: 0.001, costOutput: 0.001, providerId: null, provider: null },
+        {
+          id: "tiny",
+          kind: "openai_compat",
+          baseUrl: "https://c.example.test/v1",
+          model: "tiny",
+          weight: 1,
+          costInput: 0.001,
+          costOutput: 0.001,
+          providerId: null,
+          provider: null,
+        },
       ],
     },
   ],

@@ -62,9 +62,7 @@ export async function addRoute(target: RouteTarget): Promise<"created" | "added"
       displayName: existing.displayName || target.displayName,
     });
   }
-  const duplicate = existing.deployments.find(
-    (dep) => dep.providerId === target.provider.id && dep.model === target.model.id,
-  );
+  const duplicate = existing.deployments.find((dep) => dep.providerId === target.provider.id && dep.model === target.model.id);
   if (duplicate) {
     await db.orm.public.Deployment.where({ id: duplicate.id }).updateAndCount({
       costInput: deployment.costInput,
@@ -76,13 +74,7 @@ export async function addRoute(target: RouteTarget): Promise<"created" | "added"
   return "added";
 }
 
-export async function markRouted(entry: {
-  providerId: string;
-  upstreamId: string;
-  alias: string;
-  name: string;
-  vendor: string;
-}): Promise<void> {
+export async function markRouted(entry: { providerId: string; upstreamId: string; alias: string; name: string; vendor: string }): Promise<void> {
   const data = { alias: entry.alias, source: "route", confidence: 1, disabled: false };
   await db.orm.public.CatalogEntry.upsert({
     create: { providerId: entry.providerId, upstreamId: entry.upstreamId, name: entry.name, vendor: entry.vendor, ...data },
@@ -91,10 +83,7 @@ export async function markRouted(entry: {
   });
 }
 
-async function updateEntry(
-  ref: EntryRef,
-  data: { alias?: string; disabled: boolean; source: string; confidence: number },
-): Promise<void> {
+async function updateEntry(ref: EntryRef, data: { alias?: string; disabled: boolean; source: string; confidence: number }): Promise<void> {
   const updated = await db.orm.public.CatalogEntry.where({ providerId: ref.providerId, upstreamId: ref.upstreamId }).update(data);
   if (!updated) throw new Error("NOT_FOUND");
 }
@@ -201,7 +190,9 @@ export async function setGroupActive(actor: string, alias: string, active: boole
     return;
   }
   if (!active) return;
-  const rows = await db.orm.public.CatalogEntry.select(...STORED_FIELDS).where({ alias }).all();
+  const rows = await db.orm.public.CatalogEntry.select(...STORED_FIELDS)
+    .where({ alias })
+    .all();
   const routing = catalogRouting(await getEnterprise());
   const providerIds = [...new Set(rows.map((row) => row.providerId))];
   const providers = providerIds.length

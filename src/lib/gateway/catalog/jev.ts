@@ -12,11 +12,7 @@ import { routableAliases } from "@/lib/models/aliases";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { jevCallsEndpoint, jevEndpointFor, JEV_PATH } from "@/lib/gateway/catalog/jev-source";
 import { JevError, jevEndpointTarget, jevStatusCode, postJevEndpoint } from "@/lib/gateway/catalog/jev-endpoint";
-import {
-  JEV_NONE,
-  JEV_ROUND_SIZE,
-  JEV_SUGGEST_CONFIDENCE,
-} from "@/lib/gateway/catalog/model-catalog";
+import { JEV_NONE, JEV_ROUND_SIZE, JEV_SUGGEST_CONFIDENCE } from "@/lib/gateway/catalog/model-catalog";
 import type {
   JevCandidate,
   JevConnectionTest,
@@ -99,15 +95,7 @@ export function jevVerdict(task: JevTask, json: unknown): JevVerdict | null {
 
 export function jevFingerprint(settings: JevSettings | undefined): string {
   if (!settings) return "";
-  const parts = [
-    settings.enabled,
-    settings.source,
-    settings.model,
-    settings.alias,
-    settings.api_key,
-    settings.base_url,
-    settings.internal,
-  ];
+  const parts = [settings.enabled, settings.source, settings.model, settings.alias, settings.api_key, settings.base_url, settings.internal];
   return digest(parts.join("|")).slice(0, 16);
 }
 
@@ -216,10 +204,7 @@ export function jevRounds(candidates: JevCandidate[]): JevCandidate[][] {
   return rounds;
 }
 
-export async function askJevStaged(
-  route: JevRoute,
-  task: JevTask,
-): Promise<{ verdict: JevVerdict | null; cost: number; calls: number }> {
+export async function askJevStaged(route: JevRoute, task: JevTask): Promise<{ verdict: JevVerdict | null; cost: number; calls: number }> {
   if (task.candidates.length <= JEV_ROUND_SIZE) {
     const { verdict, cost } = await askJev(route, task);
     return { verdict, cost, calls: 1 };

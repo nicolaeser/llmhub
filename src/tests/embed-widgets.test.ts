@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { allowedMetrics, frameSize, metricAllowed, normalizeConfig, targetRequired } from "@/lib/embed/catalog";
 import { embedDocument, escapeHtml, scriptJson } from "@/lib/embed/document";
 import { embedHeaders } from "@/lib/embed/headers";
@@ -43,7 +43,10 @@ test("targets are required for subscription accounts and for platform company bu
   assert.equal(targetRequired("company_budget", "platform"), true);
   assert.equal(targetRequired("company_budget", "company"), false);
   assert.equal(targetRequired("spend", "platform"), false);
-  const normalized = normalizeConfig({ ...CONFIG, metric: "active_keys", period: "30d", target: "x", visual: "sparkline", title: "  Keys " }, "platform");
+  const normalized = normalizeConfig(
+    { ...CONFIG, metric: "active_keys", period: "30d", target: "x", visual: "sparkline", title: "  Keys " },
+    "platform",
+  );
   assert.equal(normalized.period, "today");
   assert.equal(normalized.target, null);
   assert.equal(normalized.visual, "none");

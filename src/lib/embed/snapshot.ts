@@ -83,9 +83,7 @@ async function keysReading(session: AuthenticatedSession, now: Date): Promise<Em
   const rows = await listKeys(session);
   const held = await keyHolds(rows, now);
   const active = rows.filter(
-    (key) =>
-      keyState({ blocked: key.blocked, paused: key.paused, pausedUntil: key.paused_until }, now, held[key.token_id]) ===
-      "active",
+    (key) => keyState({ blocked: key.blocked, paused: key.paused, pausedUntil: key.paused_until }, now, held[key.token_id]) === "active",
   ).length;
   return { value: active, total: rows.length, ratio: rows.length ? active / rows.length : null };
 }
@@ -117,8 +115,7 @@ async function accountReading(config: MetricQuery, now: Date): Promise<EmbedRead
   const windows = snapshot?.limits?.windows ?? [];
   if (!windows.length) return null;
   const headline = windows.reduce((best, window) =>
-    window.usedPercent > best.usedPercent ||
-    (window.usedPercent === best.usedPercent && (window.resetsAt ?? "") < (best.resetsAt ?? ""))
+    window.usedPercent > best.usedPercent || (window.usedPercent === best.usedPercent && (window.resetsAt ?? "") < (best.resetsAt ?? ""))
       ? window
       : best,
   );

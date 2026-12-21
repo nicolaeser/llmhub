@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateResponse } from "@/lib/gateway/access/gate";
 import { parseBody } from "@/lib/rag/api";
-import {
-  detachFile,
-  fileJson,
-  readableStore,
-  storeFile,
-  updateFileAttributes,
-  writableStore,
-} from "@/lib/rag/stores";
+import { detachFile, fileJson, readableStore, storeFile, updateFileAttributes, writableStore } from "@/lib/rag/stores";
 import { updateFileSchema } from "@/schemas/rag";
 
 type Context = { params: Promise<{ id: string; file_id: string }> };

@@ -135,7 +135,10 @@ export async function prepareAttachments(
       if (input.vision === false) out.push({ kind: "image_note", name: row.name, reason: "vision" });
       else if (!input.recent.has(row.id)) out.push({ kind: "image_note", name: row.name, reason: "older" });
       else out.push(await imageAttachment(row, input.budget));
-    } else out.push(await documentAttachment(row, { native: input.nativePdf, pdfFiles: input.pdfFiles !== false, budget: input.budget, ocr: input.ocr }));
+    } else
+      out.push(
+        await documentAttachment(row, { native: input.nativePdf, pdfFiles: input.pdfFiles !== false, budget: input.budget, ocr: input.ocr }),
+      );
   }
   return out;
 }
@@ -186,8 +189,7 @@ export async function chatRequestBody(input: {
   inlineBudget?: number;
 }): Promise<JsonMap> {
   const stored = input.history.length ? await historyAttachments(input.conversationId) : new Map<string, ChatAttachmentSource>();
-  const rowsOf = (parts: readonly ChatMessagePart[]) =>
-    attachmentIdsOf(parts).flatMap((id) => (stored.has(id) ? [stored.get(id)!] : []));
+  const rowsOf = (parts: readonly ChatMessagePart[]) => attachmentIdsOf(parts).flatMap((id) => (stored.has(id) ? [stored.get(id)!] : []));
   const entries: TurnEntry[] = [];
   for (const row of input.history) {
     const parts = storedParts(row.parts);
@@ -200,7 +202,9 @@ export async function chatRequestBody(input: {
   entries.push({ role: "user", text: input.user.text, rows: [...input.user.attachments] });
   const newest = entries.length - 1;
   const nativePdfTurn = latestNativePdfTurn(entries, newest);
-  const imageIds = entries.flatMap((entry) => (entry.role === "user" ? entry.rows.filter((item) => item.kind === "image").map((item) => item.id) : []));
+  const imageIds = entries.flatMap((entry) =>
+    entry.role === "user" ? entry.rows.filter((item) => item.kind === "image").map((item) => item.id) : [],
+  );
   const context = {
     vision: input.model.vision,
     recent: recentImageIds(imageIds),

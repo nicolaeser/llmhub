@@ -10,7 +10,5 @@ export const dynamic = "force-dynamic";
 export const GET = appRoute(
   { permission: PERMISSIONS.SPEND_READ, params: idParamsSchema, query: logDetailExportQuerySchema },
   ({ principal, params, query }) =>
-    exportRequestLog(principal, params.id, query.format, () =>
-      explicitDisplay(query.locale ?? "en", query.timeZone ?? "UTC"),
-    ),
+    exportRequestLog(principal, params.id, query.format, () => explicitDisplay(query.locale ?? "en", query.timeZone ?? "UTC")),
 );

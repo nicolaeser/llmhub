@@ -8,12 +8,7 @@ import { asRecord } from "@/lib/gateway/core";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { runCrawlSource } from "@/lib/rag/crawl/runner";
-import {
-  knownSourceDocuments,
-  removeAllSourceDocuments,
-  removeSourceDocuments,
-  upsertSourceDocument,
-} from "@/lib/rag/documents";
+import { knownSourceDocuments, removeAllSourceDocuments, removeSourceDocuments, upsertSourceDocument } from "@/lib/rag/documents";
 import { runSyncSource } from "@/lib/rag/sync/runner";
 import type {
   ConnectionProvider,
@@ -51,9 +46,8 @@ const SCHEDULE_MS: Record<SourceSchedule, number | null> = {
 };
 
 function sourcesWithNames() {
-  return db.orm.public.KnowledgeSource.include("connection", (connection) => connection.select("name", "provider")).include(
-    "files",
-    (files) => files.count(),
+  return db.orm.public.KnowledgeSource.include("connection", (connection) => connection.select("name", "provider")).include("files", (files) =>
+    files.count(),
   );
 }
 
@@ -94,7 +88,9 @@ function statusOf(value: string): SourceStatus {
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter(Boolean))];
   if (!wanted.length) return new Map();
-  const users = await db.orm.public.User.where((user) => user.id.in(wanted)).select("id", "username").all();
+  const users = await db.orm.public.User.where((user) => user.id.in(wanted))
+    .select("id", "username")
+    .all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -236,11 +232,7 @@ async function claimNext(): Promise<KnowledgeSourceRow | null> {
       .first();
     if (!next) return null;
     const claimed = await db.transaction(async (tx) => {
-      const locked = await tx.orm.public.KnowledgeSource.where({ id: next.id })
-        .where(claimableAt(now))
-        .select("id")
-        .forUpdate()
-        .first();
+      const locked = await tx.orm.public.KnowledgeSource.where({ id: next.id }).where(claimableAt(now)).select("id").forUpdate().first();
       if (!locked) return 0;
       return atomic.increment(
         tx,

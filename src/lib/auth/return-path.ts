@@ -1,13 +1,6 @@
 export const REQUEST_PATH_HEADER = "x-llmhub-request-path";
 
-const AUTH_SEGMENTS = new Set([
-  "login",
-  "register",
-  "forgot-password",
-  "reset-password",
-  "awaiting-verification",
-  "verify",
-]);
+const AUTH_SEGMENTS = new Set(["login", "register", "forgot-password", "reset-password", "awaiting-verification", "verify"]);
 const LOCALES = new Set(["en", "de"]);
 
 function collapsePathname(pathOnly: string): string | null {
@@ -66,15 +59,8 @@ export function sanitizeReturnPath(value: unknown): string | null {
   return query ? `${normalized}?${query}` : normalized;
 }
 
-export function postLoginDestination(
-  returnValue: unknown,
-  serverRedirect?: unknown,
-): string {
-  return (
-    sanitizeReturnPath(returnValue) ??
-    sanitizeReturnPath(serverRedirect) ??
-    "/"
-  );
+export function postLoginDestination(returnValue: unknown, serverRedirect?: unknown): string {
+  return sanitizeReturnPath(returnValue) ?? sanitizeReturnPath(serverRedirect) ?? "/";
 }
 
 export function withReturnQuery(path: string, returnValue: unknown): string {

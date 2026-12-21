@@ -3,13 +3,7 @@ import type { Permission } from "@/types/auth";
 import type { ConsoleSectionAccess, NavScope, ScopeKind } from "@/types/console";
 
 const OVERVIEW_PERMISSIONS = {
-  platform: [
-    PERMISSIONS.TENANCY_READ,
-    PERMISSIONS.KEYS_READ,
-    PERMISSIONS.PROVIDERS_READ,
-    PERMISSIONS.MODELS_READ,
-    PERMISSIONS.SPEND_READ,
-  ],
+  platform: [PERMISSIONS.TENANCY_READ, PERMISSIONS.KEYS_READ, PERMISSIONS.PROVIDERS_READ, PERMISSIONS.MODELS_READ, PERMISSIONS.SPEND_READ],
   company: [PERMISSIONS.TENANCY_READ, PERMISSIONS.KEYS_READ, PERMISSIONS.SPEND_READ],
 } as const satisfies Record<ScopeKind, readonly Permission[]>;
 
@@ -61,8 +55,6 @@ export function canOpenSection(permissions: readonly Permission[], pathname: str
 }
 
 export function openSections(permissions: readonly Permission[], scope: ScopeKind): string[] {
-  const open = CONSOLE_SECTIONS.filter((entry) => sectionVisible(permissions, entry, scope)).map((entry) =>
-    entry.href.slice(1),
-  );
+  const open = CONSOLE_SECTIONS.filter((entry) => sectionVisible(permissions, entry, scope)).map((entry) => entry.href.slice(1));
   return [...new Set(open)];
 }

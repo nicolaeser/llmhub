@@ -49,13 +49,7 @@ import {
   type GuideStep,
 } from "@/components/connect/connect-guides";
 import { CodeBlock, KeyField, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "@/components/connect/connect-parts";
-import {
-  isSetupTool,
-  SETUP_MCP_AUTH,
-  SETUP_TOKEN_PLACEHOLDER,
-  type ConnectMcpTarget,
-  type SetupMcpAuth,
-} from "@/lib/tool-setup/manifest";
+import { isSetupTool, SETUP_MCP_AUTH, SETUP_TOKEN_PLACEHOLDER, type ConnectMcpTarget, type SetupMcpAuth } from "@/lib/tool-setup/manifest";
 import QuickSetupCard from "./quick-setup-card";
 import { useStoredKey } from "./stored-key";
 
@@ -110,11 +104,7 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
 
   const data = page.data;
   const hasSubscriptions = data.models.subscription.length > 0;
-  const route: ConnectRoute = !hasSubscriptions
-    ? "api"
-    : routeChoice?.tool === tool.id
-      ? routeChoice.route
-      : tool.route;
+  const route: ConnectRoute = !hasSubscriptions ? "api" : routeChoice?.tool === tool.id ? routeChoice.route : tool.route;
   const shell = shellChoice ?? detectedShell;
   const protocol = toolProtocol(tool, sdk);
   const urls = gatewayUrls(origin, route);
@@ -198,11 +188,7 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   const settings = (
     <Card render={(props) => <section {...props} />} aria-label={t("settings")} className="min-w-0 gap-5">
       <Card.Content className="gap-5">
-        <RadioGroup
-          value={tool.id}
-          onChange={(next) => setSearchParams({ tool: connectTool(next).id })}
-          className="gap-3"
-        >
+        <RadioGroup value={tool.id} onChange={(next) => setSearchParams({ tool: connectTool(next).id })} className="gap-3">
           <Label>{t("pick.title")}</Label>
           {CONNECT_GROUPS.map((group) => {
             const Icon = GROUP_ICONS[group];
@@ -249,22 +235,14 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
         <Separator />
 
         <div className="space-y-3">
-          <KeyField
-            value={apiKey}
-            onChange={setApiKey}
-            checking={checking}
-            onCheck={runCheck}
-            description={t("access.keyHint")}
-          />
+          <KeyField value={apiKey} onChange={setApiKey} checking={checking} onCheck={runCheck} description={t("access.keyHint")} />
           {currentCheck ? (
             <Alert status={currentCheck.ok ? "success" : "danger"}>
               <Alert.Indicator />
               <Alert.Content>
                 <Alert.Title>{t("result.title", { ok: currentCheck.ok ? "yes" : "no" })}</Alert.Title>
                 <Alert.Description>
-                  {currentCheck.ok
-                    ? t("result.ok", { count: currentCheck.models.length })
-                    : t("result.fail", { code: currentCheck.code })}
+                  {currentCheck.ok ? t("result.ok", { count: currentCheck.models.length }) : t("result.fail", { code: currentCheck.code })}
                 </Alert.Description>
               </Alert.Content>
             </Alert>
@@ -314,9 +292,7 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                       </Checkbox.Control>
                       <Label className="break-words">
                         {targetLabel(target)}{" "}
-                        <span className="text-xs font-normal text-muted">
-                          ({t("quickSetup.mcpTargetKind", { kind: target.kind })})
-                        </span>
+                        <span className="text-xs font-normal text-muted">({t("quickSetup.mcpTargetKind", { kind: target.kind })})</span>
                       </Label>
                     </Checkbox.Content>
                   </Checkbox>
@@ -342,12 +318,7 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                         <InputGroup.Prefix>
                           <KeyRound size={16} aria-hidden />
                         </InputGroup.Prefix>
-                        <InputGroup.Input
-                          type="password"
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder={SETUP_TOKEN_PLACEHOLDER}
-                        />
+                        <InputGroup.Input type="password" autoComplete="off" spellCheck={false} placeholder={SETUP_TOKEN_PLACEHOLDER} />
                       </InputGroup>
                       <Description>{t("quickSetup.mcpTokenHint")}</Description>
                     </TextField>
@@ -504,11 +475,7 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
         <p className="text-sm font-medium">{t("mcpHint.title")}</p>
         <p className="text-xs text-muted">{t("mcpHint.body")}</p>
       </div>
-      <Link
-        href="/mcp"
-        aria-label={t("mcpHint.action")}
-        className={buttonVariants({ isIconOnly: true, size: "sm", variant: "secondary" })}
-      >
+      <Link href="/mcp" aria-label={t("mcpHint.action")} className={buttonVariants({ isIconOnly: true, size: "sm", variant: "secondary" })}>
         <ArrowRight size={16} aria-hidden />
       </Link>
     </Card>

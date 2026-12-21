@@ -18,12 +18,7 @@ const RESTARTING_POLICIES = new Set(["always", "unless-stopped"]);
 
 function completedJob(info) {
   const policy = info.HostConfig?.RestartPolicy?.Name ?? "";
-  return (
-    info.State?.Status === "exited" &&
-    info.State.ExitCode === 0 &&
-    (info.RestartCount ?? 0) === 0 &&
-    !RESTARTING_POLICIES.has(policy)
-  );
+  return info.State?.Status === "exited" && info.State.ExitCode === 0 && (info.RestartCount ?? 0) === 0 && !RESTARTING_POLICIES.has(policy);
 }
 
 function publishedPorts(info) {
@@ -45,19 +40,33 @@ export async function waitStopped(docker, id, { timeoutMs = PORT_RELEASE_TIMEOUT
 export async function waitHealthy(
   docker,
   id,
-  { healthyTimeoutMs = HEALTHY_TIMEOUT_MS, settleMs = SETTLE_MS, pollMs = POLL_MS, crashLoopRestarts = CRASH_LOOP_RESTARTS, onStartup = (status) => { void status; } } = {},
+  {
+    healthyTimeoutMs = HEALTHY_TIMEOUT_MS,
+    settleMs = SETTLE_MS,
+    pollMs = POLL_MS,
+    crashLoopRestarts = CRASH_LOOP_RESTARTS,
+    onStartup = (status) => {
+      void status;
+    },
+  } = {},
 ) {
   let startedAt = Date.now();
   let previousStartup;
   for (;;) {
     const info = await docker.inspectContainer(id);
-    if (!info) throw Object.assign(new Error("the new container disappeared"), previousStartup?.rollbackSafe === false
-      ? { manualRecovery: true, startup: previousStartup } : {});
+    if (!info)
+      throw Object.assign(
+        new Error("the new container disappeared"),
+        previousStartup?.rollbackSafe === false ? { manualRecovery: true, startup: previousStartup } : {},
+      );
     const startup = typeof docker.readFile === "function" ? await inspectStartup(docker, id, info) : { decision: "legacy", state: null };
     previousStartup = startup;
     await onStartup?.(startup);
-    const failure = (message) => Object.assign(new Error(message), startup.rollbackSafe === false || startup.decision === "manual_recovery"
-      ? { manualRecovery: true, startup } : {});
+    const failure = (message) =>
+      Object.assign(
+        new Error(message),
+        startup.rollbackSafe === false || startup.decision === "manual_recovery" ? { manualRecovery: true, startup } : {},
+      );
     if (startup.decision === "manual_recovery") throw failure(startup.reason ?? "startup requires manual recovery");
     if (startup.decision === "wait") {
       startedAt = Date.now();
@@ -186,20 +195,23 @@ export async function recreateContainer(
       });
     }
     if (progress.createRequested && !progress.created) {
-      restored = (await attempt("reconcile_new", async () => {
-        const current = await docker.inspectContainer(name);
-        if (current && current.Id !== container.Id) progress.created = current.Id;
-      })) && restored;
+      restored =
+        (await attempt("reconcile_new", async () => {
+          const current = await docker.inspectContainer(name);
+          if (current && current.Id !== container.Id) progress.created = current.Id;
+        })) && restored;
     }
     if (progress.created) {
       await recordFailedLogs(docker, progress.created, name);
       restored = (await attempt("remove_new", () => docker.remove(progress.created))) && restored;
     }
     if (progress.stopRequested && wasRunning && restored) {
-      restored = await attempt("wait_old_stopped", () => waitStopped(docker, container.Id, {
-        ...waitOptions,
-        timeoutMs: waitOptions?.timeoutMs ?? (drainSeconds + 30) * 1000,
-      }));
+      restored = await attempt("wait_old_stopped", () =>
+        waitStopped(docker, container.Id, {
+          ...waitOptions,
+          timeoutMs: waitOptions?.timeoutMs ?? (drainSeconds + 30) * 1000,
+        }),
+      );
       if (restored) restored = await attemptTimes("start_old", () => docker.start(container.Id));
     }
     if (progress.renamed && restored) restored = await attempt("rename_old", () => docker.rename(container.Id, name));
@@ -242,12 +254,13 @@ export async function replaceStoppedContainers(docker, containers, { imageRef, i
       replaced.push(container);
       log("info", "updater.stopped_container_replaced", { container: name, image: imageRef });
     } catch (err) {
-      if (renameRequested) await attempt("restore_stopped", async () => {
-        const old = await docker.inspectContainer(container.Id);
-        if (!old) return;
-        if (createRequested) await removeContainerNamed(docker, name, container.Id);
-        await docker.rename(container.Id, name);
-      });
+      if (renameRequested)
+        await attempt("restore_stopped", async () => {
+          const old = await docker.inspectContainer(container.Id);
+          if (!old) return;
+          if (createRequested) await removeContainerNamed(docker, name, container.Id);
+          await docker.rename(container.Id, name);
+        });
       log("warn", "updater.stopped_container_not_replaced", { container: name, err: errorMessage(err) });
     }
   }
@@ -257,7 +270,9 @@ export async function replaceStoppedContainers(docker, containers, { imageRef, i
 export async function recoverLeftovers(docker, projectLabel, waitOptions) {
   const containers = await docker.listContainers([projectLabel], true);
   for (const summary of containers) {
-    const backupName = (summary.Names ?? []).map((value) => value.replace(/^\//, "")).find((value) => value.endsWith(BACKUP_SUFFIX) || value.endsWith(STOPPED_BACKUP_SUFFIX));
+    const backupName = (summary.Names ?? [])
+      .map((value) => value.replace(/^\//, ""))
+      .find((value) => value.endsWith(BACKUP_SUFFIX) || value.endsWith(STOPPED_BACKUP_SUFFIX));
     if (!backupName) continue;
     const stopped = backupName.endsWith(STOPPED_BACKUP_SUFFIX);
     const name = backupName.slice(0, -(stopped ? STOPPED_BACKUP_SUFFIX : BACKUP_SUFFIX).length);
@@ -265,8 +280,10 @@ export async function recoverLeftovers(docker, projectLabel, waitOptions) {
     if (current) {
       let verified = stopped;
       if (!stopped) {
-        try { await waitHealthy(docker, current.Id, waitOptions); verified = true; }
-        catch (err) {
+        try {
+          await waitHealthy(docker, current.Id, waitOptions);
+          verified = true;
+        } catch (err) {
           if (err.manualRecovery) throw err;
           log("warn", "updater.leftover_unhealthy", { err: errorMessage(err) });
         }
@@ -277,10 +294,10 @@ export async function recoverLeftovers(docker, projectLabel, waitOptions) {
         }
         continue;
       }
-      if (!await attempt("remove_broken", () => docker.remove(current.Id))) continue;
+      if (!(await attempt("remove_broken", () => docker.remove(current.Id)))) continue;
     }
-    if (!stopped && !await attemptTimes("restore_start", () => docker.start(summary.Id))) continue;
-    if (!await attempt("restore_name", () => docker.rename(summary.Id, name))) continue;
+    if (!stopped && !(await attemptTimes("restore_start", () => docker.start(summary.Id)))) continue;
+    if (!(await attempt("restore_name", () => docker.rename(summary.Id, name)))) continue;
     log("warn", "updater.leftover_restored", { container: name });
   }
 }

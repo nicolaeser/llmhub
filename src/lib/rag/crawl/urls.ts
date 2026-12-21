@@ -1,9 +1,37 @@
 import { MAX_MATCH_URL_LENGTH } from "@/lib/rag/crawl/patterns";
 
 const TRACKING_PARAMS = new Set([
-  "gclid", "dclid", "gbraid", "wbraid", "fbclid", "msclkid", "yclid", "twclid", "ttclid", "li_fat_id", "igshid",
-  "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi", "__hssc", "__hstc", "__hsfp", "hsctatracking", "mkt_tok",
-  "oly_anon_id", "oly_enc_id", "vero_conv", "vero_id", "wickedid", "ref_src", "ref_url", "s_cid", "spm",
+  "gclid",
+  "dclid",
+  "gbraid",
+  "wbraid",
+  "fbclid",
+  "msclkid",
+  "yclid",
+  "twclid",
+  "ttclid",
+  "li_fat_id",
+  "igshid",
+  "mc_cid",
+  "mc_eid",
+  "_ga",
+  "_gl",
+  "_hsenc",
+  "_hsmi",
+  "__hssc",
+  "__hstc",
+  "__hsfp",
+  "hsctatracking",
+  "mkt_tok",
+  "oly_anon_id",
+  "oly_enc_id",
+  "vero_conv",
+  "vero_id",
+  "wickedid",
+  "ref_src",
+  "ref_url",
+  "s_cid",
+  "spm",
 ]);
 const TRACKING_PREFIXES = ["utm_", "pk_", "mtm_", "matomo_"];
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -80,7 +108,10 @@ export function documentFilename(url: string, extension: string): string {
   const parsed = new URL(url);
   const segments = parsed.pathname.split("/").filter(Boolean);
   const last = segments.at(-1) ?? "";
-  const stem = decodedSegment(last).replace(/\.[A-Za-z0-9]{1,8}$/, "").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  const stem = decodedSegment(last)
+    .replace(/\.[A-Za-z0-9]{1,8}$/, "")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
   const base = stem || parsed.hostname.replace(/^www\./, "");
   return `${base.slice(0, MAX_FILENAME - extension.length - 1)}.${extension}`;
 }

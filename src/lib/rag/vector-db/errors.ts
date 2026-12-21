@@ -31,7 +31,10 @@ const SCHEMA_CODES = new Set(["42P01", "3F000"]);
 const CODE_PATTERN = /^[A-Z0-9_]{1,32}$/;
 
 export class VectorUnavailable extends Error {
-  constructor(readonly reason: "unconfigured" | "circuit_open" | "extension_outdated", readonly code = "") {
+  constructor(
+    readonly reason: "unconfigured" | "circuit_open" | "extension_outdated",
+    readonly code = "",
+  ) {
     super(reason);
   }
 }

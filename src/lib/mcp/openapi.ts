@@ -60,8 +60,23 @@ const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 const MEDIA_TYPE = /^[A-Za-z0-9!#$&^_.+-]{1,64}\/[A-Za-z0-9!#$&^_.+*-]{1,64}(?:\s*;\s*[A-Za-z0-9_-]{1,32}=[A-Za-z0-9_.+-]{1,64})*$/;
 const JSON_POINTER = /^(?:\/[^/]{0,128}){0,16}$/;
 const KEPT_KEYS = [
-  "format", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
-  "minItems", "maxItems", "pattern", "nullable", "uniqueItems", "multipleOf", "const", "contentEncoding", "contentMediaType",
+  "format",
+  "default",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "pattern",
+  "nullable",
+  "uniqueItems",
+  "multipleOf",
+  "const",
+  "contentEncoding",
+  "contentMediaType",
 ] as const;
 const JSON_TYPES = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const TYPE_ALIASES: Record<string, { type: string; format?: string }> = {
@@ -81,10 +96,53 @@ const TYPE_ALIASES: Record<string, { type: string; format?: string }> = {
 };
 const RPC_SEGMENTS = new Set(["do", "function", "functions", "rpc", "call"]);
 const ACTION_WORDS = new Set([
-  "search", "find", "list", "get", "view", "show", "lookup", "query", "count", "check", "export", "download",
-  "create", "add", "new", "insert", "update", "edit", "set", "save", "upsert", "patch", "replace",
-  "delete", "remove", "clear", "purge", "archive", "start", "stop", "lock", "unlock", "mark", "upload", "import",
-  "send", "close", "open", "cancel", "approve", "reject", "assign", "move", "copy", "merge", "sync", "reset",
+  "search",
+  "find",
+  "list",
+  "get",
+  "view",
+  "show",
+  "lookup",
+  "query",
+  "count",
+  "check",
+  "export",
+  "download",
+  "create",
+  "add",
+  "new",
+  "insert",
+  "update",
+  "edit",
+  "set",
+  "save",
+  "upsert",
+  "patch",
+  "replace",
+  "delete",
+  "remove",
+  "clear",
+  "purge",
+  "archive",
+  "start",
+  "stop",
+  "lock",
+  "unlock",
+  "mark",
+  "upload",
+  "import",
+  "send",
+  "close",
+  "open",
+  "cancel",
+  "approve",
+  "reject",
+  "assign",
+  "move",
+  "copy",
+  "merge",
+  "sync",
+  "reset",
 ]);
 const READ_WORDS = new Set(["get", "search", "find", "list", "lookup", "query", "count", "check", "validate", "verify"]);
 const LOOKUP_WORD = /^(?:view|get|find|search|show|list)by/;
@@ -94,9 +152,23 @@ const PRIVATE_HOST = /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[0
 const LOCATIONS: readonly HostedParamLocation[] = ["path", "query", "header", "cookie"];
 const SKIPPED_HEADERS = new Set([
   ...HOSTED_ARG_HEADER_BLOCKLIST,
-  "accept", "accept-encoding", "authorization", "connection", "content-length", "content-type", "cookie", "host",
-  "keep-alive", "mcp-protocol-version", "mcp-session-id", "proxy-authorization", "te", "trailer", "transfer-encoding",
-  "upgrade", "user-agent",
+  "accept",
+  "accept-encoding",
+  "authorization",
+  "connection",
+  "content-length",
+  "content-type",
+  "cookie",
+  "host",
+  "keep-alive",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "user-agent",
 ]);
 const ENCODING_RANK: Record<HostedBodyEncoding, number> = { json: 0, form: 1, multipart: 2, xml: 3, text: 4, binary: 5 };
 const DEFAULT_MEDIA: Record<HostedBodyEncoding, string> = {
@@ -109,14 +181,32 @@ const DEFAULT_MEDIA: Record<HostedBodyEncoding, string> = {
 };
 const RESPONSE_HEADERS = new Set(["location", "link", "x-total-count", "x-total", "x-next-page", "x-next-cursor", "x-has-more"]);
 const LIST_FIELDS = [
-  "data", "items", "results", "records", "entries", "values", "value", "list", "rows", "hits", "objects",
-  "resources", "elements", "content", "nodes", "edges", "collection", "members",
+  "data",
+  "items",
+  "results",
+  "records",
+  "entries",
+  "values",
+  "value",
+  "list",
+  "rows",
+  "hits",
+  "objects",
+  "resources",
+  "elements",
+  "content",
+  "nodes",
+  "edges",
+  "collection",
+  "members",
 ];
 const LIST_WRAPPERS = ["data", "result", "response", "hits", "page"];
-const CURSOR_PARAM = /^(?:cursor|after|page_?token|next_?token|next_?page_?token|starting_?after|continuation(?:_?token)?|marker|scroll_?id|start_?cursor|page_?cursor|next_?cursor)$/i;
+const CURSOR_PARAM =
+  /^(?:cursor|after|page_?token|next_?token|next_?page_?token|starting_?after|continuation(?:_?token)?|marker|scroll_?id|start_?cursor|page_?cursor|next_?cursor)$/i;
 const PAGE_PARAM = /^(?:page|page_?number|page_?no|page_?num|page_?index)$/i;
 const OFFSET_PARAM = /^(?:offset|skip|start|start_?index|first_?result|\$skip)$/i;
-const CURSOR_FIELD = /^(?:next_?cursor|cursor|next_?page_?token|next_?token|continuation(?:_?token)?|end_?cursor|next_?marker|after|scroll_?id|next_?key|last_?evaluated_?key)$/i;
+const CURSOR_FIELD =
+  /^(?:next_?cursor|cursor|next_?page_?token|next_?token|continuation(?:_?token)?|end_?cursor|next_?marker|after|scroll_?id|next_?key|last_?evaluated_?key)$/i;
 const NEXT_LINK_FIELD = /^(?:next|next_?url|next_?link|next_?page_?url|next_?href|@?odata\.next_?link)$/i;
 
 type Trail = ReadonlySet<string>;
@@ -219,11 +309,7 @@ function yamlOrNull(source: string): unknown {
 export function readApiDocument(docs: string): JsonMap | null {
   const fenced = docs.trim().match(/^```[A-Za-z]*\s*\n([\s\S]*?)\n?```$/);
   const source = (fenced?.[1] ?? docs).trim();
-  const value = source.startsWith("{")
-    ? parseJsonOrNull(source)
-    : /^(?:openapi|swagger)\s*:/m.test(source)
-      ? yamlOrNull(source)
-      : null;
+  const value = source.startsWith("{") ? parseJsonOrNull(source) : /^(?:openapi|swagger)\s*:/m.test(source) ? yamlOrNull(source) : null;
   const root = asMap(value);
   if (!root || !asMap(root.paths) || (typeof root.openapi !== "string" && root.swagger === undefined)) {
     return convertApiDocument(source);
@@ -409,7 +495,7 @@ function variantValue(root: JsonMap, variant: unknown, compacted: JsonMap, prope
   if (Array.isArray(field?.enum) && field.enum.length === 1 && typeof field.enum[0] === "string") return field.enum[0];
   const raw = deref(root, variant, new Set()).node;
   const title = text(raw?.title);
-  return ref ? ref.split("/").pop() ?? "" : title;
+  return ref ? (ref.split("/").pop() ?? "") : title;
 }
 
 function discriminated(
@@ -435,7 +521,9 @@ function discriminated(
       if (!(name in properties)) properties[name] = field;
     }
     if (!names(compacted.required).includes(property)) everyRequires = false;
-    const own = Object.keys(fields).filter((name) => name !== property).slice(0, 12);
+    const own = Object.keys(fields)
+      .filter((name) => name !== property)
+      .slice(0, 12);
     if (value) notes.push(own.length ? `${value} (${own.join(", ")})` : value);
   }
   const tag: JsonMap = { ...(asMap(properties[property]) ?? {}), type: "string" };
@@ -493,7 +581,11 @@ function compact(root: JsonMap, value: unknown, depth: number, trail: Trail, mod
   if (description) out.description = clip(description, MAX_FIELD_TEXT);
   if (mode === "input") {
     if (Array.isArray(node.enum)) out.enum = node.enum.slice(0, MAX_ENUM);
-    const examples = exampleValues(root, { example: node.example, examples: Array.isArray(node.examples) ? node.examples : undefined }, MAX_SCHEMA_EXAMPLE_CHARS);
+    const examples = exampleValues(
+      root,
+      { example: node.example, examples: Array.isArray(node.examples) ? node.examples : undefined },
+      MAX_SCHEMA_EXAMPLE_CHARS,
+    );
     if (examples.length) out.examples = examples;
   }
   const properties = asMap(node.properties);
@@ -1004,7 +1096,8 @@ function bodyPlan(
   const examples = bodyExamples(choice.examples, extension, argOf, null);
   const required = choice.required && !echo ? names(view.required).flatMap((wire) => argOf.get(wire) ?? []) : [];
   const declaredType = view.type;
-  const scalarRoot = declaredType !== undefined && !(declaredType === "object" || (Array.isArray(declaredType) && declaredType.includes("object")));
+  const scalarRoot =
+    declaredType !== undefined && !(declaredType === "object" || (Array.isArray(declaredType) && declaredType.includes("object")));
   if (!Object.keys(properties).length && scalarRoot) {
     const arg = argName(isArrayType(declaredType) ? "items" : "body", "request", taken, rootName)!;
     taken.add(arg);
@@ -1042,7 +1135,12 @@ function bodyPlan(
   });
 }
 
-function bodyExamples(values: unknown[], extension: { into?: string; fixed?: JsonMap }, argOf: Map<string, string>, root: string | null): JsonMap[] {
+function bodyExamples(
+  values: unknown[],
+  extension: { into?: string; fixed?: JsonMap },
+  argOf: Map<string, string>,
+  root: string | null,
+): JsonMap[] {
   const out: JsonMap[] = [];
   for (const value of values) {
     if (root) {
@@ -1381,7 +1479,12 @@ function authOf(root: JsonMap): Auth {
       .map((other) => resolved.get(other))
       .filter((other): other is JsonMap => Boolean(other) && text(other!.type).toLowerCase() === "apikey");
     const joined = auth.authType === "header" ? [auth.authHeader, ...others.map((other) => text(other.name))].join(", ") : "";
-    if (others.length && others.every((other) => text(other.in).toLowerCase() === "header") && joined.length <= 64 && authNameValid("header", joined)) {
+    if (
+      others.length &&
+      others.every((other) => text(other.in).toLowerCase() === "header") &&
+      joined.length <= 64 &&
+      authNameValid("header", joined)
+    ) {
       return { auth: { authType: "header", authHeader: joined }, notes, credentials };
     }
     const together = others.map((other) => `${text(other.name)} (${text(other.in) || "header"})`);
@@ -1444,12 +1547,7 @@ function chosenBase(declared: string, documentUrl: string, address: McpApiAddres
   return resolvedBase(declared, documentUrl);
 }
 
-export function importOpenApi(
-  document: JsonMap,
-  documentUrl = "",
-  address: McpApiAddress = {},
-  documents?: ApiDocuments,
-): McpOpenApiImport {
+export function importOpenApi(document: JsonMap, documentUrl = "", address: McpApiAddress = {}, documents?: ApiDocuments): McpOpenApiImport {
   const root = bundle(document, documentUrl, documents);
   const info = asMap(root.info) ?? {};
   const baseUrl = chosenBase(baseUrlOf(root), documentUrl, address);

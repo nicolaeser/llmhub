@@ -7,12 +7,7 @@ import { forgetKnowledgeAccess, knowledgeSettings } from "@/lib/rag/access";
 import { companyStorageBytes, storageUsage } from "@/lib/rag/limits";
 import { normalizeKnowledgeSettings, patchEnterprise } from "@/lib/settings/enterprise";
 import type { AuthenticatedSession } from "@/types/auth";
-import type {
-  KnowledgeAccessView,
-  KnowledgePolicyInput,
-  KnowledgePolicyView,
-  KnowledgeSettings,
-} from "@/types/knowledge";
+import type { KnowledgeAccessView, KnowledgePolicyInput, KnowledgePolicyView, KnowledgeSettings } from "@/types/knowledge";
 
 const MAX_COMPANIES = 1000;
 const MAX_USERS = 5000;

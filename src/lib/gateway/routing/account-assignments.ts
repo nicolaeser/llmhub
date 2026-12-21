@@ -67,10 +67,7 @@ function idsOf(targets: AssignmentInput[], scope: AssignmentScope): string[] {
 }
 
 function targetIds(targets: AssignmentInput[]): Record<AssignmentScope, string[]> {
-  return Object.fromEntries(ASSIGNMENT_SCOPES.map((scope) => [scope, idsOf(targets, scope)])) as Record<
-    AssignmentScope,
-    string[]
-  >;
+  return Object.fromEntries(ASSIGNMENT_SCOPES.map((scope) => [scope, idsOf(targets, scope)])) as Record<AssignmentScope, string[]>;
 }
 
 export function assignmentColumns(targets: AssignmentInput[]): Partial<Record<(typeof COLUMN)[AssignmentScope], string>>[] {
@@ -87,12 +84,8 @@ async function missingTargets(ids: Record<AssignmentScope, string[]>): Promise<b
   const counts = await Promise.all([
     ids.org.length ? count(db.orm.public.Organization.where((row) => row.id.in(ids.org)).aggregate((a) => ({ found: a.count() }))) : 0,
     ids.team.length ? count(db.orm.public.Team.where((row) => row.id.in(ids.team)).aggregate((a) => ({ found: a.count() }))) : 0,
-    ids.project.length
-      ? count(db.orm.public.Project.where((row) => row.id.in(ids.project)).aggregate((a) => ({ found: a.count() })))
-      : 0,
-    ids.member.length
-      ? count(db.orm.public.Member.where((row) => row.id.in(ids.member)).aggregate((a) => ({ found: a.count() })))
-      : 0,
+    ids.project.length ? count(db.orm.public.Project.where((row) => row.id.in(ids.project)).aggregate((a) => ({ found: a.count() }))) : 0,
+    ids.member.length ? count(db.orm.public.Member.where((row) => row.id.in(ids.member)).aggregate((a) => ({ found: a.count() }))) : 0,
     ids.key.length ? count(db.orm.public.VirtualKey.where((row) => row.id.in(ids.key)).aggregate((a) => ({ found: a.count() }))) : 0,
   ]);
   return ASSIGNMENT_SCOPES.some((scope, index) => counts[index] !== ids[scope].length);

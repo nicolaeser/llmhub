@@ -74,9 +74,7 @@ export default function StoreDialog({
   const format = useFormatter();
   const now = useClock(60_000);
   const showError = useErrorToast();
-  const [orgId, setOrgId] = useState(
-    () => initialCompany || (companies.length === 1 ? companies[0].id : ""),
-  );
+  const [orgId, setOrgId] = useState(() => initialCompany || (companies.length === 1 ? companies[0].id : ""));
   const [projectId, setProjectId] = useState("");
   const [name, setName] = useState(editing?.name ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
@@ -347,11 +345,7 @@ export default function StoreDialog({
           <NumberField.Input />
           <NumberField.IncrementButton />
         </NumberField.Group>
-        {chunkValid ? (
-          <Description>{t("dialog.chunkSizeHint")}</Description>
-        ) : (
-          <FieldError>{t("dialog.chunkSizeHint")}</FieldError>
-        )}
+        {chunkValid ? <Description>{t("dialog.chunkSizeHint")}</Description> : <FieldError>{t("dialog.chunkSizeHint")}</FieldError>}
       </NumberField>
       <NumberField
         fullWidth
@@ -396,11 +390,7 @@ export default function StoreDialog({
         <NumberField.Input />
         <NumberField.IncrementButton />
       </NumberField.Group>
-      <Description>
-        {expiresOn
-          ? t("dialog.expiresOn", { date: format.dateTime(expiresOn, "long") })
-          : t("dialog.expiryHint")}
-      </Description>
+      <Description>{expiresOn ? t("dialog.expiresOn", { date: format.dateTime(expiresOn, "long") }) : t("dialog.expiryHint")}</Description>
     </NumberField>
   );
 

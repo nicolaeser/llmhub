@@ -20,28 +20,13 @@ export default function UsagePage() {
   const subtitle = t("subtitle", { scope: kind });
 
   if (!granted) {
-    return (
-      <PageStatus
-        icon={BarChart3}
-        title={t("title")}
-        subtitle={subtitle}
-        state={page}
-        tabs
-        layout="charts"
-      />
-    );
+    return <PageStatus icon={BarChart3} title={t("title")} subtitle={subtitle} state={page} tabs layout="charts" />;
   }
 
   const tabs = [
-    ...(granted.includes("overview")
-      ? [{ id: "overview", label: t("tab", { tab: "overview" }), panel: <OverviewTab /> }]
-      : []),
-    ...(granted.includes("explorer")
-      ? [{ id: "explorer", label: t("tab", { tab: "explorer" }), panel: <ExplorerTab /> }]
-      : []),
-    ...(granted.includes("markups")
-      ? [{ id: "markups", label: t("tab", { tab: "markups" }), panel: <MarkupsTab /> }]
-      : []),
+    ...(granted.includes("overview") ? [{ id: "overview", label: t("tab", { tab: "overview" }), panel: <OverviewTab /> }] : []),
+    ...(granted.includes("explorer") ? [{ id: "explorer", label: t("tab", { tab: "explorer" }), panel: <ExplorerTab /> }] : []),
+    ...(granted.includes("markups") ? [{ id: "markups", label: t("tab", { tab: "markups" }), panel: <MarkupsTab /> }] : []),
   ];
 
   return (

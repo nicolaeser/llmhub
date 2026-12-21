@@ -2,7 +2,7 @@ import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtu
 import { matchesWhere, type TableRow } from "./support/db-match";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";
@@ -292,9 +292,7 @@ test("renaming moves deployments and price windows before deleting old row, keep
   assert.equal(ids.includes("legacy-name"), false);
 
   const chat = await import("@/app/api/v1/chat/completions/route");
-  const res = await chat.POST(
-    gatewayRequest("/api/v1/chat/completions", { model: "gpt-old", messages: [{ role: "user", content: "hi" }] }),
-  );
+  const res = await chat.POST(gatewayRequest("/api/v1/chat/completions", { model: "gpt-old", messages: [{ role: "user", content: "hi" }] }));
   assert.equal(res.status, 200);
   assert.equal(gateway.upstream.find((call) => call.url === `${UPSTREAM}/chat/completions`)?.body?.model, "gpt-old");
 });
@@ -398,9 +396,7 @@ test("renaming rewrites all internal references atomically", async () => {
   seedGroup(store, "other-model", { overflowGroup: "gpt-old", fallbackGroups: ["gpt-old", "third-model"] });
   seedGroup(store, "third-model", { overflowGroup: "", fallbackGroups: ["gpt-old", "gpt-new"] });
 
-  await runAsPrincipal(principal([PERMISSIONS.MODELS_MANAGE]), () =>
-    patchModelGroup("gpt-old", { newAlias: "gpt-new" }),
-  );
+  await runAsPrincipal(principal([PERMISSIONS.MODELS_MANAGE]), () => patchModelGroup("gpt-old", { newAlias: "gpt-new" }));
 
   const other = gateway.groups.get("other-model") as TableRow;
   assert.equal(other.overflowGroup, "gpt-new");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer, Socket, type AddressInfo, type Server } from "node:net";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   buildMessage,
   encodeMailbox,
@@ -67,7 +67,10 @@ function parseMime(raw: string): MimeNode {
 const contentType = (node: MimeNode) => node.headers.get("content-type");
 
 const header = (message: string, name: string) =>
-  message.split("\r\n").find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2);
+  message
+    .split("\r\n")
+    .find((line) => line.startsWith(`${name}: `))
+    ?.slice(name.length + 2);
 
 async function fakeSmtp(options: { caps: string[]; starttls?: boolean; replies?: Record<string, string> }) {
   const sessions: FakeSession[] = [];
@@ -137,8 +140,7 @@ async function fakeSmtp(options: { caps: string[]; starttls?: boolean; replies?:
   return { server, sessions, port, dial: (): Socket => connect(port, "127.0.0.1") };
 }
 
-const verbs = (session: FakeSession) =>
-  session.commands.map((line) => (/^[A-Z]{4}/.test(line) ? line.split(/[ :]/)[0] : line));
+const verbs = (session: FakeSession) => session.commands.map((line) => (/^[A-Z]{4}/.test(line) ? line.split(/[ :]/)[0] : line));
 
 test("body line endings become CRLF and leading dots are quoted-printable encoded", () => {
   const message = buildMessage({ ...input, from: "hub@example.org", text: "one\n.two\r\n..three\rfour" });
@@ -223,7 +225,10 @@ test("loopback exchange authenticates, sends data and terminates it", async () =
     assert.equal(session.commands[3], "RCPT TO:<user@example.com>");
     assert.ok(session.raw.includes("\r\n\r\nline\r\n=2Edot\r\nlast\r\n.\r\nQUIT\r\n"));
     assert.equal(session.data.split("\r\n\r\n")[1], "line\r\n=2Edot\r\nlast");
-    assert.equal(session.data.split("\r\n").some((line) => line.startsWith(".")), false);
+    assert.equal(
+      session.data.split("\r\n").some((line) => line.startsWith(".")),
+      false,
+    );
   } finally {
     smtp.server.close();
   }
@@ -326,10 +331,7 @@ test("data injected after the STARTTLS reply is rejected", async () => {
 test("unexpected status codes fail the send and close the socket", async () => {
   const smtp = await fakeSmtp({ caps: [], replies: { RCPT: "550-no such\r\n550 user\r\n" } });
   try {
-    await assert.rejects(
-      sendMail(input, { url: `smtp://127.0.0.1:${smtp.port}`, from: "hub@example.org" }),
-      /^Error: smtp 550 no such user$/,
-    );
+    await assert.rejects(sendMail(input, { url: `smtp://127.0.0.1:${smtp.port}`, from: "hub@example.org" }), /^Error: smtp 550 no such user$/);
     await smtp.sessions[0].closed;
     assert.deepEqual(verbs(smtp.sessions[0]), ["EHLO", "MAIL", "RCPT"]);
   } finally {
@@ -346,10 +348,7 @@ test("a silent server times out and the socket is closed", async () => {
   await once(server, "listening");
   try {
     const { port } = server.address() as AddressInfo;
-    await assert.rejects(
-      sendMail(input, { url: `smtp://127.0.0.1:${port}`, from: "hub@example.org", timeoutMs: 50 }),
-      /smtp timeout/,
-    );
+    await assert.rejects(sendMail(input, { url: `smtp://127.0.0.1:${port}`, from: "hub@example.org", timeoutMs: 50 }), /smtp timeout/);
     await Promise.all(sockets);
     assert.equal(sockets.length, 1);
   } finally {
@@ -446,7 +445,10 @@ test("an HTML body becomes multipart/alternative with the text part first", () =
   for (const part of root.parts) assert.equal(part.headers.get("content-transfer-encoding"), "quoted-printable");
   assert.equal(decodeQp(root.parts[0].body), text.replace(/\n/g, "\r\n"));
   assert.equal(decodeQp(root.parts[1].body), html.replace(/\n/g, "\r\n"));
-  assert.equal(message.split("\r\n").some((line) => line.startsWith(".")), false);
+  assert.equal(
+    message.split("\r\n").some((line) => line.startsWith(".")),
+    false,
+  );
   assert.equal(message.split(`--${root.boundary}--`).length, 2);
 });
 
@@ -565,16 +567,13 @@ test("HTML content cannot inject headers and header values still reject line bre
   const root = parseMime(message);
   assert.equal(root.headers.has("bcc"), false);
   assert.equal(root.parts.length, 2);
-  assert.equal(root.parts.every((part) => !part.headers.has("bcc")), true);
+  assert.equal(
+    root.parts.every((part) => !part.headers.has("bcc")),
+    true,
+  );
   assert.equal(decodeQp(root.parts[1].body), "<p>x</p>\r\n\r\nBcc: evil@example.com\r\n--fake--");
-  assert.throws(
-    () => buildMessage({ ...input, from: "hub@example.org", subject: "a\r\nBcc: x@y.z", html: "<p>x</p>" }),
-    /line break/,
-  );
-  assert.throws(
-    () => buildMessage({ ...input, from: "Hub\n <hub@example.org>", html: "<p>x</p>" }),
-    /line break/,
-  );
+  assert.throws(() => buildMessage({ ...input, from: "hub@example.org", subject: "a\r\nBcc: x@y.z", html: "<p>x</p>" }), /line break/);
+  assert.throws(() => buildMessage({ ...input, from: "Hub\n <hub@example.org>", html: "<p>x</p>" }), /line break/);
 });
 
 test("HTML bodies and whole messages above their caps are rejected with a code", () => {

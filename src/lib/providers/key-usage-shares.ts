@@ -1,14 +1,6 @@
 import { isAccountBucketGroup, limitGroups } from "@/lib/gateway/upstreams/limit-groups";
 import { scopeApplies } from "@/lib/gateway/routing/quota";
-import type {
-  KeyUsageBasis,
-  KeyUsageRow,
-  KeyUsageWindow,
-  LimitGroup,
-  SubscriptionLimits,
-  WindowKeyUsage,
-  WindowUsage,
-} from "@/types/providers";
+import type { KeyUsageBasis, KeyUsageRow, KeyUsageWindow, LimitGroup, SubscriptionLimits, WindowKeyUsage, WindowUsage } from "@/types/providers";
 
 const MINUTE_MS = 60_000;
 

@@ -6,13 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import SearchSelect from "@/components/console/search-select";
 import { applyMarkup, pickMarkup } from "@/lib/gateway/billing/markup-policy";
 import type { PickerItem } from "@/types/console";
-import type {
-  MarkupOrgOption,
-  MarkupProjectOption,
-  MarkupRule,
-  MarkupTeamOption,
-  MarkupView,
-} from "@/types/pricing";
+import type { MarkupOrgOption, MarkupProjectOption, MarkupRule, MarkupTeamOption, MarkupView } from "@/types/pricing";
 
 const NONE = "none";
 
@@ -42,9 +36,7 @@ export default function MarkupLookup({
   const [model, setModel] = useState(models[0] ?? "");
 
   const none: PickerItem = { id: NONE, label: tCommon("none") };
-  const teamItems = teams
-    .filter((team) => team.orgId === orgId)
-    .map((team) => ({ id: team.id, label: team.alias }));
+  const teamItems = teams.filter((team) => team.orgId === orgId).map((team) => ({ id: team.id, label: team.alias }));
   const projectItems = projects
     .filter((project) => project.orgId === orgId && (!teamId || project.teamId === teamId))
     .map((project) => ({ id: project.id, label: project.alias }));
@@ -123,9 +115,7 @@ export default function MarkupLookup({
               })}
             </span>
           </div>
-          <p className="mt-1 text-sm text-muted">
-            {match ? t("lookup.matched", { rule: describe(match) }) : t("lookup.unmatched")}
-          </p>
+          <p className="mt-1 text-sm text-muted">{match ? t("lookup.matched", { rule: describe(match) }) : t("lookup.unmatched")}</p>
         </output>
       </Card.Content>
     </Card>

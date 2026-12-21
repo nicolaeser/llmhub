@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { applyIncrement, matchesCondition, matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment } from "@/types/routing";
@@ -246,9 +246,7 @@ test("Muse device sign-in mints an API key from the device-client token", async 
   assert.equal(done.session.plan, "Muse Pro");
   assert.ok(done.session.expiresAt > Date.UTC(9000, 0, 1));
 
-  respondWith((url) =>
-    url.endsWith("/oidc/device/token/") ? Response.json({ access_token: "dca:abc" }) : new Response("", { status: 403 }),
-  );
+  respondWith((url) => (url.endsWith("/oidc/device/token/") ? Response.json({ access_token: "dca:abc" }) : new Response("", { status: 403 })));
   await assert.rejects(pollDeviceCode(started.grant), { message: "SIGN_IN_FAILED" });
 });
 
@@ -455,7 +453,10 @@ test("Kimi and Meta deployments use their own paths and bodies", async () => {
   assert.equal("service_tier" in museBody, false);
   assert.deepEqual(museBody.reasoning, { effort: "high", summary: "auto" });
   const reasoning = (museBody.input as JsonMap[]).filter((item) => item.type === "reasoning");
-  assert.deepEqual(reasoning.map((item) => item.encrypted_content), ["Q-PaDgmuse"]);
+  assert.deepEqual(
+    reasoning.map((item) => item.encrypted_content),
+    ["Q-PaDgmuse"],
+  );
   assert.ok((museBody.tools as JsonMap[]).some((tool) => tool.type === "web_search"));
 });
 
@@ -491,7 +492,10 @@ test("Muse streams translate to chat chunks, report plan usage, and hide the usa
   const flushed = translator.flush();
   if (flushed) out.push(flushed);
   const chunks = out.map((payload) => JSON.parse(payload) as JsonMap);
-  assert.equal(out.some((payload) => payload.includes("1234567890123456")), false);
+  assert.equal(
+    out.some((payload) => payload.includes("1234567890123456")),
+    false,
+  );
   const deltas = chunks.map((chunk) => ((chunk.choices as JsonMap[])[0]!.delta ?? {}) as JsonMap);
   assert.ok(deltas.some((delta) => delta.content === "hel"));
   assert.ok(deltas.some((delta) => Array.isArray(delta.tool_calls)));

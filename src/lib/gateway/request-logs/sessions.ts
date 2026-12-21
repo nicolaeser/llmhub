@@ -70,9 +70,7 @@ function byKey<T extends LogSessionRef>(rows: T[]): Map<string, T[]> {
 
 function refsWhere(refs: LogSessionRef[]): LogFilter {
   return (log, { fns }) =>
-    fns.or(
-      ...refs.map((ref) => fns.and(log.sessionId.eq(ref.sessionId), log.keyId.eq(ref.keyId), log.userId.eq(ref.userId))),
-    );
+    fns.or(...refs.map((ref) => fns.and(log.sessionId.eq(ref.sessionId), log.keyId.eq(ref.keyId), log.userId.eq(ref.userId))));
 }
 
 function scopeWhere(scope: SpendScope): LogFilter {
@@ -236,12 +234,7 @@ function countSessions(where: LogFilter) {
     .aggregate((aggregate) => ({ requests: aggregate.count() }));
 }
 
-export async function loadLogSessions(input?: {
-  page?: number;
-  pageSize?: number;
-  filters?: unknown;
-  sort?: unknown;
-}): Promise<LogSessionList> {
+export async function loadLogSessions(input?: { page?: number; pageSize?: number; filters?: unknown; sort?: unknown }): Promise<LogSessionList> {
   const session = await requirePermission(PERMISSIONS.SPEND_READ);
   const scope = spendScope(session);
   const page = Math.max(1, Math.trunc(input?.page ?? 1) || 1);
@@ -297,7 +290,9 @@ export function parseSessionRef(input: unknown): LogSessionRef | null {
 
 async function accountNames(session: AuthenticatedSession, ids: string[]): Promise<Map<string, string>> {
   if (!ids.length || companyOf(session) || !hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)) return new Map();
-  const rows = await db.orm.public.ProviderConnection.select("id", "name").where((provider) => provider.id.in(ids)).all();
+  const rows = await db.orm.public.ProviderConnection.select("id", "name")
+    .where((provider) => provider.id.in(ids))
+    .all();
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 

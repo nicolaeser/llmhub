@@ -14,15 +14,7 @@ const SECTION_TITLE = "text-sm font-medium text-foreground";
 const FACT = "flex items-start gap-2 text-sm text-foreground";
 const FACT_ICON = "mt-0.5 shrink-0 text-muted";
 
-export default function ResetReview({
-  option,
-  credits,
-  labels,
-}: {
-  option: ResetOption;
-  credits: ResetCredits;
-  labels: ResetLabels;
-}) {
+export default function ResetReview({ option, credits, labels }: { option: ResetOption; credits: ResetCredits; labels: ResetLabels }) {
   const t = useTranslations("Subscriptions.resets");
   const limits = credits.limits ?? [];
   const effects = resetEffects(option, limits);
@@ -41,9 +33,7 @@ export default function ResetReview({
             <p className="break-words text-lg font-semibold text-foreground">{labels.option(option)}</p>
             <ResetOptionChips option={option} />
           </div>
-          {option.refills.length > 0 || !option.givesBack ? (
-            <p className="text-sm text-muted">{labels.effect(option)}</p>
-          ) : null}
+          {option.refills.length > 0 || !option.givesBack ? <p className="text-sm text-muted">{labels.effect(option)}</p> : null}
           {effects.givesBack ? <p className="text-sm text-muted">{labels.givesBack(effects.givesBack)}</p> : null}
         </div>
       </div>

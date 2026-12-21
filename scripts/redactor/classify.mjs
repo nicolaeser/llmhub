@@ -26,7 +26,10 @@ export function createClassifier({ llama, tensors, headConfig, window = MAX_WIND
   async function classify(text) {
     if (!text.trim()) return { spans: [], tokens: 0 };
     const tokens = await llama.tokenize(text);
-    const { offsets, points } = tokenOffsets(text, tokens.map((token) => token.piece));
+    const { offsets, points } = tokenOffsets(
+      text,
+      tokens.map((token) => token.piece),
+    );
     const ids = tokens.map((token) => token.id);
     const spans = [];
     for (const part of windowsOf(ids.length, window, overlap)) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { archiveErrorCode } from "@/lib/compliance-archive/errors";
 import {
   archiveBaseKey,
@@ -84,10 +84,11 @@ test("holds map archived data sets to their retention tables", () => {
   const holds = retentionHolds({ ...settings, datasets: [...settings.datasets] }, { requests: day("2026-11-05"), audit: day("2026-11-08") });
   assert.deepEqual(holds, { requestLogs: day("2026-11-05"), requestContents: day("2026-11-05"), auditLogs: day("2026-11-08") });
   assert.deepEqual(retentionHolds({ enabled: false, datasets: ["requests"], include_content: true }, {}), {});
-  assert.deepEqual(
-    holdArchivedTables({ enabled: true, datasets: ["requests", "security", "tools"], include_content: false }),
-    { requestLogs: new Date(0), securityEvents: new Date(0), toolExecutions: new Date(0) },
-  );
+  assert.deepEqual(holdArchivedTables({ enabled: true, datasets: ["requests", "security", "tools"], include_content: false }), {
+    requestLogs: new Date(0),
+    securityEvents: new Date(0),
+    toolExecutions: new Date(0),
+  });
 });
 
 test("a hold only ever moves a retention cutoff earlier", () => {
@@ -143,7 +144,10 @@ test("saving rejects settings that could not produce a usable archive", () => {
   assert.throws(() => nextArchiveSettings({ ...base, format: "jsonl", datasets: [] }, previous), /ARCHIVE_DATASETS_REQUIRED/);
   assert.equal(nextArchiveSettings({ ...base, password: "a long enough secret" }, previous).password, "a long enough secret");
   assert.equal(nextArchiveSettings(base, { ...previous, password: "kept from before" }).password, "kept from before");
-  assert.throws(() => nextArchiveSettings({ ...base, clearPassword: true }, { ...previous, password: "kept from before" }), /ARCHIVE_PASSWORD_REQUIRED/);
+  assert.throws(
+    () => nextArchiveSettings({ ...base, clearPassword: true }, { ...previous, password: "kept from before" }),
+    /ARCHIVE_PASSWORD_REQUIRED/,
+  );
   assert.equal(nextArchiveSettings({ ...base, format: "jsonl", clearPassword: true }, { ...previous, password: "x".repeat(20) }).password, "");
 });
 

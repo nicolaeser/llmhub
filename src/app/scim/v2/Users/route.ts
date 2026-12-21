@@ -1,13 +1,4 @@
-import {
-  createScimUser,
-  listScimUsers,
-  parseScimPage,
-  parseScimUserBody,
-  scimHandler,
-  scimJson,
-  scimList,
-  toScimUser,
-} from "@/lib/auth/scim";
+import { createScimUser, listScimUsers, parseScimPage, parseScimUserBody, scimHandler, scimJson, scimList, toScimUser } from "@/lib/auth/scim";
 import { readJsonOr } from "@/lib/utils/json";
 
 export const dynamic = "force-dynamic";

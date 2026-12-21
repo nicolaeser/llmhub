@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { codexCatalog } from "@/lib/gateway/catalog/codex-catalog";
 import { hiddenExtraNamesOf } from "@/lib/gateway/catalog/model-names";
 import { extraNameEntries, gatewayDiscoveryEntries, modelEntries } from "@/lib/gateway/endpoints/models-route";
@@ -73,10 +73,7 @@ afterEach(() => {
 });
 
 test("hiddenExtraNamesOf normalizes, deduplicates, and intersects with extraNames", () => {
-  assert.deepEqual(hiddenExtraNamesOf(" Legacy-A , legacy-b, legacy-a, unknown ", ["legacy-a", "legacy-b"]), [
-    "legacy-a",
-    "legacy-b",
-  ]);
+  assert.deepEqual(hiddenExtraNamesOf(" Legacy-A , legacy-b, legacy-a, unknown ", ["legacy-a", "legacy-b"]), ["legacy-a", "legacy-b"]);
   assert.deepEqual(hiddenExtraNamesOf(["Legacy-A", 42, "gone", ""], ["LEGACY-A", "other"]), ["legacy-a"]);
   assert.deepEqual(hiddenExtraNamesOf(["legacy-a"], []), []);
   assert.deepEqual(hiddenExtraNamesOf(null, ["legacy-a"]), []);
@@ -109,14 +106,7 @@ test("modelEntries omits hidden extra names on api, subscription, subscriptionDi
   assert.deepEqual(apiIds, ["qwen-local", "qwen-shown", "gpt-5", "gpt-shown"]);
 
   const subIds = modelEntries(models, "subscription", all, created).map((entry) => entry.id);
-  assert.deepEqual(subIds, [
-    "claude-opus-4-6",
-    "claude-opus-5.5",
-    "qwen-local",
-    "qwen-shown",
-    "api/gpt-5",
-    "api/gpt-shown",
-  ]);
+  assert.deepEqual(subIds, ["claude-opus-4-6", "claude-opus-5.5", "qwen-local", "qwen-shown", "api/gpt-5", "api/gpt-shown"]);
 
   const noExtraIds = modelEntries(models, "subscription", all, created, { extraNames: false }).map((entry) => entry.id);
   assert.deepEqual(noExtraIds, ["claude-opus-4-6", "qwen-local", "api/gpt-5"]);
@@ -193,9 +183,9 @@ test("list routes hide hidden extra names while retrieve routes and chat routing
   assert.equal(apiIds.includes("qwen-hidden"), false);
 
   const subList = await import("@/app/api/subscription/v1/models/route");
-  const subListBody = (await (
-    await subList.GET(new Request("http://hub.local/api/subscription/v1/models", { headers: HEADERS }))
-  ).json()) as { data: JsonMap[] };
+  const subListBody = (await (await subList.GET(new Request("http://hub.local/api/subscription/v1/models", { headers: HEADERS }))).json()) as {
+    data: JsonMap[];
+  };
   const subIds = subListBody.data.map((entry) => String(entry.id));
   assert.equal(subIds.includes("claude-opus-5.5"), true);
   assert.equal(subIds.includes("claude-opus-hidden"), false);
@@ -235,9 +225,7 @@ test("list routes hide hidden extra names while retrieve routes and chat routing
 
   gateway.key = virtualKeyRow({ models: [MODEL] });
   const chat = await import("@/app/api/v1/chat/completions/route");
-  const routed = await chat.POST(
-    gatewayRequest("/api/v1/chat/completions", { model: HIDDEN, messages: [{ role: "user", content: "hi" }] }),
-  );
+  const routed = await chat.POST(gatewayRequest("/api/v1/chat/completions", { model: HIDDEN, messages: [{ role: "user", content: "hi" }] }));
   assert.equal(routed.status, 200);
   assert.equal(gateway.upstream.find((call) => call.url === `${UPSTREAM}/chat/completions`)?.body?.model, MODEL);
   const logged = recordedDb.called("RequestLog", "create").map((call) => (call.data as { model: string }).model);
@@ -270,7 +258,9 @@ test("createModelGroup and updateModelGroup persist, preserve, and prune hiddenE
         return row;
       },
       update: (call: DbCall) => {
-        const where = call.where.find((clause): clause is { alias: string } => Boolean(clause && typeof clause === "object" && "alias" in clause));
+        const where = call.where.find((clause): clause is { alias: string } =>
+          Boolean(clause && typeof clause === "object" && "alias" in clause),
+        );
         const alias = where?.alias ?? MODEL;
         const prev = (gateway.groups.get(alias) ?? {}) as Record<string, unknown>;
         const next = { ...prev, ...(call.data as Record<string, unknown>) };
@@ -307,10 +297,7 @@ test("createModelGroup and updateModelGroup persist, preserve, and prune hiddenE
     assert.deepEqual(toggled.hiddenExtraNames, ["alpha-one", "alpha-two"]);
   });
 
-  assert.deepEqual(
-    modelGroupCreateSchema.parse({ alias: "x", extraNames: ["a"], hiddenExtraNames: ["a"] }).hiddenExtraNames,
-    ["a"],
-  );
+  assert.deepEqual(modelGroupCreateSchema.parse({ alias: "x", extraNames: ["a"], hiddenExtraNames: ["a"] }).hiddenExtraNames, ["a"]);
   assert.deepEqual(modelGroupPatchSchema.parse({ hiddenExtraNames: ["a"] }), { hiddenExtraNames: ["a"] });
   assert.equal(modelGroupPatchSchema.safeParse({ hiddenExtraNames: "a" }).success, false);
 });

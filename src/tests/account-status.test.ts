@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { accountState, partialLimits, recoveryAt } from "@/app/(app)/providers/_components/account-status";
 import { unusedAtReset } from "@/app/(app)/providers/_components/limit-timing";
 import { limitGroups } from "@/lib/gateway/upstreams/limit-groups";
@@ -63,7 +63,10 @@ test("meters forecast each available window separately and omit unreliable data"
   const { limits } = entry([plan(20, 18_000, 2.5), plan(35, 604_800, 84)]);
   const account = { state: "available", failure: "", ceiling: 80, limits } as const;
   const groups = limitGroups("claude", limits, NOW);
-  assert.deepEqual(groups.map((group) => unusedAtReset(group, account, NOW)), [40, 10]);
+  assert.deepEqual(
+    groups.map((group) => unusedAtReset(group, account, NOW)),
+    [40, 10],
+  );
   const group = groups[0]!;
   assert.equal(unusedAtReset(group, { ...account, state: "paused" }, NOW), null);
   assert.equal(unusedAtReset(group, { ...account, failure: "UPSTREAM_FAILED" }, NOW), null);
@@ -118,11 +121,7 @@ test("account-level meters never decide whether an antigravity account counts as
 });
 
 test("an antigravity account with some exhausted groups stays available and reports them", () => {
-  const some = entry([
-    model("claude-sonnet-4-6", 100, 5),
-    model("gemini-3-flash", 40, 2),
-    model("gemini-3-pro-high", 0, null),
-  ]);
+  const some = entry([model("claude-sonnet-4-6", 100, 5), model("gemini-3-flash", 40, 2), model("gemini-3-pro-high", 0, null)]);
   assert.equal(accountState(antigravity, some, true, NOW), "available");
   assert.deepEqual(partialLimits(antigravity, some, NOW), { reached: 1, total: 3 });
   assert.equal(recoveryAt(antigravity, some, NOW), null);
@@ -142,11 +141,7 @@ test("hidden antigravity models never limit an account", () => {
 });
 
 test("plan windows keep deciding accounts that have them", () => {
-  const scopedFull = entry([
-    plan(20, 18_000, 3),
-    plan(50, 604_800, 80),
-    { ...model("Opus", 100, 80), windowSeconds: 604_800 },
-  ]);
+  const scopedFull = entry([plan(20, 18_000, 3), plan(50, 604_800, 80), { ...model("Opus", 100, 80), windowSeconds: 604_800 }]);
   assert.equal(accountState(claude, scopedFull, true, NOW), "available");
   assert.deepEqual(partialLimits(claude, scopedFull, NOW), { reached: 1, total: 3 });
 
@@ -185,10 +180,12 @@ test("a refresh notice counts only the accounts that were not read", async () =>
   const { refreshNotice } = await import("@/app/(app)/providers/_components/account-refreshes");
   assert.equal(refreshNotice(undefined), null);
   assert.equal(refreshNotice({ a: "refreshed", b: "pending" }), null);
-  assert.deepEqual(
-    refreshNotice({ a: "recent", b: "recent", c: "blocked", d: "failed", e: "refreshed", f: "capped", g: "capped" }),
-    { recent: 2, blocked: 1, capped: 2, failed: 1 },
-  );
+  assert.deepEqual(refreshNotice({ a: "recent", b: "recent", c: "blocked", d: "failed", e: "refreshed", f: "capped", g: "capped" }), {
+    recent: 2,
+    blocked: 1,
+    capped: 2,
+    failed: 1,
+  });
 });
 
 test("an account over its usage ceiling reads as limited until the held window resets", () => {

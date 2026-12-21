@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
 
 const ALIAS = "gpt-relay";
@@ -60,15 +60,26 @@ const CODEX_FRAMES = [
   frame("response.in_progress", { response: { id: "resp_1" } }),
   ": keep-alive\n\n",
   frame("response.output_item.added", { output_index: 0, item: { id: "rs_1", type: "reasoning", summary: [] } }),
-  frame("response.reasoning_summary_part.added", { item_id: "rs_1", output_index: 0, summary_index: 0, part: { type: "summary_text", text: "" } }),
+  frame("response.reasoning_summary_part.added", {
+    item_id: "rs_1",
+    output_index: 0,
+    summary_index: 0,
+    part: { type: "summary_text", text: "" },
+  }),
   frame("response.reasoning_summary_text.delta", { item_id: "rs_1", output_index: 0, summary_index: 0, delta: "Thinking" }),
-  frame("response.output_item.done", { output_index: 0, item: { id: "rs_1", type: "reasoning", summary: [{ type: "summary_text", text: "Thinking" }] } }),
+  frame("response.output_item.done", {
+    output_index: 0,
+    item: { id: "rs_1", type: "reasoning", summary: [{ type: "summary_text", text: "Thinking" }] },
+  }),
   frame("response.output_item.added", { output_index: 1, item: { id: "msg_1", type: "message", role: "assistant", content: [] } }),
   frame("response.content_part.added", { item_id: "msg_1", output_index: 1, content_index: 0, part: { type: "output_text", text: "" } }),
   frame("response.output_text.delta", { item_id: "msg_1", output_index: 1, content_index: 0, delta: "Hi" }),
   frame("response.output_text.delta", { item_id: "msg_1", output_index: 1, content_index: 0, delta: " there" }),
   frame("response.output_text.done", { item_id: "msg_1", output_index: 1, content_index: 0, text: "Hi there" }),
-  frame("response.output_item.done", { output_index: 1, item: { id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hi there" }] } }),
+  frame("response.output_item.done", {
+    output_index: 1,
+    item: { id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hi there" }] },
+  }),
   frame("response.completed", {
     response: { id: "resp_1", status: "completed", usage: { input_tokens: 12, output_tokens: 4, total_tokens: 16 } },
   }),

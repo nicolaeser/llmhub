@@ -80,8 +80,10 @@ function codeText(code: string): string {
 }
 
 export function toolErrorText(err: unknown): { code: string; text: string } {
-  if (err instanceof ToolTimeout) return { code: "TIMEOUT", text: `TIMEOUT: The read tool took longer than ${SYSTEM_TOOL_TIMEOUT_MS / 1000} seconds.` };
-  if (err instanceof ToolCancelled) return { code: "CANCELLED", text: "CANCELLED: The request ended before the tool started. Nothing was changed." };
+  if (err instanceof ToolTimeout)
+    return { code: "TIMEOUT", text: `TIMEOUT: The read tool took longer than ${SYSTEM_TOOL_TIMEOUT_MS / 1000} seconds.` };
+  if (err instanceof ToolCancelled)
+    return { code: "CANCELLED", text: "CANCELLED: The request ended before the tool started. Nothing was changed." };
   if (err instanceof ApiProblem) return { code: err.code, text: `${err.code}: ${err.message}` };
   if (err instanceof AuthError) return { code: err.code, text: codeText(err.code) };
   if (err instanceof GateError) return { code: err.code, text: `${err.code}: ${err.message}` };

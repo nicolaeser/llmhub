@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { gateRequest } from "@/lib/gateway/access/gate";
@@ -19,7 +19,7 @@ import type { OAuthTokenSet } from "@/types/oauth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage", "mcp:connect"];
 const REDIRECT = "http://127.0.0.1/callback";
@@ -86,7 +86,12 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     const resource = `${issuer}/api/v1/mcp/${shared.id}`;
 
     const registered = await registerClient(
-      { client_name: "IT client", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" },
+      {
+        client_name: "IT client",
+        redirect_uris: [REDIRECT],
+        grant_types: ["authorization_code", "refresh_token"],
+        token_endpoint_auth_method: "none",
+      },
       uniqueName("ip"),
     );
     clientId = registered.client_id;
@@ -157,7 +162,10 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
 
     const exchange = { grant_type: "authorization_code", client_id: clientId, code, redirect_uri: "http://127.0.0.1:43123/callback" };
     await assert.rejects(tokenRequest({ ...exchange, code_verifier: pkce().verifier }), oauthFailure("invalid_grant"));
-    await assert.rejects(tokenRequest({ ...exchange, code_verifier: verifier, resource: `${issuer}/api/v1/mcp` }), oauthFailure("invalid_target"));
+    await assert.rejects(
+      tokenRequest({ ...exchange, code_verifier: verifier, resource: `${issuer}/api/v1/mcp` }),
+      oauthFailure("invalid_target"),
+    );
     await assert.rejects(tokenRequest({ ...exchange, client_id: "lho_client_other", code_verifier: verifier }), oauthFailure("invalid_client"));
     const tokens: OAuthTokenSet = await tokenRequest({ ...exchange, code_verifier: verifier, resource });
     assert.match(tokens.access_token, /^lho_at_/);
@@ -182,9 +190,15 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     await assert.rejects(authenticateBearer(tokens.access_token, "subscription", `/api/v1/mcp/${shared.id}`), unauthorized);
 
     const apps = await runAsPrincipal(admin, () => loadConnectedApps());
-    assert.deepEqual(apps.grants.map((row) => [row.id, row.own, row.servers.map((server) => server.access)]), [[grant.id, true, ["read"]]]);
+    assert.deepEqual(
+      apps.grants.map((row) => [row.id, row.own, row.servers.map((server) => server.access)]),
+      [[grant.id, true, ["read"]]],
+    );
     assert.deepEqual((await runAsPrincipal(viewer, () => loadConnectedApps())).grants, []);
-    await assert.rejects(runAsPrincipal(viewer, () => revokeConnectedApp(grant.id)), failsWith("OAUTH_GRANT_NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(viewer, () => revokeConnectedApp(grant.id)),
+      failsWith("OAUTH_GRANT_NOT_FOUND"),
+    );
 
     await assert.rejects(tokenRequest({ ...exchange, code_verifier: verifier }), oauthFailure("invalid_grant"));
     assert.equal(await db.orm.public.OAuthGrant.where({ id: grant.id }).first(), null);
@@ -224,7 +238,13 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
         approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: server.id, access }], lifetimeDays: 1 }),
       );
       const code = new URL(redirect).searchParams.get("code") ?? "";
-      return tokenRequest({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: "http://127.0.0.1:43123/callback" });
+      return tokenRequest({
+        grant_type: "authorization_code",
+        client_id: clientId,
+        code,
+        code_verifier: verifier,
+        redirect_uri: "http://127.0.0.1:43123/callback",
+      });
     }
 
     const first = await connect();
@@ -277,7 +297,10 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
     const deniedId = denied.kind === "consent" ? denied.requestId : "";
     const { redirect } = await runAsPrincipal(admin, () => denyConsent(deniedId));
     assert.equal(new URL(redirect).searchParams.get("error"), "access_denied");
-    await assert.rejects(runAsPrincipal(admin, () => loadConsent(deniedId)), failsWith("OAUTH_REQUEST_EXPIRED"));
+    await assert.rejects(
+      runAsPrincipal(admin, () => loadConsent(deniedId)),
+      failsWith("OAUTH_REQUEST_EXPIRED"),
+    );
 
     await db.orm.public.OAuthClient.where({ id: clientId }).updateAndCount({ lastUsedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) });
     await pruneOAuth();
@@ -300,12 +323,22 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     const admin = sessionOf(user, { permissions: MANAGER });
     await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const store = (orgId: string, name: string) =>
-      db.orm.public.VectorStore.create({ id: `vs_${uniqueName("kb").replace(/-/g, "")}`, orgId, name, embeddingModel: "text-embedding-3-small" });
+      db.orm.public.VectorStore.create({
+        id: `vs_${uniqueName("kb").replace(/-/g, "")}`,
+        orgId,
+        name,
+        embeddingModel: "text-embedding-3-small",
+      });
     const [handbook, wiki, foreign] = await Promise.all([store(org.id, "Handbook"), store(org.id, "Wiki"), store(foreignOrg.id, "Foreign")]);
     const issuer = oauthIssuer();
     const resource = `${issuer}/api/v1/mcpkb/${handbook.id}`;
     const registered = await registerClient(
-      { client_name: "KB client", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" },
+      {
+        client_name: "KB client",
+        redirect_uris: [REDIRECT],
+        grant_types: ["authorization_code", "refresh_token"],
+        token_endpoint_auth_method: "none",
+      },
       uniqueName("ip"),
     );
     clientId = registered.client_id;
@@ -317,7 +350,9 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     const foreignOffer = await runAsPrincipal(admin, () => loadConsentServers({ requestId: foreignId, target: { kind: "self" } }));
     assert.deepEqual(foreignOffer, { server: null, readiness: null, knowledgeBases: [], locked: true });
     await assert.rejects(
-      runAsPrincipal(admin, () => approveConsent({ requestId: foreignId, target: { kind: "self" }, servers: [], knowledgeBases: [foreign.id], lifetimeDays: 1 })),
+      runAsPrincipal(admin, () =>
+        approveConsent({ requestId: foreignId, target: { kind: "self" }, servers: [], knowledgeBases: [foreign.id], lifetimeDays: 1 }),
+      ),
       failsWith("VALIDATION"),
     );
 
@@ -329,7 +364,10 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
     assert.equal(offered.locked, true);
     assert.equal(offered.server, null);
-    assert.deepEqual(offered.knowledgeBases.map((base) => base.id), [handbook.id]);
+    assert.deepEqual(
+      offered.knowledgeBases.map((base) => base.id),
+      [handbook.id],
+    );
     const approve = (input: Record<string, unknown>) =>
       runAsPrincipal(admin, () => approveConsent({ requestId, target: { kind: "self" }, servers: [], lifetimeDays: 1, ...input }));
     await assert.rejects(approve({ knowledgeBases: [] }), failsWith("OAUTH_KNOWLEDGE_REQUIRED"));
@@ -357,7 +395,10 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     await assert.rejects(bearer(`/api/v1/mcp/${server.id}`, tokens.access_token), unauthorized);
 
     const apps = await runAsPrincipal(admin, () => loadConnectedApps());
-    assert.deepEqual(apps.grants.map((row) => row.knowledgeBases), [[{ id: handbook.id, name: "Handbook" }]]);
+    assert.deepEqual(
+      apps.grants.map((row) => row.knowledgeBases),
+      [[{ id: handbook.id, name: "Handbook" }]],
+    );
   } finally {
     await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
     await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();

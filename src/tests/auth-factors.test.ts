@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
 import { digest, keyedDigest, open, seal } from "@/lib/crypto";
-import {
-  RECOVERY_CODE_COUNT,
-  newRecoveryCodes,
-  normalizeRecoveryCode,
-  recoveryCodeHash,
-} from "@/lib/auth/recovery-codes";
+import { RECOVERY_CODE_COUNT, newRecoveryCodes, normalizeRecoveryCode, recoveryCodeHash } from "@/lib/auth/recovery-codes";
 import { matchTotp, newTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/auth/totp";
 
 const generator = new TOTP({

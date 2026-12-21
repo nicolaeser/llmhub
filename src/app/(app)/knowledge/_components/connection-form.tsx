@@ -1,20 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Description,
-  Input,
-  Label,
-  ListBox,
-  Select,
-  Spinner,
-  Switch,
-  TextField,
-  toast,
-} from "@heroui/react";
+import { Alert, Button, Card, Description, Input, Label, ListBox, Select, Spinner, Switch, TextField, toast } from "@heroui/react";
 import { Save } from "lucide-react";
 import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
@@ -59,7 +46,14 @@ const FIELDS: Record<ConnectionProvider, readonly FieldSpec[]> = {
   git: [
     { key: "flavor", kind: "select", options: ["github", "gitlab"], initial: "github" },
     { key: "baseUrl", kind: "url" },
-    { key: "appType", kind: "select", options: ["github_app", "oauth_app"], initial: "github_app", modes: SIGN_IN, when: (config) => config.flavor !== "gitlab" },
+    {
+      key: "appType",
+      kind: "select",
+      options: ["github_app", "oauth_app"],
+      initial: "github_app",
+      modes: SIGN_IN,
+      when: (config) => config.flavor !== "gitlab",
+    },
     { key: "clientId", kind: "text", required: true, modes: SIGN_IN },
   ],
   google_drive: [
@@ -189,7 +183,11 @@ export default function ConnectionForm({
     fields.some((field) => requiredField(field, mode, config) && !config[field.key]?.trim()) ||
     thumbprintMissing ||
     (!keepsSecret && secretFields.some((field) => !secret[field]?.trim()));
-  const modeChoices = modes.map((id) => ({ id, label: t("form.mode", { mode: id, provider }), hint: t("form.modeHint", { mode: id, provider }) }));
+  const modeChoices = modes.map((id) => ({
+    id,
+    label: t("form.mode", { mode: id, provider }),
+    hint: t("form.modeHint", { mode: id, provider }),
+  }));
 
   function chooseMode(next: ConnectionAuthMode) {
     setMode(next);
@@ -198,7 +196,13 @@ export default function ConnectionForm({
 
   function save() {
     start(async () => {
-      const shared = { name: name.trim(), config: { ...config, scopes: showScopes ? scopeList(scopesText) : [] }, secret, internal, authMode: mode };
+      const shared = {
+        name: name.trim(),
+        config: { ...config, scopes: showScopes ? scopeList(scopesText) : [] },
+        secret,
+        internal,
+        authMode: mode,
+      };
       const result = editing
         ? await updateKnowledgeConnectionAction({ id: editing.id, ...shared })
         : await createKnowledgeConnectionAction({ ...shared, provider, storeId });
@@ -225,7 +229,14 @@ export default function ConnectionForm({
         <Input autoComplete="off" placeholder={t("providers.name", { provider })} />
       </TextField>
       {modes.length > 1 ? (
-        <ChoiceCards label={t("form.authMode")} value={mode} options={modeChoices} onChange={chooseMode} isDisabled={pending} columns={modes.length === 3 ? 3 : 2} />
+        <ChoiceCards
+          label={t("form.authMode")}
+          value={mode}
+          options={modeChoices}
+          onChange={chooseMode}
+          isDisabled={pending}
+          columns={modes.length === 3 ? 3 : 2}
+        />
       ) : null}
       {fields.length ? (
         <div className="grid gap-4 sm:grid-cols-2">

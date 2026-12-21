@@ -67,14 +67,7 @@ export async function insertChunks(session: VectorSession, key: FileKey, dims: n
     );
     await session.query(
       insertLexicalSql(batch.length),
-      batch.flatMap((chunk) => [
-        chunk.chunkId,
-        key.storeId,
-        key.fileId,
-        chunk.length,
-        termInts(chunk.hashes),
-        Array.from(chunk.freqs),
-      ]),
+      batch.flatMap((chunk) => [chunk.chunkId, key.storeId, key.fileId, chunk.length, termInts(chunk.hashes), Array.from(chunk.freqs)]),
     );
   }
 }
@@ -102,19 +95,14 @@ async function mainFileMatches(key: FileKey, expected: MirrorExpectation, writte
   const file = await db.orm.public.VectorStoreFile.where(key).select("status", "indexedAt", "chunkCount").first();
   return Boolean(
     file &&
-      file.status === "completed" &&
-      (file.indexedAt?.getTime() ?? 0) === expected.stamp &&
-      file.chunkCount === written &&
-      expected.chunkCount === written,
+    file.status === "completed" &&
+    (file.indexedAt?.getTime() ?? 0) === expected.stamp &&
+    file.chunkCount === written &&
+    expected.chunkCount === written,
   );
 }
 
-export async function mirrorFile(
-  runtime: VectorRuntime,
-  file: FileKey,
-  dims: number,
-  expected: MirrorExpectation | null,
-): Promise<number> {
+export async function mirrorFile(runtime: VectorRuntime, file: FileKey, dims: number, expected: MirrorExpectation | null): Promise<number> {
   const key = { storeId: file.storeId, fileId: file.fileId };
   await ensureDims(runtime, dims);
   return runtime.db.transaction(async (session) => {
@@ -162,12 +150,7 @@ export async function confirmFiles(runtime: VectorRuntime, storeId: string, file
     const matching = files.filter((file) => {
       const left = vectorIds.get(file.fileId);
       const right = mainIds.get(file.fileId);
-      return (
-        Boolean(left && right) &&
-        left!.size === file.chunkCount &&
-        left!.size === right!.size &&
-        [...left!].every((id) => right!.has(id))
-      );
+      return Boolean(left && right) && left!.size === file.chunkCount && left!.size === right!.size && [...left!].every((id) => right!.has(id));
     });
     if (!matching.length) return new Set<string>();
     const updated = await session.query(CONFIRM_FILES_SQL, [

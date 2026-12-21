@@ -11,21 +11,9 @@ import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import { assertApiStorageRoom, pendingAttachBytes } from "@/lib/rag/limits";
 import { rankingOptions } from "@/lib/rag/rank";
 import { storeOwner } from "@/lib/rag/scope";
-import {
-  attachFiles,
-  createVectorStore,
-  deleteVectorStore,
-  ingestSnapshot,
-  storesJson,
-  vectorDefaults,
-} from "@/lib/rag/stores";
+import { attachFiles, createVectorStore, deleteVectorStore, ingestSnapshot, storesJson, vectorDefaults } from "@/lib/rag/stores";
 import type { ZodType, z } from "zod";
-import type {
-  attachFileSchema,
-  createVectorStoreSchema,
-  fileBatchSchema,
-  searchVectorStoreSchema,
-} from "@/schemas/rag";
+import type { attachFileSchema, createVectorStoreSchema, fileBatchSchema, searchVectorStoreSchema } from "@/schemas/rag";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { FileAttachRequest, SearchRequest, SearchableStore, VectorStoreRow } from "@/types/rag";
 
@@ -92,20 +80,14 @@ export async function allowCallerModels(
   }
 }
 
-export async function createStoreFor(
-  principal: Principal,
-  body: z.infer<typeof createVectorStoreSchema>,
-): Promise<JsonMap> {
+export async function createStoreFor(principal: Principal, body: z.infer<typeof createVectorStoreSchema>): Promise<JsonMap> {
   await assertKnowledgeEnabled(principal.orgId || null);
   const defaults = await vectorDefaults();
   const embeddingModel = body.embedding_model || defaults.embedding_model;
   if (!embeddingModel) {
-    throw new GateError(
-      400,
-      "missing_required_parameter",
-      "embedding_model is required because no default embedding model is configured",
-      { param: "embedding_model" },
-    );
+    throw new GateError(400, "missing_required_parameter", "embedding_model is required because no default embedding model is configured", {
+      param: "embedding_model",
+    });
   }
   await allowCallerModels(principal, {
     embedding_model: body.embedding_model,
@@ -131,7 +113,12 @@ export async function createStoreFor(
   });
   if (body.file_ids?.length) {
     try {
-      await attachFor(principal, store, body.file_ids.map((fileId) => ({ fileId, chunk, attributes: {} })), "");
+      await attachFor(
+        principal,
+        store,
+        body.file_ids.map((fileId) => ({ fileId, chunk, attributes: {} })),
+        "",
+      );
     } catch (err) {
       await deleteVectorStore(store.id);
       throw err;
@@ -141,7 +128,13 @@ export async function createStoreFor(
 }
 
 export async function attachFor(principal: Principal, store: VectorStoreRow, files: FileAttachRequest[], batchId: string) {
-  await assertApiStorageRoom(store, await pendingAttachBytes(store.id, files.map((file) => file.fileId)));
+  await assertApiStorageRoom(
+    store,
+    await pendingAttachBytes(
+      store.id,
+      files.map((file) => file.fileId),
+    ),
+  );
   const rows = await attachFiles({
     store,
     fileOwner: ownerId(principal),

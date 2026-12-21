@@ -243,9 +243,7 @@ function AccessBody({
       {text.level(server.defaultAccess)}
     </Chip>
   );
-  const defaultOrigin = (
-    <span className="text-sm text-muted">{t("panel.defaultOrigin", { own: mode.kind === "platform" ? "yes" : "no" })}</span>
-  );
+  const defaultOrigin = <span className="text-sm text-muted">{t("panel.defaultOrigin", { own: mode.kind === "platform" ? "yes" : "no" })}</span>;
   const defaultAction =
     mode.kind === "platform" ? (
       <div className="flex justify-end">

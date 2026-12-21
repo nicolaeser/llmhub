@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SyncError, createSyncHttp, retryAfterMs } from "@/lib/rag/sync/http";
 import { globMatches, pathSelected, syncableName } from "@/lib/rag/sync/files";
 import { parseXml, xmlText } from "@/lib/rag/sync/xml";
@@ -24,7 +24,13 @@ function codeOf(err: unknown): string {
 test("private and metadata addresses are refused before any request unless the connection is internal", async () => {
   const { transport, calls } = transportOf(() => new Response("ok"));
   const http = createSyncHttp({ transport, internal: false, signal: new AbortController().signal });
-  for (const url of ["http://127.0.0.1:9000/x", "https://10.0.0.5/x", "https://169.254.169.254/latest", "https://localhost/x", "http://example.com/x"]) {
+  for (const url of [
+    "http://127.0.0.1:9000/x",
+    "https://10.0.0.5/x",
+    "https://169.254.169.254/latest",
+    "https://localhost/x",
+    "http://example.com/x",
+  ]) {
     await assert.rejects(http.request(url), (err) => codeOf(err) === "CONNECTION_URL_BLOCKED", url);
   }
   assert.equal(calls.length, 0);
@@ -35,8 +41,10 @@ test("private and metadata addresses are refused before any request unless the c
 
 test("redirects are re-checked and drop credentials when they leave the origin", async () => {
   const { transport, calls } = transportOf((call) => {
-    if (call.url === "https://api.example.com/start") return new Response(null, { status: 302, headers: { location: "https://cdn.example.net/file" } });
-    if (call.url === "https://api.example.com/inside") return new Response(null, { status: 302, headers: { location: "http://192.168.1.10/file" } });
+    if (call.url === "https://api.example.com/start")
+      return new Response(null, { status: 302, headers: { location: "https://cdn.example.net/file" } });
+    if (call.url === "https://api.example.com/inside")
+      return new Response(null, { status: 302, headers: { location: "http://192.168.1.10/file" } });
     return new Response("payload");
   });
   const http = createSyncHttp({ transport, internal: false, signal: new AbortController().signal });
@@ -59,7 +67,12 @@ test("429 and 5xx answers back off by Retry-After and then fail with a mapped co
   assert.deepEqual(waits, [2000, 2000]);
 
   const always = transportOf(() => new Response("no", { status: 503 }));
-  const failing = createSyncHttp({ transport: always.transport, internal: false, signal: new AbortController().signal, wait: async () => undefined });
+  const failing = createSyncHttp({
+    transport: always.transport,
+    internal: false,
+    signal: new AbortController().signal,
+    wait: async () => undefined,
+  });
   await assert.rejects(failing.request("https://api.example.com/x"), (err) => codeOf(err) === "CONNECTION_UNREACHABLE");
   assert.equal(always.calls.length, 4);
   assert.equal(retryAfterMs("Wed, 01 Dec 2026 10:00:10 GMT", Date.parse("2026-12-01T10:00:00Z")), 10_000);
@@ -72,7 +85,10 @@ test("status codes map to sync errors and responses are size capped", async () =
     return new Response("x".repeat(2048));
   });
   const http = createSyncHttp({ transport, internal: false, signal: new AbortController().signal });
-  await assert.rejects(http.request("https://api.example.com/auth"), (err) => err instanceof SyncError && err.code === "CONNECTION_REJECTED" && err.status === 401);
+  await assert.rejects(
+    http.request("https://api.example.com/auth"),
+    (err) => err instanceof SyncError && err.code === "CONNECTION_REJECTED" && err.status === 401,
+  );
   await assert.rejects(http.request("https://api.example.com/missing"), (err) => codeOf(err) === "SYNC_NOT_FOUND");
   await assert.rejects(http.request("https://api.example.com/big", { maxBytes: 1024 }), (err) => codeOf(err) === "SYNC_TOO_LARGE");
 });
@@ -111,9 +127,17 @@ test("globs match by name anywhere or by path from the source root without backt
 });
 
 test("the XML reader parses namespaced documents and refuses DTDs and entity declarations", () => {
-  const root = parseXml('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/a%20b.md</d:href><![CDATA[x]]><!-- c --></d:response></d:multistatus>');
+  const root = parseXml(
+    '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/a%20b.md</d:href><![CDATA[x]]><!-- c --></d:response></d:multistatus>',
+  );
   assert.equal(xmlText(root, "multistatus", "response", "href"), "/a%20b.md");
-  assert.throws(() => parseXml('<!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'), (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID");
-  assert.throws(() => parseXml("<a><b></a>"), (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID");
+  assert.throws(
+    () => parseXml('<!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'),
+    (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID",
+  );
+  assert.throws(
+    () => parseXml("<a><b></a>"),
+    (err) => codeOf(err) === "CONNECTION_RESPONSE_INVALID",
+  );
   assert.equal(xmlText(parseXml("<a>&lt;b&gt; &amp; &#228;</a>"), "a"), "<b> & ä");
 });

@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { MCP_PROTOCOL_VERSION } from "@/lib/mcp/client";
 import { answerMcp, INVALID_PARAMS } from "@/lib/mcp/endpoint";
 import { mcpEndpointPath, mcpMessagesPath } from "@/lib/mcp/endpoint-paths";
@@ -24,7 +24,10 @@ const principal = {
 } as unknown as Principal;
 
 function tokenPrincipal(storeIds: string[]): Principal {
-  return { ...principal, key: { token_id: "key2", project_id: "", kind: "mcp", knowledge_store_ids: storeIds, mcp_server_ids: [] } } as unknown as Principal;
+  return {
+    ...principal,
+    key: { token_id: "key2", project_id: "", kind: "mcp", knowledge_store_ids: storeIds, mcp_server_ids: [] },
+  } as unknown as Principal;
 }
 
 const META = {
@@ -262,7 +265,14 @@ test("discovery lists one entry per server and per readable knowledge base plus 
     { id: "pets2", name: "pets-2", title: "Pets!", description: "", tools: 1, path: "/api/v1/mcp/pets2" },
     { id: "vs_a", name: "kb-handbook", title: "Handbook", description: "Company handbook.", tools: KB_TOOL_COUNT, path: "/api/v1/mcpkb/vs_a" },
     { id: "vs_b", name: "kb-team-wiki", title: "Team Wiki", description: "Engineering wiki.", tools: KB_TOOL_COUNT, path: "/api/v1/mcpkb/vs_b" },
-    { id: "knowledge", name: "knowledge", title: "Knowledge bases", description: "Handbook, Team Wiki", tools: KB_TOOL_COUNT, path: "/api/v1/mcpkb" },
+    {
+      id: "knowledge",
+      name: "knowledge",
+      title: "Knowledge bases",
+      description: "Handbook, Team Wiki",
+      tools: KB_TOOL_COUNT,
+      path: "/api/v1/mcpkb",
+    },
   ]);
 
   catalog([PETS]);

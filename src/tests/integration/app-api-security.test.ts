@@ -1,6 +1,6 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -16,8 +16,8 @@ import { appCall as call, signedInWithRole } from "./support/app-api";
 import { closeDatabase, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 
-before(ensureSystemCatalog);
-after(closeDatabase);
+beforeAll(ensureSystemCatalog);
+afterAll(closeDatabase);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -42,9 +42,7 @@ test("without providers:read the app's logs and log export hold no provider or C
       auditIds.push(row.id);
     }
     const ownRows = (value: unknown) =>
-      ((value as { audit: { id: string; objectType: string }[] }).audit ?? []).filter((row) =>
-        auditIds.includes(row.id),
-      );
+      ((value as { audit: { id: string; objectType: string }[] }).audit ?? []).filter((row) => auditIds.includes(row.id));
 
     const limited = await call(logsGet, { token: plain.token, search: `?from=${encodeURIComponent(since)}` });
     assert.equal(limited.status, 200);
@@ -163,11 +161,7 @@ test("a key that meters a Connect share refuses rotate, delete and binding over 
   try {
     const org = await data.org();
     const project = await data.project(org.id);
-    const manager = await signedInWithRole(
-      data,
-      ["keys:read", "keys:read-all", "keys:manage", "tenancy:read", "tenancy:manage"],
-      roles,
-    );
+    const manager = await signedInWithRole(data, ["keys:read", "keys:read-all", "keys:manage", "tenancy:read", "tenancy:manage"], roles);
     const label = uniqueName("share");
     const shareKey = await db.orm.public.VirtualKey.create({
       hash: uniqueName("hash"),

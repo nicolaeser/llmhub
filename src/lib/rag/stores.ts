@@ -297,10 +297,7 @@ export async function listStores(principal: Principal, query: ListQuery): Promis
   return listPage(await storesJson(page), rows.length > query.limit);
 }
 
-export async function listStoreFiles(
-  storeId: string,
-  query: ListQuery & { status: string | null; batchId?: string },
-): Promise<JsonMap> {
+export async function listStoreFiles(storeId: string, query: ListQuery & { status: string | null; batchId?: string }): Promise<JsonMap> {
   const backwards = Boolean(query.before && !query.after);
   const order = backwards ? flip(query.order) : query.order;
   const cursor = query.after ?? query.before;
@@ -515,9 +512,7 @@ export async function updateFileAttributes(row: VectorStoreFileRow, attributes: 
 export async function detachFile(storeId: string, fileId: string): Promise<boolean> {
   const deleted = await db.orm.public.VectorStoreFile.where({ storeId, fileId }).deleteAndCount();
   evictFiles(storeId, [fileId]);
-  await dropFileVectors(storeId, [fileId]).catch((err) =>
-    logger.warn("rag.vector_drop_failed", { storeId, fileId, ...errorFields(err) }),
-  );
+  await dropFileVectors(storeId, [fileId]).catch((err) => logger.warn("rag.vector_drop_failed", { storeId, fileId, ...errorFields(err) }));
   return deleted > 0;
 }
 
@@ -555,13 +550,7 @@ export async function batchJson(storeId: string, batchId: string): Promise<JsonM
     if (first && (!createdAt || first < createdAt)) createdAt = first;
   }
   const status =
-    counts.in_progress > 0
-      ? "in_progress"
-      : counts.cancelled > 0
-        ? "cancelled"
-        : counts.failed === counts.total
-          ? "failed"
-          : "completed";
+    counts.in_progress > 0 ? "in_progress" : counts.cancelled > 0 ? "cancelled" : counts.failed === counts.total ? "failed" : "completed";
   return {
     id: batchId,
     object: "vector_store.file_batch",

@@ -3,15 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { open, seal } from "@/lib/crypto";
 import { staticAuth } from "@/lib/mcp/client";
 import { McpError } from "@/lib/mcp/errors";
-import {
-  MCP_OAUTH_FATAL_ERRORS,
-  discoverOAuth,
-  manualClient,
-  mergeScopes,
-  openClient,
-  sealClient,
-  tokenRequest,
-} from "@/lib/mcp/oauth";
+import { MCP_OAUTH_FATAL_ERRORS, discoverOAuth, manualClient, mergeScopes, openClient, sealClient, tokenRequest } from "@/lib/mcp/oauth";
 import {
   claimLogin,
   loginLabel,
@@ -95,7 +87,11 @@ export function hostedAuth(server: HostedAuthSource): McpHostedAuth {
   if (server.authType === "basic" && server.spec?.session) {
     const secret = server.authSecret ? open(server.authSecret) : "";
     if (!secret || !server.authHeader) return { headers: {}, query: {} };
-    return { headers: {}, query: {}, login: { username: server.authHeader, password: secret, key: sessionKey(server, server.authHeader, server.authSecret ?? "") } };
+    return {
+      headers: {},
+      query: {},
+      login: { username: server.authHeader, password: secret, key: sessionKey(server, server.authHeader, server.authSecret ?? "") },
+    };
   }
   if (server.authType === "query") {
     const secret = server.authSecret ? open(server.authSecret) : "";
@@ -104,10 +100,7 @@ export function hostedAuth(server: HostedAuthSource): McpHostedAuth {
   return { headers: authHeaders(server), query: {} };
 }
 
-export function withQueryAuth(
-  fetch: McpFetch,
-  server: Pick<McpServerRecord, "url" | "authType" | "authHeader" | "authSecret">,
-): McpFetch {
+export function withQueryAuth(fetch: McpFetch, server: Pick<McpServerRecord, "url" | "authType" | "authHeader" | "authSecret">): McpFetch {
   const entries = Object.entries(hostedAuth(server).query);
   const origin = URL.canParse(server.url) ? new URL(server.url).origin : "";
   if (!entries.length || !origin) return fetch;

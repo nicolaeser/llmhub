@@ -23,7 +23,11 @@ function startsWith(bytes: Buffer, signature: number[], offset = 0): boolean {
 }
 
 function ascii(bytes: Buffer, text: string, offset = 0): boolean {
-  return startsWith(bytes, [...text].map((char) => char.charCodeAt(0)), offset);
+  return startsWith(
+    bytes,
+    [...text].map((char) => char.charCodeAt(0)),
+    offset,
+  );
 }
 
 export function sniffAttachmentType(bytes: Buffer): string | null {
@@ -122,7 +126,10 @@ function walk(value: unknown, budget: Budget, depth: number): unknown {
   return out ?? value;
 }
 
-export function extractAttachments(request: unknown, response: unknown): {
+export function extractAttachments(
+  request: unknown,
+  response: unknown,
+): {
   request: unknown;
   response: unknown;
   files: ExtractedAttachment[];

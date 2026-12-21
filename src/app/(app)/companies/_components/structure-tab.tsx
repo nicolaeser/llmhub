@@ -75,10 +75,9 @@ export default function StructureTab({
       group.team.rpmLimit > 0 ? t("rpm", { value: group.team.rpmLimit }) : "",
       group.team.tpmLimit > 0 ? t("tpm", { value: group.team.tpmLimit }) : "",
     ].filter(Boolean);
-    return format.list(
-      [t("projectCount", { count: group.projects.length }), t("memberCount", { count: group.members }), ...limits],
-      { type: "unit" },
-    );
+    return format.list([t("projectCount", { count: group.projects.length }), t("memberCount", { count: group.members }), ...limits], {
+      type: "unit",
+    });
   }
 
   function pauseChip(kind: "team" | "project", id: string) {
@@ -91,10 +90,7 @@ export default function StructureTab({
       capped: project.budget.maxBudget > 0,
       paused: isPaused(project, now),
     });
-    const detail = [
-      project.owner,
-      flags.canCreateKeys || data.canSeeKeys ? t("keys", { count: keyCount(project.id) }) : "",
-    ].filter(Boolean);
+    const detail = [project.owner, flags.canCreateKeys || data.canSeeKeys ? t("keys", { count: keyCount(project.id) }) : ""].filter(Boolean);
     return (
       <li
         key={project.id}
@@ -108,9 +104,7 @@ export default function StructureTab({
               {project.alias}
               {pauseChip("project", project.id)}
             </p>
-            {detail.length ? (
-              <p className="text-xs break-words text-muted">{format.list(detail, { type: "unit" })}</p>
-            ) : null}
+            {detail.length ? <p className="text-xs break-words text-muted">{format.list(detail, { type: "unit" })}</p> : null}
           </div>
           <div className="w-full sm:w-56">
             <SpendMeter budget={project.budget} label={t("usage", { alias: project.alias })} />
@@ -157,10 +151,7 @@ export default function StructureTab({
               <li key={team?.id ?? "none"}>
                 <Card className="gap-2">
                   {team ? (
-                    <div
-                      id={`node-team:${team.id}`}
-                      className={`flex items-start gap-3 rounded-xl px-2 py-1 ${highlight("team", team.id)}`}
-                    >
+                    <div id={`node-team:${team.id}`} className={`flex items-start gap-3 rounded-xl px-2 py-1 ${highlight("team", team.id)}`}>
                       <IconTile icon={Users} size="sm" />
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2">
                         <div className="min-w-0 flex-1 basis-48">

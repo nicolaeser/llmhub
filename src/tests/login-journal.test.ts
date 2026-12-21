@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { LOGIN_JOURNAL_KEEP, LoginJournal } from "@/lib/gateway/upstreams/login-journal";
 import type { LoginJournalEntry } from "@/types/providers";
 
@@ -53,7 +53,10 @@ test("the journal keeps the newest entries and skips one it cannot read", async 
     for (const stamp of [1_000, 2_000, 3_000, 4_000, 5_000]) await journal.record(entry("prov_2", stamp));
     const names = (await readdir(path.join(dir, "prov_2"))).sort();
     assert.equal(names.length, LOGIN_JOURNAL_KEEP);
-    assert.deepEqual(names.map((name) => Number(name.slice(0, 13))), [3_000, 4_000, 5_000]);
+    assert.deepEqual(
+      names.map((name) => Number(name.slice(0, 13))),
+      [3_000, 4_000, 5_000],
+    );
     await writeFile(path.join(dir, "prov_2", "0000000009000-00000000000000ff.login"), "enc1:broken", "utf8");
     assert.equal(await journal.latestStamp("prov_2"), 9_000);
     assert.equal((await journal.latest("prov_2"))?.refreshedAt, 5_000);

@@ -210,7 +210,9 @@ export function confluenceHtml(storage: string): string {
       return `<pre>${xmlEscape(code)}</pre>`;
     })
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_match, text: string) => xmlEscape(text))
-    .replace(/<ri:(?:page|attachment|blog-post)\b[^>]*ri:(?:content-title|filename)="([^"]*)"[^>]*\/?>/gi, (_match, title: string) => xmlEscape(decodeEntities(title)))
+    .replace(/<ri:(?:page|attachment|blog-post)\b[^>]*ri:(?:content-title|filename)="([^"]*)"[^>]*\/?>/gi, (_match, title: string) =>
+      xmlEscape(decodeEntities(title)),
+    )
     .replace(/<ri:user\b[^>]*\/?>/gi, "")
     .replace(/<\/?(?:ac|ri):[^>]*>/gi, " ");
   return removeUnsafeMarkup(translated);
@@ -280,14 +282,21 @@ function blockMarkdown(block: NotionBlock, depth: number, ordinal: number): stri
     case "toggle":
       return withChildren(`- ${text}`);
     case "quote":
-      return withChildren(text.split("\n").map((line) => `> ${line}`).join("\n"));
+      return withChildren(
+        text
+          .split("\n")
+          .map((line) => `> ${line}`)
+          .join("\n"),
+      );
     case "callout": {
       const icon = textOf(recordOf(data.icon).emoji);
       return withChildren(`> ${icon ? `${icon} ` : ""}${text}`);
     }
     case "code": {
       const language = textOf(data.language).replace(/[^\w+#-]/g, "");
-      return `\`\`\`${language}\n${listOf(data.rich_text).map((part) => textOf(part.plain_text)).join("")}\n\`\`\``;
+      return `\`\`\`${language}\n${listOf(data.rich_text)
+        .map((part) => textOf(part.plain_text))
+        .join("")}\n\`\`\``;
     }
     case "equation":
       return `$$${textOf(data.expression)}$$`;

@@ -92,7 +92,7 @@ const SUBSTITUTIONS: Readonly<Record<string, string>> = {
   "5": "s",
   "7": "t",
   "@": "a",
-  "$": "s",
+  $: "s",
   "!": "i",
 };
 
@@ -109,9 +109,7 @@ const digitsOf = (value: string) => value.replace(/[^0-9]/g, "");
 
 function isSequential(value: string): boolean {
   if (value.length < 3) return false;
-  return SEQUENCES.some(
-    (sequence) => sequence.includes(value) || [...sequence].reverse().join("").includes(value),
-  );
+  return SEQUENCES.some((sequence) => sequence.includes(value) || [...sequence].reverse().join("").includes(value));
 }
 
 function isRepeated(value: string): boolean {
@@ -144,16 +142,8 @@ function isGuessable(password: string): boolean {
   return letters.length <= 2 && (isSequential(digits) || isRepeated(digits));
 }
 
-export function passwordPolicyIssue(
-  password: string,
-  identifiers: readonly (string | null | undefined)[] = [],
-): PasswordPolicyCode | null {
-  if (
-    password.length < PASSWORD_MIN_LENGTH ||
-    password.length > PASSWORD_MAX_LENGTH ||
-    !/[a-zA-Z]/.test(password) ||
-    !/[0-9]/.test(password)
-  ) {
+export function passwordPolicyIssue(password: string, identifiers: readonly (string | null | undefined)[] = []): PasswordPolicyCode | null {
+  if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
     return "WEAK_PASSWORD";
   }
   if (isGuessable(password) || containsIdentifier(password, identifiers)) {

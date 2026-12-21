@@ -72,7 +72,9 @@ export async function loadSubscriptionKeyUsage(): Promise<SubscriptionKeyUsage> 
   const snapshots = (await readLimitSnapshots(undefined, at)).filter((snapshot) => snapshot.limits);
   const ids = snapshots.map((snapshot) => snapshot.id);
   const connections = ids.length
-    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+        .select("id", "kind")
+        .all()
     : [];
 
   const kinds = new Map(connections.map((connection) => [connection.id, connection.kind]));

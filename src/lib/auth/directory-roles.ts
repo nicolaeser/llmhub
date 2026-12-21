@@ -70,10 +70,7 @@ function roleProviderOf(provider: ProviderSettings): string | null {
   return providerName(provider) || null;
 }
 
-export async function appRoleManagers(
-  userIds?: readonly string[],
-  providers?: readonly ProviderSettings[],
-): Promise<Map<string, string>> {
+export async function appRoleManagers(userIds?: readonly string[], providers?: readonly ProviderSettings[]): Promise<Map<string, string>> {
   if (userIds && !userIds.length) return new Map();
   const known = providers ?? (await listProviders());
   if (!known.some(roleProviderOf)) return new Map();
@@ -101,10 +98,7 @@ export async function directoryManagement(userIds?: readonly string[]): Promise<
 }> {
   const providers = await listProviders();
   const policy = await currentLocalSignInPolicy(providers);
-  const [managedBy, linked] = await Promise.all([
-    appRoleManagers(userIds, providers),
-    providerLinkedUserIds(policy, userIds),
-  ]);
+  const [managedBy, linked] = await Promise.all([appRoleManagers(userIds, providers), providerLinkedUserIds(policy, userIds)]);
   return { managedBy, policy, linked };
 }
 
@@ -166,9 +160,7 @@ export async function syncScimRoles(userIds: readonly string[], ipAddress: strin
   const oidc = await scopeDirectorySettings(scope);
   if (!oidc.role_mappings.length) return;
   const candidates = db.orm.public.User.where((user) => user.id.in([...new Set(userIds)]));
-  const users = await (scope.orgId ? candidates.where({ orgId: scope.orgId }) : candidates)
-    .select("id", "isOwner", "roleId")
-    .all();
+  const users = await (scope.orgId ? candidates.where({ orgId: scope.orgId }) : candidates).select("id", "isOwner", "roleId").all();
   const managed = await appRoleManagedUserIds(users.map((user) => user.id));
   const source = scope.settings ? { id: scope.settings.id, orgId: scope.settings.orgId } : null;
   for (const user of users) {

@@ -52,7 +52,9 @@ async function currentKickoff(): Promise<WindowKickoffs> {
 }
 
 export async function currentRefreshCaps(): Promise<RefreshCaps> {
-  const rows = await db.orm.public.AccountRouting.where((row) => row.refreshCap.gt(0)).select("kind", "refreshCap").all();
+  const rows = await db.orm.public.AccountRouting.where((row) => row.refreshCap.gt(0))
+    .select("kind", "refreshCap")
+    .all();
   const caps: RefreshCaps = {};
   for (const row of rows) {
     if (pollsLimits(row.kind)) caps[row.kind] = row.refreshCap;
@@ -84,7 +86,10 @@ async function kickoffModels(): Promise<KickoffModels> {
   const kinds = signInKinds().filter(startsWindows);
   if (!kinds.length) return {};
   const rows = await db.orm.public.Deployment.where((route, { fns }) =>
-    fns.and(route.group.some({ enabled: true }), route.provider.some((provider) => provider.kind.in(kinds))),
+    fns.and(
+      route.group.some({ enabled: true }),
+      route.provider.some((provider) => provider.kind.in(kinds)),
+    ),
   )
     .select("groupAlias")
     .include("provider", (provider) => provider.select("kind"))
@@ -264,11 +269,7 @@ export async function loadAssignmentOptions() {
   return { options: await assignmentOptions() };
 }
 
-export async function saveAssignments(input: {
-  providerId: string;
-  restricted: boolean;
-  targets: AssignmentInput[];
-}) {
+export async function saveAssignments(input: { providerId: string; restricted: boolean; targets: AssignmentInput[] }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (!input.providerId) throw new Error("MISSING_ID");
   if (input.targets.length > MAX_TARGETS) throw new Error("VALIDATION");

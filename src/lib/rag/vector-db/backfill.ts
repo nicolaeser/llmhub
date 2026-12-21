@@ -105,9 +105,7 @@ async function mainPage(cursor: Cursor, storeId: string | null): Promise<MainFil
   const rows = await db.orm.public.VectorStoreFile.where({ status: "completed", storeId: storeId || undefined })
     .where((file, { fns }) =>
       fns.and(
-        ...(cursor
-          ? [fns.or(file.storeId.gt(cursor.storeId), fns.and(file.storeId.eq(cursor.storeId), file.fileId.gt(cursor.fileId)))]
-          : []),
+        ...(cursor ? [fns.or(file.storeId.gt(cursor.storeId), fns.and(file.storeId.eq(cursor.storeId), file.fileId.gt(cursor.fileId)))] : []),
       ),
     )
     .orderBy([(file) => file.storeId.asc(), (file) => file.fileId.asc()])
@@ -216,12 +214,7 @@ async function indexGap(runtime: VectorRuntime): Promise<number> {
 
 export async function backfillVectors(runtime: VectorRuntime, budget: ScanBudget): Promise<BackfillProgress> {
   const progress: BackfillProgress = { mirrored: 0, confirmed: 0, removed: 0 };
-  const result = await scanFiles(
-    runtime,
-    { storeId: null, cursor: parseCursor(await readMeta(runtime, BACKFILL_CURSOR)) },
-    budget,
-    progress,
-  );
+  const result = await scanFiles(runtime, { storeId: null, cursor: parseCursor(await readMeta(runtime, BACKFILL_CURSOR)) }, budget, progress);
   const work = (Number(await readMeta(runtime, PASS_WORK)) || 0) + progress.mirrored + progress.confirmed;
   await writeMeta(runtime, BACKFILL_CURSOR, result.cursor ? JSON.stringify(result.cursor) : "");
   await writeMeta(runtime, PASS_WORK, result.wrapped ? "0" : String(work));
@@ -269,11 +262,8 @@ export async function syncVectorIndex(runtime: VectorRuntime | null, now: Date =
     const confirmed = await confirmPending(runtime);
     const repaired: BackfillProgress = { mirrored: 0, confirmed: 0, removed: 0 };
     await reconcileDirtyStores(runtime, budget, repaired);
-    const progress = (await backfillDue(runtime, now))
-      ? await backfillVectors(runtime, budget)
-      : { mirrored: 0, confirmed: 0, removed: 0 };
-    const changed =
-      removed + confirmed + repaired.mirrored + repaired.confirmed + progress.mirrored + progress.confirmed;
+    const progress = (await backfillDue(runtime, now)) ? await backfillVectors(runtime, budget) : { mirrored: 0, confirmed: 0, removed: 0 };
+    const changed = removed + confirmed + repaired.mirrored + repaired.confirmed + progress.mirrored + progress.confirmed;
     if (changed) forgetVectorHealth();
     return changed;
   } catch (err) {

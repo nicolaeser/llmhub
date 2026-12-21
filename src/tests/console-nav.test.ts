@@ -4,7 +4,7 @@ import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { canOpen, canSee, homePath, NAV, navItemFor, platformOnlyPath, visibleNav } from "@/app/(app)/_components/nav-data";
 import { WORKSPACE_COOKIE } from "@/lib/auth/workspace-cookie";
@@ -161,7 +161,20 @@ test("platform-only paths are exactly the pages without a company entry", () => 
   for (const href of ["/settings", "/users", "/providers", "/models", "/providers/health", "/settings/x"]) {
     assert.equal(platformOnlyPath(href), true, href);
   }
-  for (const href of ["/overview", "/chat", "/companies", "/keys", "/guardrails", "/knowledge", "/mcp", "/usage", "/logs", "/developer", "/account", "/modelsx"]) {
+  for (const href of [
+    "/overview",
+    "/chat",
+    "/companies",
+    "/keys",
+    "/guardrails",
+    "/knowledge",
+    "/mcp",
+    "/usage",
+    "/logs",
+    "/developer",
+    "/account",
+    "/modelsx",
+  ]) {
     assert.equal(platformOnlyPath(href), false, href);
   }
   const companyHrefs = new Set(hrefs("company"));
@@ -250,9 +263,7 @@ test("retired console paths redirect to the tab that replaced them", async () =>
   assert.deepEqual(movedTab?.has, [{ type: "query", key: "tab", value: "templates" }]);
   const providerTab = (tab: string) =>
     redirects.find(
-      (rule) =>
-        rule.source === "/providers" &&
-        rule.has?.some((item) => item.type === "query" && item.key === "tab" && item.value === tab),
+      (rule) => rule.source === "/providers" && rule.has?.some((item) => item.type === "query" && item.key === "tab" && item.value === tab),
     )?.destination;
   assert.equal(providerTab("usage"), "/providers?tab=subscriptions");
   assert.equal(providerTab("links"), "/providers?tab=subscriptions&links=open");
@@ -267,7 +278,10 @@ test("retired console paths redirect to the tab that replaced them", async () =>
     if (rule.has) continue;
     assert.equal(existsSync(path.join(root, "src/app/(app)", rule.source, "page.tsx")), false, rule.source);
   }
-  assert.equal(redirects.some((rule) => rule.source === "/"), false);
+  assert.equal(
+    redirects.some((rule) => rule.source === "/"),
+    false,
+  );
 });
 
 test("the sidebar brand links to the scope-aware console home", () => {
@@ -306,7 +320,11 @@ test("the console keeps a short navigation in each scope", () => {
   for (const scope of ["platform", "company"] as const) {
     const home = visibleNav(permissions, scope)[0];
     assert.equal(home?.untitled, true, scope);
-    assert.deepEqual(home?.items.map((item) => item.href), ["/overview", "/chat"], scope);
+    assert.deepEqual(
+      home?.items.map((item) => item.href),
+      ["/overview", "/chat"],
+      scope,
+    );
   }
 });
 

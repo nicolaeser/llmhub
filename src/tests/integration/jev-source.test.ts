@@ -3,7 +3,7 @@ import dns from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { syncBuiltinESMExports } from "node:module";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptJevSource, JEV_SOURCE_ADOPTED } from "@/lib/bootstrap/jev-source";
@@ -50,7 +50,7 @@ let origin = "";
 let closedOrigin = "";
 const realLookup = dns.lookup;
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
   const spare = createServer();
@@ -68,7 +68,7 @@ before(async () => {
   syncBuiltinESMExports();
 });
 
-after(async () => {
+afterAll(async () => {
   dns.lookup = realLookup;
   syncBuiltinESMExports();
   await new Promise<void>((resolve) => stub.close(() => resolve()));
@@ -91,9 +91,16 @@ test("a self-hosted Jev endpoint needs private network access and answers the co
   const restore = await preserveSetting("enterprise");
   const owner = await ownerSession();
   try {
-    await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: "{}" }, update: { value: "{}" }, conflictOn: { key: "enterprise" } });
+    await db.orm.public.Setting.upsert({
+      create: { key: "enterprise", value: "{}" },
+      update: { value: "{}" },
+      conflictOn: { key: "enterprise" },
+    });
     seen.length = 0;
-    await assert.rejects(runAsPrincipal(owner, () => testJevConnection(custom(origin, { internal: false }))), /JEV_URL_PRIVATE/);
+    await assert.rejects(
+      runAsPrincipal(owner, () => testJevConnection(custom(origin, { internal: false }))),
+      /JEV_URL_PRIVATE/,
+    );
     assert.equal(seen.length, 0);
 
     const result = await runAsPrincipal(owner, () => testJevConnection(custom(origin, { api_key: STUB_TOKEN })));
@@ -125,7 +132,10 @@ test("a self-hosted Jev endpoint needs private network access and answers the co
     assert.equal(await code("http://jevsrc-nowhere.invalid"), "JEV_DNS");
     seen.length = 0;
     assert.equal(await code(`${origin}/meta`), "JEV_URL_BLOCKED");
-    assert.deepEqual(seen.map((row) => row.path), ["/meta/v1/systemone"]);
+    assert.deepEqual(
+      seen.map((row) => row.path),
+      ["/meta/v1/systemone"],
+    );
   } finally {
     await restore();
   }
@@ -166,7 +176,10 @@ test("the provider source asks Jev through a hub alias and lists who serves it",
     assert.equal(result.answered, true, JSON.stringify(result));
     assert.deepEqual([result.source, result.model, result.code], ["provider", alias, ""]);
     assert.deepEqual(result.answer, { alias: "gpt-4o", confidence: 0.93 });
-    assert.deepEqual(seen.map((row) => [row.path, row.body.model]), [["/provider/v1/systemone", "acme/jev-served"]]);
+    assert.deepEqual(
+      seen.map((row) => [row.path, row.body.model]),
+      [["/provider/v1/systemone", "acme/jev-served"]],
+    );
 
     await assert.rejects(
       runAsPrincipal(owner, () => testJevConnection({ ...input, alias: uniqueName("missing") })),
@@ -180,7 +193,10 @@ test("the provider source asks Jev through a hub alias and lists who serves it",
         vector_stores: { embedding_model: "", embedding_dimensions: 0, ocr_model: "", rerank_model: "" },
       }),
     );
-    assert.deepEqual([saved.settings.catalog_jev.source, saved.settings.catalog_jev.alias, saved.settings.catalog_jev.enabled], ["provider", alias, true]);
+    assert.deepEqual(
+      [saved.settings.catalog_jev.source, saved.settings.catalog_jev.alias, saved.settings.catalog_jev.enabled],
+      ["provider", alias, true],
+    );
     assert.deepEqual(saved.jevProviders[alias], [provider.name]);
     assert.deepEqual((await runAsPrincipal(owner, () => loadCatalogSettings())).jevProviders[alias], [provider.name]);
   } finally {
@@ -195,8 +211,14 @@ test("the boot adoption gives stored legacy Jev settings an explicit source once
   const restoreMarker = await preserveSetting(JEV_SOURCE_ADOPTED);
   try {
     const write = (value: unknown) =>
-      db.orm.public.Setting.upsert({ create: { key: "enterprise", value: JSON.stringify(value) }, update: { value: JSON.stringify(value) }, conflictOn: { key: "enterprise" } });
-    const stored = async () => (JSON.parse((await db.orm.public.Setting.where({ key: "enterprise" }).firstOrThrow()).value) as { catalog_jev: Record<string, unknown> }).catalog_jev;
+      db.orm.public.Setting.upsert({
+        create: { key: "enterprise", value: JSON.stringify(value) },
+        update: { value: JSON.stringify(value) },
+        conflictOn: { key: "enterprise" },
+      });
+    const stored = async () =>
+      (JSON.parse((await db.orm.public.Setting.where({ key: "enterprise" }).firstOrThrow()).value) as { catalog_jev: Record<string, unknown> })
+        .catalog_jev;
 
     await db.orm.public.Setting.where({ key: JEV_SOURCE_ADOPTED }).deleteAndCount();
     await write({ cache_ttl_seconds: 5, catalog_jev: { enabled: true, model: "no-such-jev-alias", api_key: "" } });

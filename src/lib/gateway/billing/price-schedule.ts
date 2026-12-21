@@ -44,13 +44,7 @@ export function validPrice(value: number): boolean {
 export function windowValid(window: PriceWindow): boolean {
   const start = clockMinute(window.start);
   const end = clockMinute(window.end);
-  return (
-    start !== null &&
-    end !== null &&
-    start !== end &&
-    validPrice(window.priceInput) &&
-    validPrice(window.priceOutput)
-  );
+  return start !== null && end !== null && start !== end && validPrice(window.priceInput) && validPrice(window.priceOutput);
 }
 
 export function scheduleOverlaps(windows: PriceWindow[]): boolean {
@@ -64,25 +58,15 @@ export function scheduleOverlaps(windows: PriceWindow[]): boolean {
 }
 
 function covers(window: { start: number; end: number }, minute: number): boolean {
-  return window.start < window.end
-    ? minute >= window.start && minute < window.end
-    : minute >= window.start || minute < window.end;
+  return window.start < window.end ? minute >= window.start && minute < window.end : minute >= window.start || minute < window.end;
 }
 
 export function windowsOverlap(windows: { start: number; end: number }[]): boolean {
-  return windows.some((a, i) =>
-    windows.slice(i + 1).some((b) => covers(a, b.start) || covers(b, a.start)),
-  );
+  return windows.some((a, i) => windows.slice(i + 1).some((b) => covers(a, b.start) || covers(b, a.start)));
 }
 
-export function scheduledPrice(
-  price: CostRates,
-  windows: PriceWindowRates[],
-  minute: number,
-): CostRates {
-  const hit = windows.find((window) =>
-    covers({ start: window.start_minute, end: window.end_minute }, minute),
-  );
+export function scheduledPrice(price: CostRates, windows: PriceWindowRates[], minute: number): CostRates {
+  const hit = windows.find((window) => covers({ start: window.start_minute, end: window.end_minute }, minute));
   if (!hit) return price;
   return { cost_input_per_1k: hit.cost_input_per_1k, cost_output_per_1k: hit.cost_output_per_1k };
 }

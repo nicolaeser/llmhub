@@ -29,8 +29,6 @@ export const displaySchema = {
     .refine((value) => cookieTimeZone(value) !== null, "use an IANA time zone such as Europe/Berlin"),
 };
 
-export const usageExportQuerySchema = z
-  .object({ days, model: text, labelKey: text, labelValue: text, ...displaySchema })
-  .strict();
+export const usageExportQuerySchema = z.object({ days, model: text, labelKey: text, labelValue: text, ...displaySchema }).strict();
 
 export const appMarkupSchema = bodyOf(markupSchema, ["id"]);

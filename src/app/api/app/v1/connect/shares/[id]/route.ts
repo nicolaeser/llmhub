@@ -16,7 +16,6 @@ export const PATCH = appRoute(
   ({ params, body }) => updateConnectShare({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteConnectShare(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteConnectShare(params.id),
 );

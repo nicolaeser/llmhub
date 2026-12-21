@@ -6,9 +6,7 @@ import { readJsonOr } from "@/lib/utils/json";
 export const dynamic = "force-dynamic";
 
 function excludesMembers(url: URL): boolean {
-  return (url.searchParams.get("excludedAttributes") ?? "")
-    .split(",")
-    .some((name) => name.trim().toLowerCase() === "members");
+  return (url.searchParams.get("excludedAttributes") ?? "").split(",").some((name) => name.trim().toLowerCase() === "members");
 }
 
 export const GET = scimHandler("groups.list", async (req, scope) => {

@@ -43,9 +43,7 @@ function partsOf(content: unknown, draft: Draft): Part[] {
 }
 
 function textOf(parts: Part[]): string {
-  return parts
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
-    .join("\n\n");
+  return parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
 }
 
 function addSystem(draft: Draft, content: unknown) {

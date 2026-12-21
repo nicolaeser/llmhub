@@ -27,7 +27,10 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 }
 
 export function archivePrefix(value: string): string {
-  const trimmed = value.trim().replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
+  const trimmed = value
+    .trim()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\/{2,}/g, "/");
   if (!trimmed || trimmed.length > ARCHIVE_PREFIX_MAX || !ARCHIVE_PREFIX_PATTERN.test(trimmed)) return DEFAULT_ARCHIVE_PREFIX;
   if (trimmed.split("/").some((segment) => segment === "." || segment === "..")) return DEFAULT_ARCHIVE_PREFIX;
   return trimmed;

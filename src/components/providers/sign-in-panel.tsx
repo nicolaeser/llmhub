@@ -127,12 +127,7 @@ export default function SignInPanel<T extends SignInFinish>({
             {t("signIn.account", { named: shown.account ? "true" : "false", account: shown.account })}
           </span>
           <PlanBadge plan={shown.plan} />
-          <Chip
-            size="sm"
-            variant="soft"
-            color={shown.status === "active" ? "success" : "warning"}
-            className="whitespace-nowrap"
-          >
+          <Chip size="sm" variant="soft" color={shown.status === "active" ? "success" : "warning"} className="whitespace-nowrap">
             {t("signIn.status", { status: shown.status })}
           </Chip>
         </div>

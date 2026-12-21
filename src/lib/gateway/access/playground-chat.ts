@@ -2,16 +2,7 @@ import "server-only";
 import { asRecord } from "@/lib/gateway/core";
 import { streamChat } from "@/lib/gateway/dispatch/chat";
 import { restoreClientChatStream } from "@/lib/gateway/safety/restore-client";
-import {
-  admit,
-  allowModel,
-  applyGuardrails,
-  modelChain,
-  modelOf,
-  requestPath,
-  toGateError,
-  withTrace,
-} from "@/lib/gateway/access/gate";
+import { admit, allowModel, applyGuardrails, modelChain, modelOf, requestPath, toGateError, withTrace } from "@/lib/gateway/access/gate";
 import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { streamMcpChat } from "@/lib/mcp/chat-loop";
 import { FILE_SEARCH_RESULTS, takeFileSearchTool, withFileSearch, withFileSearchToolset } from "@/lib/rag/file-search-tool";
@@ -38,7 +29,15 @@ export async function playgroundChat(req: Request, session: AuthenticatedSession
       stores: await playgroundSearchStores(session, searchTool.vectorStoreIds),
       include: [FILE_SEARCH_RESULTS],
     };
-    const ctx = { principal, model, aliases, outputGuard: output, toolset: withFileSearchToolset(search, null), maxCost: null, signal: req.signal };
+    const ctx = {
+      principal,
+      model,
+      aliases,
+      outputGuard: output,
+      toolset: withFileSearchToolset(search, null),
+      maxCost: null,
+      signal: req.signal,
+    };
     const searchBody = withFileSearch({ ...clean, stream: true }, screened.tool_choice, clean.parallel_tool_calls);
     let streamed: Response;
     try {

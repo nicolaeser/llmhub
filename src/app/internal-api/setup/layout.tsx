@@ -8,11 +8,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function SetupLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function SetupLayout({ children }: { children: React.ReactNode }) {
   if ((await operatorCount()) > 0) redirect("/");
   return children;
 }

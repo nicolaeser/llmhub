@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { chatToAnthropic, nativeMessagesBody, withCacheBreakpoints } from "@/lib/gateway/protocols/anthropic";
 import { pipeChatStream } from "@/lib/gateway/protocols/chat-stream";
 import {
@@ -116,7 +116,10 @@ test("Claude Code history keeps signed thinking for codex and drops foreign thin
   const assistant = (chat.messages as JsonMap[])[1]!;
   assert.deepEqual(assistant.thinking_blocks, [{ type: "thinking", thinking: "Plan", signature: CODEX_SIG }]);
   const native = nativeMessagesBody(parsed.data as unknown as JsonMap);
-  assert.deepEqual(((native.messages as JsonMap[])[1]!.content as JsonMap[]).map((block) => block.type), ["text"]);
+  assert.deepEqual(
+    ((native.messages as JsonMap[])[1]!.content as JsonMap[]).map((block) => block.type),
+    ["text"],
+  );
   const claude = chatToAnthropic({ model: "claude-sonnet-4-6", messages: chat.messages });
   const blocks = ((claude.messages as JsonMap[])[1]!.content as JsonMap[]).map((block) => block.type);
   assert.deepEqual(blocks, ["text"]);
@@ -130,7 +133,13 @@ test("an assistant turn left with only foreign thinking is dropped instead of be
       { role: "user", content: "hi" },
       { role: "assistant", content: [{ type: "thinking", thinking: "elsewhere", signature: CODEX_SIG }] },
       { role: "user", content: "next" },
-      { role: "assistant", content: [{ type: "thinking", thinking: "unsigned", signature: "" }, { type: "text", text: "ok" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "unsigned", signature: "" },
+          { type: "text", text: "ok" },
+        ],
+      },
       { role: "user", content: "last" },
     ],
   });
@@ -141,7 +150,10 @@ test("an assistant turn left with only foreign thinking is dropped instead of be
   );
   assert.deepEqual(messages[2]!.content, [{ type: "text", text: "ok" }]);
   const texts = messages.flatMap((message) => (Array.isArray(message.content) ? (message.content as JsonMap[]) : []));
-  assert.equal(texts.some((block) => block.type === "text" && block.text === ""), false);
+  assert.equal(
+    texts.some((block) => block.type === "text" && block.text === ""),
+    false,
+  );
 });
 
 test("Codex CLI reasoning items with raw encrypted content reach the codex upstream again", () => {
@@ -299,7 +311,10 @@ test("Codex web searches stream back as server_tool_use and web_search_tool_resu
       { role: "assistant", content: [...(message.content as JsonMap[])] },
     ],
   });
-  assert.deepEqual(((native.messages as JsonMap[])[1]!.content as JsonMap[]).map((block) => block.type), ["text"]);
+  assert.deepEqual(
+    ((native.messages as JsonMap[])[1]!.content as JsonMap[]).map((block) => block.type),
+    ["text"],
+  );
 });
 
 test("Claude Code sessions become a stable prompt cache key for Codex", () => {

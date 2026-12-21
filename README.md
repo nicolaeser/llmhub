@@ -210,7 +210,7 @@ Default retention: request logs and stored prompts and responses are deleted aft
 | `SENTRY_RELEASE` | no | `BUILD_ID` | Release name on Sentry events. |
 | `SENTRY_TRACES_SAMPLE_RATE` | no | `0` | Share of requests sent to Sentry as performance traces, from `0` to `1`. Any other value stops the start. |
 | `NEXT_PUBLIC_SENTRY_DSN` | no | unset | Sentry DSN for errors in the browser. It is built into the console when the image is built, so it must be a build argument. Published images are built without it. The server also uses it when `SENTRY_DSN` is unset. |
-| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | no | unset | Only used while building: upload source maps to Sentry during `npm run build` when a DSN is set too. |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | no | unset | Only used while building: upload source maps to Sentry during `bun run build` when a DSN is set too. |
 
 The image itself sets `PORT=3000`, `HOSTNAME=0.0.0.0`, and `NODE_ENV=production`.
 
@@ -234,7 +234,7 @@ The compose files limit the memory of each container. `generate-env.sh` doesn't 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLMHUB_MEMORY_LIMIT` | `4g` | Memory limit of the app. Node uses about half of it for its heap, so a lower limit also means a smaller heap. |
+| `LLMHUB_MEMORY_LIMIT` | `4g` | Memory limit of the app. The app runs on Bun, which has no separate heap limit, so this container limit is the only cap. |
 | `POSTGRES_MEMORY_LIMIT` | `2g` | Memory limit of PostgreSQL. |
 | `REDIS_MEMORY_LIMIT` | `1g` | Memory limit of Redis. |
 | `VECTOR_MEMORY_LIMIT` | `384m` | Memory limit of the vector database. |
@@ -520,6 +520,8 @@ Restore with the same image version that made the backup, or a newer one. A newe
 
 **Migrations.** Each container start applies new database migrations under a database lock before the server starts, so several replicas can start at the same time. When a migration fails, the container keeps running without the web server, logs `start.migration_failed`, and tries again after 10 seconds, 30 seconds, 1 minute, and 2 minutes, then every 5 minutes. The new updater reads migration status separately from health and preserves the replacement and backups when a database change makes container rollback unsafe. Migrations only go forward. To go back to an older version, restore the backup from before the upgrade and start the previous image by digest.
 
+**Bun runtime.** Images built from December 2026 on run on [Bun](https://bun.com) instead of Node.js and contain no Node.js, npm, or npx. Existing compose files and `.env` files keep working without changes: in the image, `node` is an alias of Bun, so `node updater.mjs`, `node keeper/keeper.mjs`, the `--entrypoint node` commands below, and the Node-only flags `--liftoff-only --wasm-lazy-compilation` in the keeper command all still work (Bun ignores those flags). The compose files keep calling `node` so that they also work with older pinned images. `NODE_OPTIONS` no longer has an effect.
+
 **Older compose files.** Compose files from before November 2026 keep working without changes. The app container then runs the keeper itself and keeps the login journal in the image's anonymous volume (see [Subscription sign-ins](#subscription-sign-ins)). Those files run Redis with an append-only file. The updater switches it to snapshots once (see [Automatic updates](#automatic-updates)); without the updater it stays as it is. Getting the current files is optional. They add the separate keeper container, the `login-journal` volume, and the snapshot settings for Redis. Download the current `generate-env.sh` and let it fetch them; it keeps your `.env` values:
 
 ```bash
@@ -731,21 +733,21 @@ Content-Type: application/json
 
 ## Local development
 
-Use Node.js 26 or newer and a local PostgreSQL database dedicated to development. Copy `.env.example` to `.env`, set `NODE_ENV=development`, choose a database name such as `llmhub_dev` in `DATABASE_URL`, and generate your own `APP_SECRET` of at least 32 characters.
+Use [Bun](https://bun.com) 1.5 or newer (the exact version is `packageManager` in `package.json`) and a local PostgreSQL database dedicated to development. Node.js, npm, and npx are not needed for anything: Bun installs the dependencies, runs the scripts, the tests, Next.js, Prisma, and the production server. Copy `.env.example` to `.env`, set `NODE_ENV=development`, choose a database name such as `llmhub_dev` in `DATABASE_URL`, and generate your own `APP_SECRET` of at least 32 characters.
 
 Install dependencies and generate the Prisma contract before running tests, type checks, or the app. Neither step needs a database connection.
 
 ```bash
-npm ci --ignore-scripts
-npm run db:generate
+bun install --frozen-lockfile
+bun run db:generate
 ```
 
-Apply the existing migrations with `npm run db:migrate`, then start with `npm run dev`. Open `/internal-api/setup` deliberately to create the first operator. Login and registration do not redirect there automatically.
+Apply the existing migrations with `bun run db:migrate`, then start with `bun run dev`. Open `/internal-api/setup` deliberately to create the first operator. Login and registration do not redirect there automatically.
 
 For disposable mock product data, run:
 
 ```bash
-npm run seed-dev -- --reset-local=llmhub_dev
+bun run seed-dev --reset-local=llmhub_dev
 ```
 
 This deletes all data in the named database, reapplies every migration, and inserts an example company, departments, projects, and directory people. It creates no login accounts or credentials. The command requires a loopback database named with a `_dev` or `_development` suffix, refuses production and connection overrides, and checks that the confirmation matches the database name. Never use it on a database whose contents you need to retain. Production starts with migrations and an idempotent system catalog; no manual production seed is needed.
@@ -767,14 +769,14 @@ git switch -c dev/my-change origin/development
 
 `scripts/build-version.mjs` derives `YYYY.MM.DD` from the built commit's committer date and `sha7` from the first seven characters of its SHA. For a merge, CI uses the merge commit. Rebuilding the same commit on the same channel keeps the same version.
 
-Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run i18n:check`, `npm run styles:check`, and `npm run heroui:check` before integration. Database integration tests use `npm run test:integration` against a disposable migrated database.
+Run `bun run lint` (Oxlint), `bun run format:check` (Oxfmt; `bun run format` fixes it), `bun run typecheck`, `bun run test`, and `bun run check` (i18n, styles, and HeroUI checks) before integration. A single unit test file runs with `bun test src/tests/<file>.test.ts`. Database integration tests use `bun run test:integration` against a disposable migrated database.
 
 
-For future schema changes, edit `prisma/schema/*.prisma`, run `npx prisma contract emit`, bring a disposable development database to the current state with `npm run db:migrate`, then run `npx prisma migration plan --name <change>` and `npx prisma db migrate`, and commit the generated package in `prisma/contract-migrations` unchanged. Never edit or remove shipped packages, and never add Prisma 7 migrations. See [.ai/playbooks/database-migration.md](.ai/playbooks/database-migration.md).
+For future schema changes, edit `prisma/schema/*.prisma`, run `bun run db:generate`, bring a disposable development database to the current state with `bun run db:migrate`, then run `bun --bun prisma migration plan --name <change>` and `bun --bun prisma db migrate`, and commit the generated package in `prisma/contract-migrations` unchanged. Never edit or remove shipped packages, and never add Prisma 7 migrations. See [.ai/playbooks/database-migration.md](.ai/playbooks/database-migration.md).
 
-`DATABASE_URL=<local PostgreSQL URL> npm run test:migrations` tests every historical migration prefix through the Prisma 8 handover, fresh installations from the baseline, schema equality of upgraded and fresh databases, concurrent boot, refusal of non-public schemas, and failure recovery. The test role needs permission to create databases and roles; the suite creates and removes its own uniquely named test databases and never resets the database named in the URL.
+`DATABASE_URL=<local PostgreSQL URL> bun run test:migrations` tests every historical migration prefix through the Prisma 8 handover, fresh installations from the baseline, schema equality of upgraded and fresh databases, concurrent boot, refusal of non-public schemas, and failure recovery. The test role needs permission to create databases and roles; the suite creates and removes its own uniquely named test databases and never resets the database named in the URL.
 
-`npm run test:updater:docker` checks real Docker replacements, group rollback, process crashes, lost daemon responses, low-disk refusal, and volume preservation with disposable labeled fixtures. `node scripts/test-compose-upgrade.mjs <local-image> <expected-build-id>` checks an older Compose layout through a local test registry: `pull` followed by `up -d`, automatic recovery from an interrupted compatibility migration, retained request content and anonymous volumes, and the embedded keeper. Both commands require a local Docker daemon and remove their own test resources afterward.
+`bun run test:updater:docker` checks real Docker replacements, group rollback, process crashes, lost daemon responses, low-disk refusal, and volume preservation with disposable labeled fixtures. `bun scripts/test-compose-upgrade.mjs <local-image> <expected-build-id>` checks an older Compose layout through a local test registry: `pull` followed by `up -d`, automatic recovery from an interrupted compatibility migration, retained request content and anonymous volumes, and the embedded keeper. Both commands require a local Docker daemon and remove their own test resources afterward.
 
 ## License
 

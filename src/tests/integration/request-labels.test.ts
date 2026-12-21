@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { withTrace } from "@/lib/gateway/access/gate";
@@ -16,7 +16,7 @@ import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { preserveSetting, TestData } from "./support/fixtures";
 import type { Deployment } from "@/types/routing";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const deployment: Deployment = {
   id: "",
@@ -67,7 +67,9 @@ test("labels are booked once per request into the log, the label rollup, usage, 
     await send({}, { tags: ["env:dev"] });
     await send({}, {});
 
-    const rollup = await db.orm.public.UsageLabelDaily.where({ model }).orderBy([(row) => row.label.asc(), (row) => row.value.asc()]).all();
+    const rollup = await db.orm.public.UsageLabelDaily.where({ model })
+      .orderBy([(row) => row.label.asc(), (row) => row.value.asc()])
+      .all();
     assert.deepEqual(
       rollup.map((row) => [row.label, row.value, row.requests, row.orgId, row.projectId, row.keyId]),
       [
@@ -76,7 +78,9 @@ test("labels are booked once per request into the log, the label rollup, usage, 
         ["env", "prod", 1, org.id, project.id, key.id],
       ],
     );
-    const logs = await db.orm.public.RequestLog.where({ model }).orderBy((row) => row.createdAt.asc()).all();
+    const logs = await db.orm.public.RequestLog.where({ model })
+      .orderBy((row) => row.createdAt.asc())
+      .all();
     assert.deepEqual(
       logs.map((row) => row.labels),
       [["cost_center:4711", "env:prod"], ["env:dev"], []],
@@ -97,7 +101,11 @@ test("labels are booked once per request into the log, the label rollup, usage, 
     assert.equal(grouped.count, 3);
     assert.ok(grouped.labelKeys.includes("env") && grouped.labelKeys.includes("cost_center"));
     assert.deepEqual(grouped.labelValues, ["dev", "prod"]);
-    assert.deepEqual(grouped.byLabel.map((row) => [row.name, row.requests]).sort(), [["", 1], ["dev", 1], ["prod", 1]]);
+    assert.deepEqual(grouped.byLabel.map((row) => [row.name, row.requests]).sort(), [
+      ["", 1],
+      ["dev", 1],
+      ["prod", 1],
+    ]);
     assert.deepEqual(grouped.chargeback.map((row) => chargebackParts(row.name).label).sort(), ["", "dev", "prod"]);
 
     const one = await runAsPrincipal(owner, () => loadUsage({ days: 1, model, labelKey: "env", labelValue: "prod" }));
@@ -106,7 +114,10 @@ test("labels are booked once per request into the log, the label rollup, usage, 
 
     await runAsPrincipal(owner, () => savePlatformLabelKeys(["feature"]));
     await send({ "x-llmhub-labels": "env=prod,feature=search" }, {});
-    const [latest] = await db.orm.public.RequestLog.where({ model }).orderBy((row) => row.createdAt.desc()).limit(1).all();
+    const [latest] = await db.orm.public.RequestLog.where({ model })
+      .orderBy((row) => row.createdAt.desc())
+      .limit(1)
+      .all();
     assert.deepEqual(latest?.labels, ["feature:search"]);
   } finally {
     await db.orm.public.UsageLabelDaily.where({ model }).deleteAndCount();

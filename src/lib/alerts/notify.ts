@@ -3,12 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { jobsEnabled } from "@/lib/jobs/connection";
 import { enqueueWebhook } from "@/lib/jobs/queues";
 import { isRouterError, withProviderReason } from "@/lib/gateway/core";
-import {
-  ALERT_MAIL_COOLDOWN_MS,
-  alertMailRecipients,
-  claimCooldown,
-  PII_ALERT_COOLDOWN_MS,
-} from "@/lib/alerts/rules";
+import { ALERT_MAIL_COOLDOWN_MS, alertMailRecipients, claimCooldown, PII_ALERT_COOLDOWN_MS } from "@/lib/alerts/rules";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { writeAudit } from "@/lib/audit";
@@ -23,11 +18,7 @@ import type { NotificationDraft } from "@/types/notifications";
 import type { AlertEmails, AlertPayload, WebhookEvent } from "@/types/alerts";
 import type { WebhookJobData } from "@/types/jobs";
 
-export function webhookHeaders(
-  secret: string,
-  body: string,
-  timestamp = Math.floor(Date.now() / 1000),
-): Record<string, string> {
+export function webhookHeaders(secret: string, body: string, timestamp = Math.floor(Date.now() / 1000)): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (!secret) return headers;
   const signature = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");

@@ -5,24 +5,11 @@ import { Alert, Button, Spinner } from "@heroui/react";
 import { KeyRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { isActionFail } from "@/lib/http/action-result";
-import {
-  SecondFactorInput,
-  emptySecondFactor,
-  secondFactorComplete,
-} from "@/components/security/second-factor-input";
+import { SecondFactorInput, emptySecondFactor, secondFactorComplete } from "@/components/security/second-factor-input";
 import { useSecurityError } from "@/components/security/use-security-error";
-import {
-  PasskeyCancelledError,
-  passkeyAssertion,
-  usePasskeySupport,
-} from "@/components/security/webauthn";
+import { PasskeyCancelledError, passkeyAssertion, usePasskeySupport } from "@/components/security/webauthn";
 import type { LoginMethod, LoginResult, SecondFactorProof } from "@/types/security";
-import {
-  cancelSignInAction,
-  passkeySecondFactorOptionsAction,
-  verifyPasskeySecondFactorAction,
-  verifySecondFactorAction,
-} from "../_action";
+import { cancelSignInAction, passkeySecondFactorOptionsAction, verifyPasskeySecondFactorAction, verifySecondFactorAction } from "../_action";
 
 const RESTART_CODES = new Set(["LOGIN_CHALLENGE_EXPIRED", "SECOND_FACTOR_LOCKED"]);
 
@@ -111,13 +98,7 @@ export default function SecondFactorStep({
           </Alert.Content>
         </Alert>
       ) : null}
-      <Button
-        fullWidth
-        size="lg"
-        isPending={verifying}
-        isDisabled={busy || !secondFactorComplete(value)}
-        onPress={() => submit(value)}
-      >
+      <Button fullWidth size="lg" isPending={verifying} isDisabled={busy || !secondFactorComplete(value)} onPress={() => submit(value)}>
         {({ isPending }) => (
           <>
             {isPending ? <Spinner color="current" size="sm" /> : null}
@@ -126,14 +107,7 @@ export default function SecondFactorStep({
         )}
       </Button>
       {passkeyAllowed ? (
-        <Button
-          variant="secondary"
-          fullWidth
-          size="lg"
-          isPending={passkeyPending}
-          isDisabled={busy}
-          onPress={signInWithPasskey}
-        >
+        <Button variant="secondary" fullWidth size="lg" isPending={passkeyPending} isDisabled={busy} onPress={signInWithPasskey}>
           {({ isPending }) => (
             <>
               {isPending ? <Spinner color="current" size="sm" /> : <KeyRound size={16} aria-hidden />}

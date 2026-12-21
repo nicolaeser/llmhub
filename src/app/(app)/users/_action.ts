@@ -3,13 +3,7 @@
 import { grantedPermissions } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { loadRolesConsole } from "@/lib/auth/roles";
-import {
-  createConsoleRole,
-  deleteConsoleRole,
-  resetConsoleRole,
-  restoreConsoleRoleTemplate,
-  updateConsoleRole,
-} from "@/lib/auth/roles-console";
+import { createConsoleRole, deleteConsoleRole, resetConsoleRole, restoreConsoleRoleTemplate, updateConsoleRole } from "@/lib/auth/roles-console";
 import { runAction } from "@/lib/http/action-result";
 import { addBoost, loadBudget, removeBoost, setBudget } from "@/lib/tenancy/budgets";
 import { loadUsersConsole } from "@/lib/auth/users";
@@ -36,33 +30,23 @@ export async function loadConsoleUsersAction() {
 }
 
 export async function createUserAction(input: unknown) {
-  return runAction(() =>
-    createConsoleUser(input),
-  );
+  return runAction(() => createConsoleUser(input));
 }
 
 export async function setUserBlockedAction(id: string, blocked: boolean) {
-  return runAction(() =>
-    setConsoleUserBlocked(id, blocked),
-  );
+  return runAction(() => setConsoleUserBlocked(id, blocked));
 }
 
 export async function restoreUserCredentialsAction(id: string) {
-  return runAction(() =>
-    restoreConsoleUserCredentials(id),
-  );
+  return runAction(() => restoreConsoleUserCredentials(id));
 }
 
 export async function setEmergencyAccessAction(input: unknown) {
-  return runAction(() =>
-    setConsoleEmergencyAccess(input),
-  );
+  return runAction(() => setConsoleEmergencyAccess(input));
 }
 
 export async function setUserContentLoggingAction(id: string, enabled: boolean) {
-  return runAction(() =>
-    setConsoleUserContentLogging(id, enabled),
-  );
+  return runAction(() => setConsoleUserContentLogging(id, enabled));
 }
 
 export async function deleteUserAction(id: string) {
@@ -70,27 +54,19 @@ export async function deleteUserAction(id: string) {
 }
 
 export async function setUserPasswordAction(input: unknown) {
-  return runAction(() =>
-    setConsoleUserPassword(input),
-  );
+  return runAction(() => setConsoleUserPassword(input));
 }
 
 export async function assignUserAccessAction(input: unknown) {
-  return runAction(() =>
-    assignConsoleUserAccess(input),
-  );
+  return runAction(() => assignConsoleUserAccess(input));
 }
 
 export async function resetUserTwoFactorAction(input: unknown) {
-  return runAction(() =>
-    resetConsoleUserTwoFactor(input),
-  );
+  return runAction(() => resetConsoleUserTwoFactor(input));
 }
 
 export async function revokeUserSessionsAction(id: string) {
-  return runAction(() =>
-    revokeConsoleUserSessions(id),
-  );
+  return runAction(() => revokeConsoleUserSessions(id));
 }
 
 export async function loadBudgetAction(input: BudgetRef) {
@@ -118,9 +94,7 @@ export async function createRoleAction(input: unknown) {
 }
 
 export async function updateRoleAction(roleId: string, input: unknown) {
-  return runAction(() =>
-    updateConsoleRole(roleId, input),
-  );
+  return runAction(() => updateConsoleRole(roleId, input));
 }
 
 export async function deleteRoleAction(roleId: string) {
@@ -128,13 +102,9 @@ export async function deleteRoleAction(roleId: string) {
 }
 
 export async function resetRoleAction(roleId: string, revision: number) {
-  return runAction(() =>
-    resetConsoleRole(roleId, revision),
-  );
+  return runAction(() => resetConsoleRole(roleId, revision));
 }
 
 export async function restoreTemplateAction(key: string) {
-  return runAction(() =>
-    restoreConsoleRoleTemplate(key),
-  );
+  return runAction(() => restoreConsoleRoleTemplate(key));
 }

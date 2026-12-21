@@ -81,12 +81,7 @@ export function isWeekday(value: unknown): value is Weekday {
 }
 
 export function accessWindowValid(window: AccessWindow): boolean {
-  return (
-    window.days.length > 0 &&
-    window.days.every(isWeekday) &&
-    clockMinute(window.start) !== null &&
-    clockMinute(window.end) !== null
-  );
+  return window.days.length > 0 && window.days.every(isWeekday) && clockMinute(window.start) !== null && clockMinute(window.end) !== null;
 }
 
 export function accessWindowsOf(value: unknown): AccessWindow[] {

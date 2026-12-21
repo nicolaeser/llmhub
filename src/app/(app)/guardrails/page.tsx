@@ -120,12 +120,7 @@ export default function GuardrailsPage() {
                   id: "policy",
                   label: t("tabs", { tab: "policy" }),
                   panel: (
-                    <PolicyOverview
-                      book={book}
-                      canEdit={canEditPlatform}
-                      onEdit={openSection}
-                      onOpenTab={(tab) => setSearchParams({ tab })}
-                    />
+                    <PolicyOverview book={book} canEdit={canEditPlatform} onEdit={openSection} onOpenTab={(tab) => setSearchParams({ tab })} />
                   ),
                 },
                 {

@@ -319,13 +319,7 @@ function Footer({ request, onOpen }: { request: LogChatRequest; onOpen: (id: str
           {tChat("repeated")}
         </Chip>
       ) : null}
-      <Button
-        isIconOnly
-        size="sm"
-        variant="ghost"
-        aria-label={t("openDetails", { model: request.model })}
-        onPress={() => onOpen(request.id)}
-      >
+      <Button isIconOnly size="sm" variant="ghost" aria-label={t("openDetails", { model: request.model })} onPress={() => onOpen(request.id)}>
         <FileText size={14} aria-hidden />
       </Button>
     </div>
@@ -482,9 +476,7 @@ function ThreadSummary({
         </Disclosure.Heading>
         <Disclosure.Content>
           <Disclosure.Body className="py-3">
-            {open ? (
-              <ThreadView thread={thread} threads={threads} blockKey={blockKey} agent={agent} onOpen={onOpen} follow={false} />
-            ) : null}
+            {open ? <ThreadView thread={thread} threads={threads} blockKey={blockKey} agent={agent} onOpen={onOpen} follow={false} /> : null}
           </Disclosure.Body>
         </Disclosure.Content>
       </Disclosure>

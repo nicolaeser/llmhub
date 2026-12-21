@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { digest } from "@/lib/crypto";
 import { GateError } from "@/lib/gateway/errors";
 import { capExceeded } from "@/lib/gateway/billing/period";
@@ -171,8 +171,7 @@ function charged(model: string): Charge[] {
   return calls
     .filter(
       (call) =>
-        call.model === model &&
-        (call.method === "increment" || (call.method === "updateAndCount" && (call.data as Row).spend !== undefined)),
+        call.model === model && (call.method === "increment" || (call.method === "updateAndCount" && (call.data as Row).spend !== undefined)),
     )
     .map((call) => ({
       method: call.method,

@@ -3,15 +3,12 @@ import type { LiveBoardRequest, LiveBoardTile, LiveOutput, RunningRequest } from
 export const LIVE_BOARD_LINGER_MS = 30_000;
 
 export function boardKey(request: Pick<RunningRequest, "id" | "sessionId" | "keyId" | "userId">): string {
-  return request.sessionId
-    ? `session:${request.sessionId}\u0000${request.keyId}\u0000${request.userId}`
-    : `request:${request.id}`;
+  return request.sessionId ? `session:${request.sessionId}\u0000${request.keyId}\u0000${request.userId}` : `request:${request.id}`;
 }
 
 function sameRequests(left: readonly LiveBoardRequest[], right: readonly LiveBoardRequest[]): boolean {
   return (
-    left.length === right.length &&
-    left.every((item, index) => item.request === right[index]?.request && item.output === right[index]?.output)
+    left.length === right.length && left.every((item, index) => item.request === right[index]?.request && item.output === right[index]?.output)
   );
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { AlertDialog, type useOverlayState } from "@heroui/react";
 import ConfirmDialog from "@/components/console/confirm-dialog";
@@ -45,7 +45,10 @@ test("confirm-dialog is a HeroUI AlertDialog driven by the caller's overlay stat
 test("no console component falls back to the browser confirm prompt", () => {
   const files = [...sourceFiles(path.join(root, "src/app")), ...sourceFiles(path.join(root, "src/components"))];
   const offenders = files.filter((file) => NATIVE_CONFIRM.test(readFileSync(file, "utf8")));
-  assert.deepEqual(offenders.map((file) => path.relative(root, file)), []);
+  assert.deepEqual(
+    offenders.map((file) => path.relative(root, file)),
+    [],
+  );
 });
 
 test("key rotation and revocation only run once their ConfirmDialog is confirmed", () => {

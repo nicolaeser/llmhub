@@ -120,9 +120,7 @@ export type HoldSizing = {
   floorPerChoice: number;
 };
 
-export type HoldOutcome =
-  | { granted: true; holdId: string; amount: number }
-  | { granted: false; available: number; binding: BudgetKind | null };
+export type HoldOutcome = { granted: true; holdId: string; amount: number } | { granted: false; available: number; binding: BudgetKind | null };
 
 export type CostFilter = {
   cap: CostCap | null;

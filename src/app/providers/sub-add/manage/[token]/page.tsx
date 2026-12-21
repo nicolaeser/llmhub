@@ -17,12 +17,7 @@ import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
 import { subAddManagePath } from "@/lib/http/public-path";
 import type { SubAddAccountView, SubAddContributions, SubAddManageRevoked } from "@/types/sub-add";
-import {
-  loadSubAddContributionsAction,
-  removeSubAddContributionAction,
-  renewSubAddManageAction,
-  revokeSubAddManageAction,
-} from "./_action";
+import { loadSubAddContributionsAction, removeSubAddContributionAction, renewSubAddManageAction, revokeSubAddManageAction } from "./_action";
 
 function accountState(account: SubAddAccountView): "active" | "expired" | "paused" {
   if (account.status !== "active") return "expired";
@@ -97,9 +92,7 @@ export default function SubAddManagePage({ params }: { params: Promise<{ token: 
       <div className="space-y-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("title")}</h1>
-          <p className="text-sm text-muted">
-            {t("intro", { named: revoked.instance ? "true" : "false", instance: revoked.instance })}
-          </p>
+          <p className="text-sm text-muted">{t("intro", { named: revoked.instance ? "true" : "false", instance: revoked.instance })}</p>
         </div>
         <Alert status="success">
           <Alert.Indicator />
@@ -136,9 +129,7 @@ export default function SubAddManagePage({ params }: { params: Promise<{ token: 
     <div className="space-y-6">
       <div className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("title")}</h1>
-        <p className="text-sm text-muted">
-          {t("intro", { named: data.instance ? "true" : "false", instance: data.instance })}
-        </p>
+        <p className="text-sm text-muted">{t("intro", { named: data.instance ? "true" : "false", instance: data.instance })}</p>
       </div>
       <Card className="gap-4">
         <Card.Header>
@@ -240,13 +231,7 @@ export default function SubAddManagePage({ params }: { params: Promise<{ token: 
                 )}
               </Button>
             </ConfirmDialog>
-            <ManageLinkRevoke
-              label={t("revoke")}
-              variant="danger-soft"
-              pending={revoking}
-              isDisabled={renewing}
-              onConfirm={revoke}
-            />
+            <ManageLinkRevoke label={t("revoke")} variant="danger-soft" pending={revoking} isDisabled={renewing} onConfirm={revoke} />
           </Card.Footer>
         </Card>
       ) : null}

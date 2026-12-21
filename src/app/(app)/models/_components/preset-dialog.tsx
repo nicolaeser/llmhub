@@ -54,7 +54,14 @@ function isStarter(value: unknown): value is Starter {
 }
 
 function splitPatterns(value: string): string[] {
-  return [...new Set(value.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(/[\s,]+/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 function parseDays(value: string): number | null | undefined {
@@ -89,9 +96,7 @@ export default function PresetDialog({
   const [patterns, setPatterns] = useState((editing?.patterns ?? []).join(", "));
   const [regions, setRegions] = useState<string[]>(editing?.regions ?? []);
   const [retention, setRetention] = useState(
-    editing?.maxRetentionDays === null || editing?.maxRetentionDays === undefined
-      ? ""
-      : String(editing.maxRetentionDays),
+    editing?.maxRetentionDays === null || editing?.maxRetentionDays === undefined ? "" : String(editing.maxRetentionDays),
   );
   const [zdrOnly, setZdrOnly] = useState(editing?.zdrOnly ?? false);
   const [noTrainingOnly, setNoTrainingOnly] = useState(editing?.noTrainingOnly ?? false);
@@ -136,9 +141,7 @@ export default function PresetDialog({
   function save(close: () => void) {
     start(async () => {
       const body = { name, description, ...rules };
-      const result = editing
-        ? await updateTemplateAction({ ...body, id: editing.id })
-        : await createTemplateAction(body);
+      const result = editing ? await updateTemplateAction({ ...body, id: editing.id }) : await createTemplateAction(body);
       if (isActionFail(result)) {
         showError(result.error);
         return;

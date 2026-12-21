@@ -15,17 +15,13 @@ const STATE_COLORS: Partial<Record<SectionState, "success" | "warning" | "accent
 function useStateLabel() {
   const t = useTranslations("Guardrails");
   return (summary: SectionSummary) =>
-    summary.section === "rules"
-      ? t("rules.count", { count: summary.count })
-      : t("sectionState", { state: summary.state });
+    summary.section === "rules" ? t("rules.count", { count: summary.count }) : t("sectionState", { state: summary.state });
 }
 
 function useDetailLabel() {
   const t = useTranslations("Guardrails");
   return (summary: SectionSummary) =>
-    summary.section === "rules" || summary.state === "off"
-      ? null
-      : t("sectionDetail", { section: summary.section, count: summary.count });
+    summary.section === "rules" || summary.state === "off" ? null : t("sectionDetail", { section: summary.section, count: summary.count });
 }
 
 export function SectionChip({ summary }: { summary: SectionSummary }) {
@@ -57,7 +53,5 @@ export function useSectionText() {
 export function useSourceLabel(aliasOf: (ref: PolicyRef) => string | undefined) {
   const t = useTranslations("Guardrails");
   return (ref: PolicyRef | null) =>
-    ref
-      ? t("source", { scope: ref.scope, alias: aliasOf(ref) ?? t("unknownTarget") })
-      : t("source", { scope: "platform", alias: "" });
+    ref ? t("source", { scope: ref.scope, alias: aliasOf(ref) ?? t("unknownTarget") }) : t("source", { scope: "platform", alias: "" });
 }

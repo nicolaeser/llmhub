@@ -23,7 +23,10 @@ export type CompanyKnowledgePolicy = {
 
 type CompanyAccess = { settings: KnowledgeSettings; policy: CompanyKnowledgePolicy | null };
 
-type AccessCache = { settings: { at: number; value: KnowledgeSettings } | null; companies: Map<string, { at: number; value: CompanyKnowledgePolicy | null }> };
+type AccessCache = {
+  settings: { at: number; value: KnowledgeSettings } | null;
+  companies: Map<string, { at: number; value: CompanyKnowledgePolicy | null }>;
+};
 
 function accessCache(): AccessCache {
   const g = globalThis as unknown as Record<symbol, AccessCache>;

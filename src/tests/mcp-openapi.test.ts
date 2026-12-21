@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildHostedRequest, templateAllows } from "@/lib/mcp/hosted";
 import { importOpenApi, readApiDocument } from "@/lib/mcp/openapi";
 import type { JsonMap } from "@/types/gateway";
@@ -28,7 +28,10 @@ const openapi = {
       post: {
         operationId: "createPet",
         summary: "Create a pet",
-        parameters: [{ name: "dry-run", in: "query", schema: { type: "boolean" } }, { name: "X-Trace", in: "header" }],
+        parameters: [
+          { name: "dry-run", in: "query", schema: { type: "boolean" } },
+          { name: "X-Trace", in: "header" },
+        ],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Pet" } } } },
       },
     },
@@ -158,7 +161,9 @@ const legacy = {
         responses: { 200: { schema: { type: "boolean", items: { $ref: "#/definitions/PutItem" } } } },
       },
     },
-    "/v1/Supplier/viewByName/name/{name}": { get: { tags: ["Suppliers"], parameters: [{ name: "name", in: "path", required: true, type: "string" }] } },
+    "/v1/Supplier/viewByName/name/{name}": {
+      get: { tags: ["Suppliers"], parameters: [{ name: "name", in: "path", required: true, type: "string" }] },
+    },
     "/v1/do/function/GetSupplierByMail": {
       post: {
         tags: ["Suppliers"],
@@ -180,7 +185,10 @@ const legacy = {
         odd: { type: "whatever" },
       },
     },
-    PostItem: { properties: { Success: { type: "boolean" }, Id: { type: "number" }, Message: { type: "string" } }, required: ["Success", "Id", "Message"] },
+    PostItem: {
+      properties: { Success: { type: "boolean" }, Id: { type: "number" }, Message: { type: "string" } },
+      required: ["Success", "Id", "Message"],
+    },
     PutItem: {
       properties: { id: { type: "integer" }, Success: { type: "boolean" }, Id: { type: "number" }, Message: { type: "string" } },
       required: ["id", "Success", "Id", "Message"],
@@ -192,16 +200,19 @@ test("importOpenApi names, types, and fills loose legacy specs without inventing
   const imported = importOpenApi(legacy, "", { hinted: "https://api.example.com" });
   assert.equal(imported.server.baseUrl, "https://api.example.com");
   const byName = new Map(imported.tools.map((tool) => [tool.name, tool]));
-  assert.deepEqual([...byName.keys()], [
-    "item_search",
-    "create_item",
-    "update_item",
-    "supplier_view_by_name",
-    "get_supplier_by_mail",
-    "create_slot_bookings",
-    "create_slot_shifts",
-    "slot_search_params_scheduled",
-  ]);
+  assert.deepEqual(
+    [...byName.keys()],
+    [
+      "item_search",
+      "create_item",
+      "update_item",
+      "supplier_view_by_name",
+      "get_supplier_by_mail",
+      "create_slot_bookings",
+      "create_slot_shifts",
+      "slot_search_params_scheduled",
+    ],
+  );
   assert.equal(byName.get("get_supplier_by_mail")!.action, "read");
   assert.equal(byName.get("item_search")!.title, "Items: GET /v1/item/search/");
   assert.equal(byName.get("slot_search_params_scheduled")!.path, "/v1/slot/search/params[Scheduled]/1");
@@ -242,5 +253,8 @@ test("an explicit address wins and tool paths never repeat its path", () => {
     url: "https://api.example.com/v1/item/7",
     method: "PUT",
   });
-  assert.equal(importOpenApi({ ...legacy, host: "vendor.example.com" }, "", { hinted: "https://other.example.com" }).server.baseUrl, "https://vendor.example.com");
+  assert.equal(
+    importOpenApi({ ...legacy, host: "vendor.example.com" }, "", { hinted: "https://other.example.com" }).server.baseUrl,
+    "https://vendor.example.com",
+  );
 });

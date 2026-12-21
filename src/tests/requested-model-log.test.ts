@@ -2,7 +2,7 @@ import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, virtualKeyRow }
 import { recordedDb } from "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { explicitDisplay } from "@/lib/export/display";
 import { requestLogDocument } from "@/lib/export/request-log-export";
 import { logFilterParams, logFiltersFromSearch, parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
@@ -122,10 +122,7 @@ test("chat requests with model variants record base model and requested variant 
 
 test("chat requests with api/ route prefix preserve the prefix in requestedModel", async () => {
   gateway.key = virtualKeyRow({ models: [GPT, QWEN] });
-  const direct = await postChat(
-    { model: `api/${GPT}`, messages: [{ role: "user", content: "hi" }] },
-    "/api/subscription/v1/chat/completions",
-  );
+  const direct = await postChat({ model: `api/${GPT}`, messages: [{ role: "user", content: "hi" }] }, "/api/subscription/v1/chat/completions");
   assert.equal(direct.status, 200);
   const aliased = await postChat(
     { model: `api/${QWEN_EXTRA}`, messages: [{ role: "user", content: "hi" }] },
@@ -182,10 +179,7 @@ test("requestLogWhere filters by requestedModel and query helpers round-trip it"
 test("serializeRequestLog and management logsQuerySchema expose requested_model", () => {
   assert.equal(serializeRequestLog(sampleRow({ requestedModel: QWEN_EXTRA })).requested_model, QWEN_EXTRA);
   assert.equal(serializeRequestLog(sampleRow({ requestedModel: "" })).requested_model, null);
-  const parsed = readQuery(
-    new Request(`http://hub.local/api/mgmt/logs/requests?requested_model=${QWEN_EXTRA}`),
-    logsQuerySchema,
-  );
+  const parsed = readQuery(new Request(`http://hub.local/api/mgmt/logs/requests?requested_model=${QWEN_EXTRA}`), logsQuerySchema);
   assert.equal(parsed.requested_model, QWEN_EXTRA);
 });
 

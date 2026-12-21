@@ -25,11 +25,7 @@ export function toJsonl(rows: unknown[]): string {
   return rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : "");
 }
 
-export function fileResponse(
-  body: BodyInit,
-  filename: string,
-  contentType: string,
-) {
+export function fileResponse(body: BodyInit, filename: string, contentType: string) {
   return new NextResponse(body, {
     status: 200,
     headers: {

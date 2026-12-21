@@ -1,7 +1,8 @@
 import type { HostedTool } from "@/types/mcp";
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
-const BARE_HOST = /^(?:localhost|\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?::\d{1,5})?(?:[/?#]|$)/i;
+const BARE_HOST =
+  /^(?:localhost|\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?::\d{1,5})?(?:[/?#]|$)/i;
 const ADDRESS_IN_TEXT =
   /\bhttps?:\/\/[^\s"'<>`)\]]+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:de|at|ch|li|lu|eu|com|net|org|io|dev|app|cloud|info|biz|co|uk|us|nl|be|fr|it|es|pl|cz|dk|se|no|fi|online|tech|software|support|services|systems)(?::\d{1,5})?(?:\/[^\s"'<>`)\]]*)?(?![a-z0-9-]|\.[a-z0-9])/gi;
 
@@ -34,9 +35,7 @@ export function toolUrl(baseUrl: string, path: string): string {
 export function rebaseTools<T extends Pick<HostedTool, "path">>(baseUrl: string, tools: T[]): T[] {
   const prefix = basePathOf(baseUrl);
   if (!prefix) return tools;
-  return tools.map((tool) =>
-    tool.path.startsWith(`${prefix}/`) ? { ...tool, path: tool.path.slice(prefix.length) } : tool,
-  );
+  return tools.map((tool) => (tool.path.startsWith(`${prefix}/`) ? { ...tool, path: tool.path.slice(prefix.length) } : tool));
 }
 
 export function addressInText(text: string): string {

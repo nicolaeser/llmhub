@@ -109,7 +109,13 @@ export function clientAssertion(input: { clientId: string; audience: string; pri
   );
 }
 
-export function serviceAssertion(input: { key: ServiceAccountKey; audience: string; scopes: readonly string[]; subject: string; now: number }): string {
+export function serviceAssertion(input: {
+  key: ServiceAccountKey;
+  audience: string;
+  scopes: readonly string[];
+  subject: string;
+  now: number;
+}): string {
   const issued = Math.floor(input.now / 1000);
   return signJwt(
     input.key.keyId ? { kid: input.key.keyId } : {},

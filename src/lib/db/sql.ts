@@ -100,7 +100,9 @@ function matching(table: TableBuilder, model: string, match: Record<string, unkn
 function updatePlan<M extends ModelName>(q: Queryable, model: M, match: Match<M>, add: Additions<M>, set: Assignments<M>): UpdateQuery {
   const table = tableOf(q, model);
   const assigned = set as Record<string, unknown>;
-  const touched = Object.fromEntries((UPDATED_FIELDS.get(model) ?? []).filter((field) => !(field in assigned)).map((field) => [field, new Date()]));
+  const touched = Object.fromEntries(
+    (UPDATED_FIELDS.get(model) ?? []).filter((field) => !(field in assigned)).map((field) => [field, new Date()]),
+  );
   return table
     .update((columns, fns) => {
       const values: Record<string, unknown> = {};
@@ -120,7 +122,13 @@ function updatePlan<M extends ModelName>(q: Queryable, model: M, match: Match<M>
     .where((columns, fns) => matching(table, model, match as Record<string, unknown>, columns, fns));
 }
 
-async function increment<M extends ModelName>(q: Queryable, model: M, match: Match<M>, add: Additions<M>, set: Assignments<M> = {}): Promise<number> {
+async function increment<M extends ModelName>(
+  q: Queryable,
+  model: M,
+  match: Match<M>,
+  add: Additions<M>,
+  set: Assignments<M> = {},
+): Promise<number> {
   const { affectedRows } = await runner(q).execute(updatePlan(q, model, match, add, set).build());
   return affectedRows;
 }
@@ -133,7 +141,11 @@ async function incrementReturning<M extends ModelName, K extends keyof Row<M> & 
   set: Assignments<M>,
   columns: readonly K[],
 ): Promise<Pick<Row<M>, K>[]> {
-  const rows = await runner(q).query(updatePlan(q, model, match, add, set).returning(...columns).build());
+  const rows = await runner(q).query(
+    updatePlan(q, model, match, add, set)
+      .returning(...columns)
+      .build(),
+  );
   return rows as Pick<Row<M>, K>[];
 }
 

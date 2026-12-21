@@ -29,9 +29,7 @@ export default function PiiEntityPicker({
   wide?: boolean;
 }) {
   const t = useTranslations("Guardrails");
-  const groupKeys = GROUPED.filter(([, items]) => items.every((e) => value.includes(e.id))).map(
-    ([category]) => category,
-  );
+  const groupKeys = GROUPED.filter(([, items]) => items.every((e) => value.includes(e.id))).map(([category]) => category);
 
   return (
     <Card variant="secondary" className="gap-4">
@@ -50,13 +48,7 @@ export default function PiiEntityPicker({
           >
             {t("selectAll")}
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-label={t("selectNone")}
-            isDisabled={isDisabled}
-            onPress={() => onChange([])}
-          >
+          <Button size="sm" variant="secondary" aria-label={t("selectNone")} isDisabled={isDisabled} onPress={() => onChange([])}>
             {t("selectNone")}
           </Button>
         </div>
@@ -95,9 +87,7 @@ export default function PiiEntityPicker({
       </TagGroup>
       {GROUPED.map(([category, items]) => (
         <div key={category}>
-          <div className="mb-2 text-xs font-mono uppercase tracking-widest text-muted">
-            {t("categoryLabel", { category })}
-          </div>
+          <div className="mb-2 text-xs font-mono uppercase tracking-widest text-muted">{t("categoryLabel", { category })}</div>
           <ul className={wide ? "grid gap-2 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-2 sm:grid-cols-2"}>
             {items.map((e) => {
               const label = t("entityLabel", { id: e.id });
@@ -106,9 +96,7 @@ export default function PiiEntityPicker({
                   <Checkbox
                     isSelected={value.includes(e.id)}
                     isDisabled={isDisabled}
-                    onChange={(on) =>
-                      onChange(on ? [...value, e.id] : value.filter((id) => id !== e.id))
-                    }
+                    onChange={(on) => onChange(on ? [...value, e.id] : value.filter((id) => id !== e.id))}
                     aria-label={label}
                   >
                     <Checkbox.Content>

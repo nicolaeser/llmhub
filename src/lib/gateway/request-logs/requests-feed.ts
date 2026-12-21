@@ -14,7 +14,11 @@ export async function latestRequests(scope: SpendScope): Promise<LiveRequests> {
       .where(outsideConnect)
       .orderBy((log) => log.createdAt.desc())
       .first(),
-    platform ? db.orm.public.GatewayAuditLog.select("id", "createdAt").orderBy((audit) => audit.createdAt.desc()).first() : null,
+    platform
+      ? db.orm.public.GatewayAuditLog.select("id", "createdAt")
+          .orderBy((audit) => audit.createdAt.desc())
+          .first()
+      : null,
   ]);
   return {
     at: Date.now(),
@@ -33,6 +37,5 @@ export const REQUESTS_FEED: LiveFeed<LiveRequests> = {
   scopeKey: spendScopeKey,
   load: (scope) => latestRequests(scope),
   full: (state) => state,
-  change: (previous, next) =>
-    previous.requestId === next.requestId && previous.auditId === next.auditId ? null : next,
+  change: (previous, next) => (previous.requestId === next.requestId && previous.auditId === next.auditId ? null : next),
 };

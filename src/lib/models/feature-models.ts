@@ -39,10 +39,7 @@ export const FEATURE_MODELS: ReadonlyMap<ModelFeature, RoleReaders> = new Map<Mo
       ["rerank", () => vectorDefault("rerank_model")],
     ]),
   ],
-  [
-    "pii",
-    readers([["redaction", async () => (await getPiiDetector()).model || (env.LLMHUB_REDACTOR_URL ? REDACTOR_ALIAS : "")]]),
-  ],
+  ["pii", readers([["redaction", async () => (await getPiiDetector()).model || (env.LLMHUB_REDACTOR_URL ? REDACTOR_ALIAS : "")]])],
 ]);
 
 export const ROLE_KIND: Record<FeatureModelRole, ModelRole> = {

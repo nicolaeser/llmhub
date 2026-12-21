@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildHostedRequest, callHosted, cleanToolName, mergeTools, readDraft, readPick, withoutSecrets } from "@/lib/mcp/hosted";
 import { McpError } from "@/lib/mcp/errors";
 import type { HostedTool, McpFetch } from "@/types/mcp";
@@ -36,7 +36,9 @@ test("readDraft reads fenced JSON, repairs tool names, and adds path parameters"
   assert.deepEqual(parsed.tools[0]!.inputSchema.required, ["id"]);
   assert.equal(parsed.tools[2]!.method, "POST");
   assert.deepEqual(readDraft("not json"), { server: null, tools: [], cut: true });
-  const empty = readDraft('{"name":"Pets","baseUrl":"https://api.example.com","tools":[{"name":"x","action":"read","method":"HEAD","path":"/x"}]}');
+  const empty = readDraft(
+    '{"name":"Pets","baseUrl":"https://api.example.com","tools":[{"name":"x","action":"read","method":"HEAD","path":"/x"}]}',
+  );
   assert.equal(empty.server?.name, "Pets");
   assert.deepEqual(empty.tools, []);
 });
@@ -104,10 +106,7 @@ test("a hosted server accepts an access level with tool exceptions per target", 
   assert.deepEqual(parsed.assignments[0]?.extraTools, []);
   assert.equal(parsed.defaultAccess, "read");
   assert.equal(parsed.template, false);
-  assert.equal(
-    hostedServerSchema.safeParse({ ...parsed, assignments: [{ scope: "key", id: "key_1", access: "allow" }] }).success,
-    false,
-  );
+  assert.equal(hostedServerSchema.safeParse({ ...parsed, assignments: [{ scope: "key", id: "key_1", access: "allow" }] }).success, false);
   const bare = hostedServerSchema.parse({
     name: "Pets",
     description: "",
@@ -168,24 +167,20 @@ test("callHosted sends the sealed header and refuses private addresses", async (
   assert.equal(calls[0]!.init.method, "GET");
   assert.equal(calls[0]!.init.headers.Authorization, "Bearer secret");
   calls.length = 0;
-  const blocked = await callHosted(
-    "https://127.0.0.1",
-    false,
-    { tools: [pet] },
-    "get_pet",
-    { id: "1" },
-    AbortSignal.timeout(1000),
-    fetchImpl,
-    { headers: {}, query: {} },
-  );
+  const blocked = await callHosted("https://127.0.0.1", false, { tools: [pet] }, "get_pet", { id: "1" }, AbortSignal.timeout(1000), fetchImpl, {
+    headers: {},
+    query: {},
+  });
   assert.deepEqual(blocked, { text: "MCP_URL_BLOCKED", isError: true });
   assert.equal(calls.length, 0);
 });
 
 test("callHosted names why a host could not be reached", async () => {
-  const failing = (err: unknown): McpFetch => async () => {
-    throw err;
-  };
+  const failing =
+    (err: unknown): McpFetch =>
+    async () => {
+      throw err;
+    };
   const call = (fetchImpl: McpFetch) =>
     callHosted("https://api.example.com/v1", false, { tools: [pet] }, "get_pet", { id: "7" }, AbortSignal.timeout(1000), fetchImpl, {
       headers: {},
@@ -197,7 +192,9 @@ test("callHosted names why a host could not be reached", async () => {
   assert.deepEqual(await call(failing(dns)), { text: "MCP_DNS_FAILED", isError: true });
   const tls = new TypeError("fetch failed", { cause: Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }) });
   assert.deepEqual(await call(failing(tls)), { text: "MCP_TLS_FAILED", isError: true });
-  const connect = new TypeError("fetch failed", { cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }) });
+  const connect = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+  });
   assert.deepEqual(await call(failing(connect)), { text: "MCP_TIMEOUT", isError: true });
   const blocked = new TypeError("fetch failed", { cause: new McpError("MCP_URL_BLOCKED") });
   assert.deepEqual(await call(failing(blocked)), { text: "MCP_URL_BLOCKED", isError: true });
@@ -250,7 +247,16 @@ test("hosted calls hide the key when the API echoes it back", async () => {
   const { hostedAuth } = await import("@/lib/mcp/auth");
   const keyed = hostedAuth({ authType: "query", authHeader: "api_key", authSecret: seal("k&y-SECRET") });
   const echo: McpFetch = async (url) => new Response(`bad request: ${url}`, { status: 400 });
-  const outcome = await callHosted("https://api.example.com/v1", false, { tools: [pet] }, "get_pet", { id: "7" }, AbortSignal.timeout(1000), echo, keyed);
+  const outcome = await callHosted(
+    "https://api.example.com/v1",
+    false,
+    { tools: [pet] },
+    "get_pet",
+    { id: "7" },
+    AbortSignal.timeout(1000),
+    echo,
+    keyed,
+  );
   assert.equal(outcome.isError, true);
   assert.doesNotMatch(outcome.text, /SECRET/);
   assert.match(outcome.text, /api_key=\[redacted\]/);

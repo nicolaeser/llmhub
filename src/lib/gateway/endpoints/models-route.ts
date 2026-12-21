@@ -41,14 +41,7 @@ function listedOnPool(model: PublicModel, pool: PublicPool, surface: PublicPool)
   return listedIn(model, pool);
 }
 
-function routedEntry(
-  model: PublicModel,
-  id: string,
-  pool: PublicPool,
-  surface: PublicPool,
-  created: Date,
-  notes: string[] = [],
-): JsonMap {
+function routedEntry(model: PublicModel, id: string, pool: PublicPool, surface: PublicPool, created: Date, notes: string[] = []): JsonMap {
   if (pool !== surface) {
     return modelEntry(routedId(id, pool, surface), created, model.pricing, labelled(model, id, ["API", ...notes]), "api");
   }
@@ -156,7 +149,10 @@ const MEDIA_MODALITIES: ReadonlySet<string> = new Set<MediaModality>(["image", "
 
 export function mediaModalityFilter(value: string | null): ReadonlySet<string> | null {
   if (!value) return null;
-  const wanted = value.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+  const wanted = value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
   return wanted.length && wanted.every((item) => MEDIA_MODALITIES.has(item)) ? new Set(wanted) : null;
 }
 
@@ -206,7 +202,11 @@ export function mediaNames(models: readonly PublicModel[], media: readonly Media
   return names;
 }
 
-export function withMediaFields(entries: JsonMap[], names: ReadonlyMap<string, MediaCatalogModel>, filter: ReadonlySet<string> | null): JsonMap[] {
+export function withMediaFields(
+  entries: JsonMap[],
+  names: ReadonlyMap<string, MediaCatalogModel>,
+  filter: ReadonlySet<string> | null,
+): JsonMap[] {
   return entries.flatMap((entry) => {
     const media = names.get(String(entry.id));
     if (filter && (!media || !filter.has(media.modality))) return [];
@@ -238,10 +238,12 @@ function systemOneList(models: PublicModel[], allowed: (alias: string) => boolea
   const owners = nameIndex(models, new Set(models.map((model) => model.alias)));
   const available = models.filter((model) => model.systemOne && listedIn(model, "api") && allowed(model.alias));
   if (!sdk) {
-    return listResponse(available.flatMap((model) => [
-      routedEntry(model, model.alias, "api", "api", created),
-      ...nameEntries(model, owners, "api", "api", created, false),
-    ]));
+    return listResponse(
+      available.flatMap((model) => [
+        routedEntry(model, model.alias, "api", "api", created),
+        ...nameEntries(model, owners, "api", "api", created, false),
+      ]),
+    );
   }
   return NextResponse.json({
     models: available.flatMap((model) =>
@@ -292,9 +294,7 @@ export function retrieveModelRoute(pool: PublicPool) {
       const principal = await gateRequest(apiKeyRequest(req), pool);
       const requested = modelAlias((await ctx.params).id);
       const { alias } = routeOf(requested, pool);
-      const listId = requested.toLowerCase().startsWith(ANTHROPIC_ROUTE_PREFIX)
-        ? requested.slice(ANTHROPIC_ROUTE_PREFIX.length)
-        : requested;
+      const listId = requested.toLowerCase().startsWith(ANTHROPIC_ROUTE_PREFIX) ? requested.slice(ANTHROPIC_ROUTE_PREFIX.length) : requested;
       const created = new Date();
       const base = splitVariant(alias)?.alias;
       const resolved = await canonicalModel(alias);
@@ -308,13 +308,9 @@ export function retrieveModelRoute(pool: PublicPool) {
       ];
       const ownerId = named && listId.endsWith(alias) ? `${listId.slice(0, listId.length - alias.length)}${named}` : named;
       const directId =
-        pool === "subscription" && listId.toLowerCase().startsWith(API_ROUTE_PREFIX)
-          ? listId.slice(API_ROUTE_PREFIX.length)
-          : undefined;
+        pool === "subscription" && listId.toLowerCase().startsWith(API_ROUTE_PREFIX) ? listId.slice(API_ROUTE_PREFIX.length) : undefined;
       const directOwnerId =
-        directId && named && directId.endsWith(alias)
-          ? `${directId.slice(0, directId.length - alias.length)}${named}`
-          : undefined;
+        directId && named && directId.endsWith(alias) ? `${directId.slice(0, directId.length - alias.length)}${named}` : undefined;
       const entry =
         entries.find((candidate) => candidate.id === listId) ??
         (ownerId ? entries.find((candidate) => candidate.id === ownerId) : undefined) ??

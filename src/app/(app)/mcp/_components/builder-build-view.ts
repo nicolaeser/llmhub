@@ -44,7 +44,8 @@ export function operationColor(status: McpOperationStatus): "success" | "warning
 export function buildMeter(build: McpBuildView): { value: number; max: number; indeterminate: boolean } {
   const { phase, done, total } = build.progress;
   if (!buildOpen(build.status)) return { value: 1, max: 1, indeterminate: false };
-  if ((phase === "index" || phase === "draft" || phase === "review") && total > 0) return { value: Math.min(done, total), max: total, indeterminate: false };
+  if ((phase === "index" || phase === "draft" || phase === "review") && total > 0)
+    return { value: Math.min(done, total), max: total, indeterminate: false };
   return { value: 0, max: 1, indeterminate: true };
 }
 

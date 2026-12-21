@@ -20,11 +20,7 @@ export function embeddingVector(json: unknown): Float32Array | null {
   return Array.isArray(data) ? unitVector(asRecord(data[0])?.embedding) : null;
 }
 
-export async function semanticAllowed(
-  pool: RoutePool,
-  principal: Principal,
-  semantic: SemanticCacheSettings,
-): Promise<boolean> {
+export async function semanticAllowed(pool: RoutePool, principal: Principal, semantic: SemanticCacheSettings): Promise<boolean> {
   return (
     pool === "api" &&
     semantic.enabled &&

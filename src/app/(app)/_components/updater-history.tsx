@@ -56,9 +56,7 @@ export default function UpdaterHistory({ updater }: { updater: UpdaterView }) {
                 ) : null}
               </p>
               {phases.length > 0 ? (
-                <p className="break-words text-xs tabular-nums text-muted">
-                  {format.list(phases, { type: "unit", style: "short" })}
-                </p>
+                <p className="break-words text-xs tabular-nums text-muted">{format.list(phases, { type: "unit", style: "short" })}</p>
               ) : null}
               {run.detail ? (
                 <p className={`break-words text-xs ${run.outcome === "failed" ? "text-danger" : "text-muted"}`}>{run.detail}</p>

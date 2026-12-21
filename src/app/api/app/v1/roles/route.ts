@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.ROLES_MANAGE, platformOnly: true }, () => loadRolesConsole());
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.ROLES_MANAGE, platformOnly: true, body: roleCreateBodySchema },
-  ({ body }) => createConsoleRole(body),
+export const POST = appRoute({ permission: PERMISSIONS.ROLES_MANAGE, platformOnly: true, body: roleCreateBodySchema }, ({ body }) =>
+  createConsoleRole(body),
 );

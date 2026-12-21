@@ -62,9 +62,9 @@ Load before changing `src/app/`, `src/proxy.ts`, `src/i18n/` navigation, or Next
 
 ## Commands
 
-- `npm run dev`
-- `npm run styles:check && npm run heroui:check && npm run i18n:check`
-- `npx tsc --noEmit`
+- `bun run dev`
+- `bun run styles:check && bun run heroui:check && bun run i18n:check`
+- `bun run typecheck`
 
 ## Validation
 

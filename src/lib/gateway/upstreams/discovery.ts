@@ -99,12 +99,10 @@ async function fetchConnectionModels(row: ProviderSyncRecord, auth: UpstreamAuth
 async function fetchOpenRouterModels(row: ProviderSyncRecord, auth: UpstreamAuth): Promise<DiscoveredModel[]> {
   const listed = await fetchProviderModels(row.kind, row.baseUrl, auth.key, auth.headers);
   const known = new Set(listed.map((model) => model.id));
-  const embeddings = await fetchProviderModels(row.kind, row.baseUrl, auth.key, auth.headers, "embeddings").catch(
-    (error: unknown) => {
-      logger.warn("provider.embedding_models_failed", { provider: row.id, kind: row.kind, ...errorFields(error) });
-      return discoveredOf(row.discovered).filter((model) => modelRole([model.id, model.name]) === "embedding");
-    },
-  );
+  const embeddings = await fetchProviderModels(row.kind, row.baseUrl, auth.key, auth.headers, "embeddings").catch((error: unknown) => {
+    logger.warn("provider.embedding_models_failed", { provider: row.id, kind: row.kind, ...errorFields(error) });
+    return discoveredOf(row.discovered).filter((model) => modelRole([model.id, model.name]) === "embedding");
+  });
   return [...listed, ...embeddings.filter((model) => !known.has(model.id))];
 }
 
@@ -176,10 +174,7 @@ export async function fetchProviderModels(
   return out;
 }
 
-export function diffDiscovered(
-  before: DiscoveredModel[],
-  after: DiscoveredModel[],
-): DiscoveredDiff {
+export function diffDiscovered(before: DiscoveredModel[], after: DiscoveredModel[]): DiscoveredDiff {
   const prev = new Map(before.map((m) => [m.id, m]));
   const next = new Map(after.map((m) => [m.id, m]));
   const added = [...next.keys()].filter((id) => !prev.has(id)).sort();
@@ -190,10 +185,7 @@ export function diffDiscovered(
     const old = prev.get(id);
     if (!old) continue;
     if (JSON.stringify(old) !== JSON.stringify(model)) edited = true;
-    if (
-      old.costInputPer1k === model.costInputPer1k &&
-      old.costOutputPer1k === model.costOutputPer1k
-    ) {
+    if (old.costInputPer1k === model.costInputPer1k && old.costOutputPer1k === model.costOutputPer1k) {
       continue;
     }
     repriced.push({
@@ -212,15 +204,13 @@ export function diffDiscovered(
 }
 
 function samePrice(route: { costInput: string | number; costOutput: string | number }, price: ModelPrice) {
-  return (
-    Math.abs(money(route.costInput) - price.in) < PRICE_EPSILON &&
-    Math.abs(money(route.costOutput) - price.out) < PRICE_EPSILON
-  );
+  return Math.abs(money(route.costInput) - price.in) < PRICE_EPSILON && Math.abs(money(route.costOutput) - price.out) < PRICE_EPSILON;
 }
 
-export function followingRoutes<
-  T extends { id: string; model: string; costInput: string | number; costOutput: string | number },
->(routes: T[], repriced: RepricedModel[]): { id: string; model: string; to: ModelPrice }[] {
+export function followingRoutes<T extends { id: string; model: string; costInput: string | number; costOutput: string | number }>(
+  routes: T[],
+  repriced: RepricedModel[],
+): { id: string; model: string; to: ModelPrice }[] {
   const byModel = new Map(repriced.map((row) => [row.id, row]));
   return routes.flatMap((route) => {
     const change = byModel.get(route.model);
@@ -340,7 +330,6 @@ export async function storeProviderModels(
     return { provider: current, diff: UNCHANGED };
   }
   const provider: ProviderSyncRecord = stored;
-
 
   if (!baseline && notable) {
     logger.info("model_sync.changed", {

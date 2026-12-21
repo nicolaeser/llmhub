@@ -60,7 +60,9 @@ function guarded(client) {
     assert.ok(name.startsWith(owner));
     return client.create(name, body);
   };
-  wrapped.removeImage = async () => { throw new Error("image removal is forbidden during fixture updates"); };
+  wrapped.removeImage = async () => {
+    throw new Error("image removal is forbidden during fixture updates");
+  };
   wrapped.listDanglingImages = async () => [];
   return wrapped;
 }
@@ -76,7 +78,12 @@ async function setup(name, services = ["app", "keeper", "stopped"]) {
     const created = await docker.create(`${project}-${service}`, {
       Image: images.old.ref,
       Env: [`FIXTURE_SERVICE=${service}`, `FIXTURE_TOKEN=${project}`],
-      Labels: { [ownerKey]: owner, "com.docker.compose.project": project, "com.docker.compose.service": service, "llmhub.updater.target": "true" },
+      Labels: {
+        [ownerKey]: owner,
+        "com.docker.compose.project": project,
+        "com.docker.compose.service": service,
+        "llmhub.updater.target": "true",
+      },
       StopTimeout: 2,
       HostConfig: {
         NetworkMode: network,
@@ -94,7 +101,14 @@ async function setup(name, services = ["app", "keeper", "stopped"]) {
     }
     containers.push(await docker.inspectContainer(created.Id));
   }
-  return { project, network, containers, running: containers.filter((entry) => entry.State.Running), stopped: containers.filter((entry) => !entry.State.Running), journalFile: path.join(temporary, `${name}.json`) };
+  return {
+    project,
+    network,
+    containers,
+    running: containers.filter((entry) => entry.State.Running),
+    stopped: containers.filter((entry) => !entry.State.Running),
+    journalFile: path.join(temporary, `${name}.json`),
+  };
 }
 
 function options(group, image = images.good) {
@@ -138,7 +152,9 @@ async function run(name, test) {
 
 async function recover(group) {
   await transaction.recoverGroup(guarded(docker), `com.docker.compose.project=${group.project}`, {
-    journalFile: group.journalFile, onPhase: async () => {}, waitOptions,
+    journalFile: group.journalFile,
+    onPhase: async () => {},
+    waitOptions,
   });
 }
 
@@ -177,11 +193,28 @@ async function cleanup() {
 try {
   console.log(`Fixture ownership: ${ownership}`);
   console.log(`Docker server: ${await cli("version", "--format", "{{.Server.Version}}")}`);
-  for (const [name, failure] of [["old", "none"], ["good", "none"], ["bad", "keeper"]]) {
+  for (const [name, failure] of [
+    ["old", "none"],
+    ["good", "none"],
+    ["bad", "keeper"],
+  ]) {
     if (interrupted) throw new Error("fixture build interrupted");
     const ref = `${owner}:${name}`;
-    await cli("build", "--pull=false", "--network=none", "--label", ownership, "--build-arg", `FIXTURE_VERSION=${name}`, "--build-arg", `FIXTURE_FAILURE=${failure}`, "--tag", ref, fixtures);
-    images[name] = { ...await docker.inspectImage(ref), ref };
+    await cli(
+      "build",
+      "--pull=false",
+      "--network=none",
+      "--label",
+      ownership,
+      "--build-arg",
+      `FIXTURE_VERSION=${name}`,
+      "--build-arg",
+      `FIXTURE_FAILURE=${failure}`,
+      "--tag",
+      ref,
+      fixtures,
+    );
+    images[name] = { ...(await docker.inspectImage(ref)), ref };
   }
   await run("low disk refuses before pull or stop (injected measurement, real containers)", async () => {
     const group = await setup("disk", ["app"]);
@@ -190,9 +223,23 @@ try {
     let pullCalls = 0;
     let stopCalls = 0;
     const client = guarded(docker);
-    client.pull = async () => { pullCalls += 1; throw new Error("must not pull"); };
-    client.stop = async () => { stopCalls += 1; throw new Error("must not stop"); };
-    const agent = createAgent({ docker: client, key: "fixture-only-secret", appUrl: new URL("http://127.0.0.1:1"), projectOverride: group.project, version: "fixture", stateDir, diskSpace: async () => ({ freeBytes: 1, totalBytes: 10 * 1024 ** 3 }) });
+    client.pull = async () => {
+      pullCalls += 1;
+      throw new Error("must not pull");
+    };
+    client.stop = async () => {
+      stopCalls += 1;
+      throw new Error("must not stop");
+    };
+    const agent = createAgent({
+      docker: client,
+      key: "fixture-only-secret",
+      appUrl: new URL("http://127.0.0.1:1"),
+      projectOverride: group.project,
+      version: "fixture",
+      stateDir,
+      diskSpace: async () => ({ freeBytes: 1, totalBytes: 10 * 1024 ** 3 }),
+    });
     try {
       await agent.apply({ commandId: null, target: { ref: { name: owner, tag: "good" }, containers: group.running, stopped: [] } });
       assert.equal(agent.status.lastResult.outcome, "failed");
@@ -248,8 +295,14 @@ try {
       const worker = child;
       const interrupted = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error("worker did not reach interruption point")), 30_000);
-        worker.once("message", (message) => { clearTimeout(timeout); resolve(message); });
-        worker.once("exit", (code, signal) => { clearTimeout(timeout); reject(new Error(`worker exited early: ${code}/${signal}`)); });
+        worker.once("message", (message) => {
+          clearTimeout(timeout);
+          resolve(message);
+        });
+        worker.once("exit", (code, signal) => {
+          clearTimeout(timeout);
+          reject(new Error(`worker exited early: ${code}/${signal}`));
+        });
         worker.once("error", reject);
       });
       assert.equal(interrupted.interrupted, operation);

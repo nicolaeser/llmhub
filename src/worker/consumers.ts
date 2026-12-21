@@ -5,13 +5,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { getQueueConnectionOptions } from "@/lib/jobs/connection";
 import { QUEUE_NAMES } from "@/lib/jobs/queues";
-import {
-  processArchive,
-  processMaintenance,
-  processModelSync,
-  processPush,
-  processWebhook,
-} from "@/lib/jobs/processors";
+import { processArchive, processMaintenance, processModelSync, processPush, processWebhook } from "@/lib/jobs/processors";
 import { wrapWorkerProcessor } from "@/lib/sentry/worker-jobs";
 import type { ArchiveJobData, MaintenanceJobData, ModelSyncJobData, PushJobData, WebhookJobData } from "@/types/jobs";
 
@@ -52,31 +46,11 @@ function attachListeners(worker: Worker): void {
 
 export function buildQueueWorkers(): Worker[] {
   const workers = [
-    new Worker(
-      QUEUE_NAMES.maintenance,
-      wrapWorkerProcessor<MaintenanceJobData>(QUEUE_NAMES.maintenance, processMaintenance),
-      workerOptions(),
-    ),
-    new Worker(
-      QUEUE_NAMES.models,
-      wrapWorkerProcessor<ModelSyncJobData>(QUEUE_NAMES.models, processModelSync),
-      workerOptions(),
-    ),
-    new Worker(
-      QUEUE_NAMES.webhooks,
-      wrapWorkerProcessor<WebhookJobData>(QUEUE_NAMES.webhooks, processWebhook),
-      workerOptions(),
-    ),
-    new Worker(
-      QUEUE_NAMES.push,
-      wrapWorkerProcessor<PushJobData>(QUEUE_NAMES.push, processPush),
-      workerOptions(),
-    ),
-    new Worker(
-      QUEUE_NAMES.archive,
-      wrapWorkerProcessor<ArchiveJobData>(QUEUE_NAMES.archive, processArchive),
-      workerOptions(),
-    ),
+    new Worker(QUEUE_NAMES.maintenance, wrapWorkerProcessor<MaintenanceJobData>(QUEUE_NAMES.maintenance, processMaintenance), workerOptions()),
+    new Worker(QUEUE_NAMES.models, wrapWorkerProcessor<ModelSyncJobData>(QUEUE_NAMES.models, processModelSync), workerOptions()),
+    new Worker(QUEUE_NAMES.webhooks, wrapWorkerProcessor<WebhookJobData>(QUEUE_NAMES.webhooks, processWebhook), workerOptions()),
+    new Worker(QUEUE_NAMES.push, wrapWorkerProcessor<PushJobData>(QUEUE_NAMES.push, processPush), workerOptions()),
+    new Worker(QUEUE_NAMES.archive, wrapWorkerProcessor<ArchiveJobData>(QUEUE_NAMES.archive, processArchive), workerOptions()),
   ];
   workers.forEach(attachListeners);
   return workers;

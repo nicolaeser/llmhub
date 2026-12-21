@@ -104,9 +104,7 @@ export function codexLimits(payload: JsonMap, now = Date.now()): SubscriptionLim
       credits && (credits.unlimited === true || credits.has_credits === true)
         ? { unlimited: credits.unlimited === true, balance: asString(credits.balance) }
         : null,
-    resetCredits: resets
-      ? { available, applicable: Math.max(0, Math.floor(asNumber(resets.applicable_available_count, available))) }
-      : null,
+    resetCredits: resets ? { available, applicable: Math.max(0, Math.floor(asNumber(resets.applicable_available_count, available))) } : null,
     extraUsage: null,
     fetchedAt: new Date(now).toISOString(),
   };
@@ -154,11 +152,7 @@ function failOn(replies: UsageReply[]): void {
   if (replies.some((reply) => reply.status === 401 || reply.status === 403)) throw new LimitsFetchError("UPSTREAM_AUTH");
 }
 
-async function fetchUsage(
-  provider: LimitAccount,
-  url: string,
-  extraHeaders: Record<string, string> = {},
-): Promise<JsonMap> {
+async function fetchUsage(provider: LimitAccount, url: string, extraHeaders: Record<string, string> = {}): Promise<JsonMap> {
   const auth = await usageAuth(provider);
   const reply = await getJson(url, auth.key, { ...auth.headers, ...extraHeaders });
   failOn([reply]);
@@ -191,12 +185,7 @@ function planCheckDue(providerId: string, live: boolean, now: number): boolean {
   return true;
 }
 
-async function currentPlan(
-  providerId: string,
-  read: () => Promise<string>,
-  live: boolean,
-  now = Date.now(),
-): Promise<string> {
+async function currentPlan(providerId: string, read: () => Promise<string>, live: boolean, now = Date.now()): Promise<string> {
   const [stored, fresh] = await Promise.all([storedPlan(providerId), planCheckDue(providerId, live, now) ? read() : ""]);
   if (fresh && stored && fresh !== stored) summaryRefusedUntil.delete(providerId);
   return fresh || stored;
@@ -259,8 +248,7 @@ async function probeStatus(kind: SignInKind, auth: UpstreamAuth): Promise<number
   if (kind === "muse_code") return (await getJson(museModelsUrl(), auth.key, auth.headers)).status;
   if (kind === "devin") return (await devinStatusReply(auth.key)).status;
   if (kind === "claude") {
-    return (await getJson(CLAUDE_USAGE_URL, auth.key, { ...auth.headers, "anthropic-beta": CLAUDE_OAUTH_BETAS.join(",") }))
-      .status;
+    return (await getJson(CLAUDE_USAGE_URL, auth.key, { ...auth.headers, "anthropic-beta": CLAUDE_OAUTH_BETAS.join(",") })).status;
   }
   if (kind === "grok_build") {
     return (await getJson(XAI_BILLING_WEEKLY_URL, auth.key, { ...auth.headers, ...xaiLimitHeaders() })).status;
@@ -281,10 +269,7 @@ async function fetchClaudeLimits(provider: LimitAccount, live: boolean): Promise
   return claudeLimits(json, plan);
 }
 
-export async function fetchSubscriptionLimits(
-  provider: LimitAccount,
-  options: { live?: boolean } = {},
-): Promise<SubscriptionLimits | null> {
+export async function fetchSubscriptionLimits(provider: LimitAccount, options: { live?: boolean } = {}): Promise<SubscriptionLimits | null> {
   const limits = await readSubscriptionLimits(provider, options.live === true);
   if (limits) await saveLoginPlan(provider.id, limits.plan);
   return limits;
@@ -340,7 +325,6 @@ export async function forgetLimits(providerId: string, now = Date.now()): Promis
       { fetchedAt: null, error: "", failures: 0, nextAt: new Date(now) },
     );
     if (written) notifyLive("limits");
-
   } catch (err) {
     logger.warn("subscription.limits_forget_failed", { providerId, ...errorFields(err) });
   }

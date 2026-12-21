@@ -111,11 +111,7 @@ export function modelPolicies(groups: PolicyGroup[], providers: ProviderPolicy[]
 
 export function dataRuleOf(rules: DeploymentRule): DeploymentRule | null {
   const limited =
-    rules.providerIds.length > 0 ||
-    rules.regions.length > 0 ||
-    rules.zdrOnly ||
-    rules.noTrainingOnly ||
-    rules.maxRetentionDays !== null;
+    rules.providerIds.length > 0 || rules.regions.length > 0 || rules.zdrOnly || rules.noTrainingOnly || rules.maxRetentionDays !== null;
   if (!limited) return null;
   return {
     providerIds: rules.providerIds,
@@ -158,11 +154,7 @@ export function templateModels(rules: TemplateRules, policies: ModelPolicy[]): s
   return [...new Set([...matched, ...rules.models])];
 }
 
-export function resolveAccess(
-  explicit: string[],
-  templates: TemplateRules[],
-  policies: ModelPolicy[],
-): ModelAccess {
+export function resolveAccess(explicit: string[], templates: TemplateRules[], policies: ModelPolicy[]): ModelAccess {
   const open = new Set(explicit);
   const limited = new Map<string, DeploymentRule[]>();
   for (const rules of templates) {

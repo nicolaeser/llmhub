@@ -109,12 +109,7 @@ export function quotaForecast(
   return { reset, unusedPercent: Math.max(0, ceiling - (used * span) / elapsed) };
 }
 
-export function quotaScore(
-  limits: SubscriptionLimits | null,
-  model: string,
-  now: number,
-  ceiling = FULL_PERCENT,
-) {
+export function quotaScore(limits: SubscriptionLimits | null, model: string, now: number, ceiling = FULL_PERCENT) {
   const windows = limits ? liveWindows(limits, model, now) : [];
   const forecasts: QuotaForecast[] = [];
   if (limits) {
@@ -132,12 +127,7 @@ export function quotaScore(
   };
 }
 
-export function ceilingReset(
-  limits: SubscriptionLimits | null,
-  model: string,
-  ceiling: number,
-  now = Date.now(),
-): number | null | undefined {
+export function ceilingReset(limits: SubscriptionLimits | null, model: string, ceiling: number, now = Date.now()): number | null | undefined {
   if (!limits || ceiling >= FULL_PERCENT) return undefined;
   const held = liveWindows(limits, model, now).filter((window) => window.limitReached || window.usedPercent >= ceiling);
   if (!held.length) return undefined;
@@ -145,12 +135,7 @@ export function ceilingReset(
   return resets.some((time) => !Number.isFinite(time)) ? null : Math.max(...resets);
 }
 
-export function ceilingHoldUntil(
-  limits: SubscriptionLimits | null,
-  model: string,
-  ceiling: number,
-  now = Date.now(),
-): number | null {
+export function ceilingHoldUntil(limits: SubscriptionLimits | null, model: string, ceiling: number, now = Date.now()): number | null {
   if (quotaExhausted(limits, model, now)) return null;
   const reset = ceilingReset(limits, model, ceiling, now);
   if (reset === undefined) return null;
@@ -175,9 +160,7 @@ export function latestRecovery(limits: SubscriptionLimits | null, now = Date.now
 
 export function modelRecoveryAt(limits: SubscriptionLimits | null, model: string, now = Date.now()): number | null {
   if (!limits) return null;
-  const exhausted = liveWindows(limits, model, now).filter(
-    (window) => window.limitReached || window.usedPercent >= FULL_PERCENT,
-  );
+  const exhausted = liveWindows(limits, model, now).filter((window) => window.limitReached || window.usedPercent >= FULL_PERCENT);
   if (!exhausted.length) return null;
   const resets = exhausted.map((window) => (window.resetsAt ? Date.parse(window.resetsAt) : NaN));
   if (resets.some((time) => !Number.isFinite(time))) return null;

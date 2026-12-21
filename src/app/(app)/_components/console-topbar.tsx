@@ -12,13 +12,7 @@ import { homePath, navItemFor } from "./nav-data";
 import { useConsoleNav } from "./sidebar";
 import UserMenu, { type ConsoleUser } from "./user-menu";
 
-export default function ConsoleTopbar({
-  user,
-  permissions,
-}: {
-  user: ConsoleUser;
-  permissions: readonly Permission[];
-}) {
+export default function ConsoleTopbar({ user, permissions }: { user: ConsoleUser; permissions: readonly Permission[] }) {
   const t = useTranslations("Sidebar");
   const nav = useConsoleNav();
   const pathname = usePathname();
@@ -43,14 +37,7 @@ export default function ConsoleTopbar({
         {nav ? (
           <div className="hidden items-center gap-3 md:flex">
             <Tooltip delay={300} closeDelay={0}>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                aria-label={toggleLabel}
-                aria-expanded={!nav.collapsed}
-                onPress={nav.toggleCollapsed}
-              >
+              <Button isIconOnly size="sm" variant="ghost" aria-label={toggleLabel} aria-expanded={!nav.collapsed} onPress={nav.toggleCollapsed}>
                 <ToggleIcon size={16} aria-hidden />
               </Button>
               <Tooltip.Content placement="bottom start">{toggleLabel}</Tooltip.Content>
@@ -64,9 +51,7 @@ export default function ConsoleTopbar({
         </div>
         <Breadcrumbs aria-label={t("location")} className="hidden min-w-0 flex-1 md:flex">
           <Breadcrumbs.Item href={homePath(permissions, kind)}>{scopeLabel}</Breadcrumbs.Item>
-          {title ? (
-            <Breadcrumbs.Item href={nested && item ? item.href : undefined}>{title}</Breadcrumbs.Item>
-          ) : null}
+          {title ? <Breadcrumbs.Item href={nested && item ? item.href : undefined}>{title}</Breadcrumbs.Item> : null}
           {nested ? <Breadcrumbs.Item>{t("details")}</Breadcrumbs.Item> : null}
         </Breadcrumbs>
         {nav && shown ? (

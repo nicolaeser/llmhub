@@ -86,7 +86,9 @@ export function knowledgeEntries(origin: string, stores: readonly KnowledgeStore
     stores.map((store) => ({ id: store.id, name: kbServerName(store.name) })),
     [KB_ENTRY_NAME],
   );
-  return stores.map((store) => urlEntry(origin, names.get(store.id) ?? kbServerName(store.name), mcpEndpointPath({ kind: "kb", storeId: store.id })));
+  return stores.map((store) =>
+    urlEntry(origin, names.get(store.id) ?? kbServerName(store.name), mcpEndpointPath({ kind: "kb", storeId: store.id })),
+  );
 }
 
 export function bearer(key: string): string {
@@ -121,12 +123,9 @@ function mcpToolsListRequest(values: McpGuideValues, url: string): string {
       `  -ContentType "application/json" -Body '${body}'`,
     ].join("\n");
   }
-  return [
-    `curl ${url} \\`,
-    `  -H "Authorization: ${bearer(values.key)}" \\`,
-    '  -H "Content-Type: application/json" \\',
-    `  -d '${body}'`,
-  ].join("\n");
+  return [`curl ${url} \\`, `  -H "Authorization: ${bearer(values.key)}" \\`, '  -H "Content-Type: application/json" \\', `  -d '${body}'`].join(
+    "\n",
+  );
 }
 
 function claudeCodeGuide({ values, entries, oauth }: Setup): McpGuide {
@@ -144,7 +143,9 @@ function claudeCodeGuide({ values, entries, oauth }: Setup): McpGuide {
 function codexGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = entries
     .map((entry) =>
-      [`[mcp_servers.${tomlKey(entry.name)}]`, `url = "${entry.url}"`, ...(oauth ? [] : [`bearer_token_env_var = "${MCP_KEY_VARIABLE}"`])].join("\n"),
+      [`[mcp_servers.${tomlKey(entry.name)}]`, `url = "${entry.url}"`, ...(oauth ? [] : [`bearer_token_env_var = "${MCP_KEY_VARIABLE}"`])].join(
+        "\n",
+      ),
     )
     .join("\n\n");
   const login = entries.map((entry) => `codex mcp login ${entry.name}`).join("\n");
@@ -223,7 +224,14 @@ export function claudeDesktopMcpConfig(values: McpGuideValues, entries: readonly
   return json({
     mcpServers: keyed(entries, (entry) => ({
       command: "npx",
-      args: ["-y", "mcp-remote", entry.url, ...(remoteNeedsHttp(values.origin) ? ["--allow-http"] : []), "--header", "Authorization:${LLMHUB_AUTH}"],
+      args: [
+        "-y",
+        "mcp-remote",
+        entry.url,
+        ...(remoteNeedsHttp(values.origin) ? ["--allow-http"] : []),
+        "--header",
+        "Authorization:${LLMHUB_AUTH}",
+      ],
       env: { LLMHUB_AUTH: bearer(values.key) },
     })),
   });
@@ -234,7 +242,13 @@ function claudeDesktopGuide({ values, entries, oauth }: Setup): McpGuide {
     return {
       steps: [
         { id: "connectors" },
-        { id: "connector", fields: entries.flatMap((entry) => [{ id: "name" as const, value: entry.name, entry: entry.name }, { id: "url" as const, value: entry.url, entry: entry.name }]) },
+        {
+          id: "connector",
+          fields: entries.flatMap((entry) => [
+            { id: "name" as const, value: entry.name, entry: entry.name },
+            { id: "url" as const, value: entry.url, entry: entry.name },
+          ]),
+        },
         { id: "connect" },
         { id: "check" },
       ],
@@ -255,7 +269,9 @@ function claudeDesktopGuide({ values, entries, oauth }: Setup): McpGuide {
 
 function geminiGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = json({
-    mcpServers: keyed(entries, (entry) => (oauth ? { httpUrl: entry.url } : { httpUrl: entry.url, headers: { Authorization: bearer(values.key) } })),
+    mcpServers: keyed(entries, (entry) =>
+      oauth ? { httpUrl: entry.url } : { httpUrl: entry.url, headers: { Authorization: bearer(values.key) } },
+    ),
   });
   return {
     steps: [
@@ -342,7 +358,11 @@ function claudeCodeSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
 }
 
 function codexSetup({ entry, oauth, secret, shell }: SetupInput): McpSetupStep[] {
-  const config = [`[mcp_servers.${tomlKey(entry.name)}]`, `url = "${entry.url}"`, ...(oauth ? [] : [`bearer_token_env_var = "${MCP_TOKEN_VARIABLE}"`])].join("\n");
+  const config = [
+    `[mcp_servers.${tomlKey(entry.name)}]`,
+    `url = "${entry.url}"`,
+    ...(oauth ? [] : [`bearer_token_env_var = "${MCP_TOKEN_VARIABLE}"`]),
+  ].join("\n");
   return [
     { id: "config", code: { file: "~/.codex/config.toml", text: config } },
     oauth
@@ -356,7 +376,12 @@ function opencodeSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
   const config = json({
     $schema: "https://opencode.ai/config.json",
     mcp: {
-      [entry.name]: { type: "remote", url: entry.url, enabled: true, ...(oauth ? {} : { oauth: false, headers: { Authorization: bearer(secret) } }) },
+      [entry.name]: {
+        type: "remote",
+        url: entry.url,
+        enabled: true,
+        ...(oauth ? {} : { oauth: false, headers: { Authorization: bearer(secret) } }),
+      },
     },
   });
   return [
@@ -386,7 +411,13 @@ function claudeDesktopSetup({ origin, entry, oauth, secret, shell }: SetupInput)
   if (oauth) {
     return [
       { id: "connectors" },
-      { id: "fields", fields: [{ id: "name", value: entry.name }, { id: "url", value: entry.url }] },
+      {
+        id: "fields",
+        fields: [
+          { id: "name", value: entry.name },
+          { id: "url", value: entry.url },
+        ],
+      },
       { id: "connect" },
     ];
   }

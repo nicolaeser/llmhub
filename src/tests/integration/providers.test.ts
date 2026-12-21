@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { deleteProvider } from "@/lib/providers/connections";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 async function provider(name: string) {
   return db.orm.public.ProviderConnection.create({ name: uniqueName(name), kind: "openrouter" });
@@ -80,9 +80,8 @@ test("manual cooldown reset respects model quotas, the account ceiling and expli
   try {
     await db.orm.public.ModelGroup.create({
       alias,
-      deployments: (relation) => relation.create(
-        ["opus", "fable", "sonnet", "haiku", "depleted"].map((model) => ({ kind: "claude", providerId: account.id, model })),
-      ),
+      deployments: (relation) =>
+        relation.create(["opus", "fable", "sonnet", "haiku", "depleted"].map((model) => ({ kind: "claude", providerId: account.id, model }))),
     });
     const routes = await db.orm.public.Deployment.where({ groupAlias: alias }).select("id", "model").all();
     const ids = Object.fromEntries(routes.map((route) => [route.model, route.id]));

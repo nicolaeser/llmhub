@@ -17,7 +17,7 @@ export default function LiveUpdateTest({ canReadUsage }: { canReadUsage: boolean
   const [status, setStatus] = useState<LiveTestResult | "running" | null>(null);
   const running = status === "running";
   const polling = live.lastVersionPollAt !== null && (live.link === "lost" || live.link === "unsupported");
-  const timestamp = (at: number | null) => at === null ? "—" : format.dateTime(at, "dateTime");
+  const timestamp = (at: number | null) => (at === null ? "—" : format.dateTime(at, "dateTime"));
 
   useEffect(() => {
     if (running) return testLiveUpdates(canReadUsage, setStatus);
@@ -33,9 +33,7 @@ export default function LiveUpdateTest({ canReadUsage }: { canReadUsage: boolean
         </Fact>
         {canReadUsage ? <Fact label={t("usage")}>{timestamp(live.lastUsageAt)}</Fact> : null}
         <Fact label={t("heartbeat")}>{timestamp(live.lastHeartbeatAt)}</Fact>
-        <Fact label={t("delay")}>
-          {live.heartbeatDelayMs === null ? "—" : t("milliseconds", { ms: live.heartbeatDelayMs })}
-        </Fact>
+        <Fact label={t("delay")}>{live.heartbeatDelayMs === null ? "—" : t("milliseconds", { ms: live.heartbeatDelayMs })}</Fact>
         <Fact label={t("disconnects")}>{format.number(live.disconnects, "integer")}</Fact>
         {live.lastDisconnectAt !== null ? <Fact label={t("lastDisconnect")}>{timestamp(live.lastDisconnectAt)}</Fact> : null}
         <Fact label={t("polling")}>
@@ -61,7 +59,9 @@ export default function LiveUpdateTest({ canReadUsage }: { canReadUsage: boolean
           </>
         )}
       </Button>
-      <p role="status" className="text-sm text-muted">{status && t("result", { status })}</p>
+      <p role="status" className="text-sm text-muted">
+        {status && t("result", { status })}
+      </p>
     </SettingSection>
   );
 }

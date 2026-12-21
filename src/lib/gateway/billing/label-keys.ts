@@ -35,10 +35,7 @@ export function forgetCompanyLabelKeys(orgId: string): void {
 }
 
 export async function allowedLabelKeys(principal: Principal): Promise<Set<string>> {
-  const [enterprise, company] = await Promise.all([
-    requestEnterprise(principal),
-    principal.orgId ? companyLabelKeys(principal.orgId) : [],
-  ]);
+  const [enterprise, company] = await Promise.all([requestEnterprise(principal), principal.orgId ? companyLabelKeys(principal.orgId) : []]);
   return new Set([...(enterprise.label_keys ?? []), ...company]);
 }
 

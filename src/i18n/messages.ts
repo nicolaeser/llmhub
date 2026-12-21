@@ -28,11 +28,7 @@ function deepMerge(base: Messages, override: Messages): Messages {
   return merged;
 }
 
-function assignDottedNamespace(
-  target: Messages,
-  dottedPath: string,
-  payload: Messages,
-) {
+function assignDottedNamespace(target: Messages, dottedPath: string, payload: Messages) {
   const segments = dottedPath.split(".");
   let cursor = target;
   for (let index = 0; index < segments.length - 1; index += 1) {
@@ -47,15 +43,10 @@ function assignDottedNamespace(
   const leaf = segments[segments.length - 1];
   if (isUnsafeKey(leaf)) return;
   const existingLeaf = cursor[leaf];
-  cursor[leaf] = isPlainObject(existingLeaf)
-    ? deepMerge(existingLeaf, payload)
-    : payload;
+  cursor[leaf] = isPlainObject(existingLeaf) ? deepMerge(existingLeaf, payload) : payload;
 }
 
-async function collectJsonFiles(
-  baseDir: string,
-  relative = "",
-): Promise<string[]> {
+async function collectJsonFiles(baseDir: string, relative = ""): Promise<string[]> {
   const entries = await fs.readdir(path.join(baseDir, relative), {
     withFileTypes: true,
   });
@@ -91,19 +82,13 @@ async function readLocaleNamespaces(locale: string): Promise<Messages> {
   return messages;
 }
 
-export const loadLocaleMessages = cache(
-  async (requestedLocale: string): Promise<Messages> => {
-    const locale = routing.locales.includes(
-      requestedLocale as (typeof routing.locales)[number],
-    )
-      ? requestedLocale
-      : routing.defaultLocale;
-    const enMessages = await readLocaleNamespaces(routing.defaultLocale);
-    if (locale === routing.defaultLocale) return enMessages;
-    try {
-      return deepMerge(enMessages, await readLocaleNamespaces(locale));
-    } catch {
-      return enMessages;
-    }
-  },
-);
+export const loadLocaleMessages = cache(async (requestedLocale: string): Promise<Messages> => {
+  const locale = routing.locales.includes(requestedLocale as (typeof routing.locales)[number]) ? requestedLocale : routing.defaultLocale;
+  const enMessages = await readLocaleNamespaces(routing.defaultLocale);
+  if (locale === routing.defaultLocale) return enMessages;
+  try {
+    return deepMerge(enMessages, await readLocaleNamespaces(locale));
+  } catch {
+    return enMessages;
+  }
+});

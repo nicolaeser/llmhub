@@ -1,27 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Description,
-  FieldError,
-  Form,
-  Input,
-  Label,
-  Spinner,
-  Tag,
-  TagGroup,
-  TextField,
-} from "@heroui/react";
+import { Button, Description, FieldError, Form, Input, Label, Spinner, Tag, TagGroup, TextField } from "@heroui/react";
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import {
-  labelKey,
-  MAX_LABEL_KEY_LENGTH,
-  MAX_LABEL_KEYS,
-  MAX_LABEL_VALUE_LENGTH,
-  MAX_REQUEST_LABELS,
-} from "@/lib/usage/labels";
+import { labelKey, MAX_LABEL_KEY_LENGTH, MAX_LABEL_KEYS, MAX_LABEL_VALUE_LENGTH, MAX_REQUEST_LABELS } from "@/lib/usage/labels";
 
 export default function LabelKeysEditor({
   keys,
@@ -53,7 +36,15 @@ export default function LabelKeysEditor({
       {keys.length ? (
         <TagGroup
           aria-label={t("listed")}
-          onRemove={canManage && !pending ? (removed) => save(keys.filter((key) => !removed.has(key)), false) : undefined}
+          onRemove={
+            canManage && !pending
+              ? (removed) =>
+                  save(
+                    keys.filter((key) => !removed.has(key)),
+                    false,
+                  )
+              : undefined
+          }
         >
           <TagGroup.List>
             {keys.map((key) => (
@@ -100,18 +91,10 @@ export default function LabelKeysEditor({
           >
             <Label>{t("add")}</Label>
             <Input placeholder="cost_center" className="font-mono" />
-            <Description>
-              {full ? t("full", { max: MAX_LABEL_KEYS }) : t("keyRule", { max: MAX_LABEL_KEY_LENGTH })}
-            </Description>
+            <Description>{full ? t("full", { max: MAX_LABEL_KEYS }) : t("keyRule", { max: MAX_LABEL_KEY_LENGTH })}</Description>
             <FieldError>{t("problem", { problem: problem ?? "invalid" })}</FieldError>
           </TextField>
-          <Button
-            type="submit"
-            variant="secondary"
-            className="sm:mt-6"
-            isPending={pending}
-            isDisabled={!next || problem !== null || full}
-          >
+          <Button type="submit" variant="secondary" className="sm:mt-6" isPending={pending} isDisabled={!next || problem !== null || full}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : <Plus size={14} aria-hidden />}
@@ -121,9 +104,7 @@ export default function LabelKeysEditor({
           </Button>
         </Form>
       ) : null}
-      <p className="text-xs text-muted">
-        {t.rich("howTo", { code: (chunks) => <code className="font-mono break-words">{chunks}</code> })}
-      </p>
+      <p className="text-xs text-muted">{t.rich("howTo", { code: (chunks) => <code className="font-mono break-words">{chunks}</code> })}</p>
       <p className="text-xs text-muted">
         {t("limits", {
           labels: MAX_REQUEST_LABELS,

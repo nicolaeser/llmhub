@@ -16,9 +16,7 @@ export const POST = gatewayRoute(async (req) => {
   const { principal, model, clean: redacted } = await screenModelRequest(req);
   const clean = await resolveResponsesFiles(redacted, principal);
   const request = validRequest(responsesRequestSchema, clean);
-  const history = request.previous_response_id
-    ? await previousConversation(request.previous_response_id, principal)
-    : [];
+  const history = request.previous_response_id ? await previousConversation(request.previous_response_id, principal) : [];
   const routed = await withDeployment(
     modelChain(principal, model, clean),
     principal.routeLimits,

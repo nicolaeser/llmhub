@@ -12,9 +12,7 @@ import { featureModelTestSchema } from "@/schemas/models";
 import { companyStoreSchema, updateCompanyStoreSchema } from "@/schemas/rag";
 import { bodyOf, idParam } from "@/schemas/app/strict";
 
-export const piiBodySchema = z
-  .object({ policy: bodyOf(piiPolicySchema), detector: bodyOf(piiDetectorSettingsSchema).optional() })
-  .strict();
+export const piiBodySchema = z.object({ policy: bodyOf(piiPolicySchema), detector: bodyOf(piiDetectorSettingsSchema).optional() }).strict();
 
 export const guardrailPolicyBodySchema = bodyOf(guardrailPolicySchema);
 

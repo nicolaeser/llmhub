@@ -1,17 +1,6 @@
-import {
-  ANTIGRAVITY_FAMILIES,
-  ANTIGRAVITY_HIDDEN_MODELS,
-  antigravityFamily,
-} from "@/lib/gateway/upstreams/antigravity-models";
+import { ANTIGRAVITY_FAMILIES, ANTIGRAVITY_HIDDEN_MODELS, antigravityFamily } from "@/lib/gateway/upstreams/antigravity-models";
 import { isAccountBucket } from "@/lib/gateway/routing/quota";
-import type {
-  AntigravityFamily,
-  LimitGroup,
-  LimitGroupMember,
-  LimitSummary,
-  LimitWindow,
-  SubscriptionLimits,
-} from "@/types/providers";
+import type { AntigravityFamily, LimitGroup, LimitGroupMember, LimitSummary, LimitWindow, SubscriptionLimits } from "@/types/providers";
 
 const FULL_PERCENT = 100;
 const SUMMARY_SIZE = 3;
@@ -132,9 +121,7 @@ export function limitGroups(kind: string, limits: SubscriptionLimits | null, now
   const plan = limits.windows
     .filter((window) => !window.scope && !isAccountBucket(window))
     .sort(byLength)
-    .map((window, index) =>
-      groupOf({ id: `plan:${window.windowSeconds}:${index}`, scoped: false, family: null, label: "" }, [window], now),
-    );
+    .map((window, index) => groupOf({ id: `plan:${window.windowSeconds}:${index}`, scoped: false, family: null, label: "" }, [window], now));
   const buckets = bucketGroups(limits.windows.filter(isAccountBucket), now);
   const scoped = limits.windows.filter((window) => window.scope && !isAccountBucket(window));
   const grouped = kind === "antigravity" ? antigravityGroups(scoped, now) : windowGroups(scoped.sort(byLength), now);

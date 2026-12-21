@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { mock } from "node:test";
+import { test, spyOn } from "bun:test";
 import { nextCycleDelay, REPEATED_FAILURE_LOG_EVERY, runKeeperCycle, waitForDatabase, type KeeperFailures } from "@/keeper/cycle";
 import { heartbeatFresh, KEEPER_CYCLE_MS, KEEPER_RETRY_MS, KEEPER_STALE_MS, writeHeartbeat } from "@/keeper/heartbeat";
 import { errorFields } from "@/lib/logging/format";
@@ -10,14 +10,14 @@ import { errorFields } from "@/lib/logging/format";
 function captureLogs() {
   const lines: Record<string, unknown>[] = [];
   const record = (line: unknown) => lines.push(JSON.parse(String(line)) as Record<string, unknown>);
-  const log = mock.method(console, "log", record);
-  const error = mock.method(console, "error", record);
+  const log = spyOn(console, "log").mockImplementation(record);
+  const error = spyOn(console, "error").mockImplementation(record);
   return {
     events: () => lines.map((line) => line.event),
     lines,
     restore: () => {
-      log.mock.restore();
-      error.mock.restore();
+      log.mockRestore();
+      error.mockRestore();
     },
   };
 }
@@ -80,7 +80,8 @@ test("the keeper is healthy only while its loop keeps writing the heartbeat", as
   }
 });
 
-const RECOVERING = "\nInvalid `prisma.providerLogin.count()` invocation:\n\n\nDatabase error. Code: `57P03`. Message: `the database system is not yet accepting connections`";
+const RECOVERING =
+  "\nInvalid `prisma.providerLogin.count()` invocation:\n\n\nDatabase error. Code: `57P03`. Message: `the database system is not yet accepting connections`";
 
 test("the keeper waits for a database that is still starting instead of failing its first cycle", async () => {
   const logs = captureLogs();
@@ -100,7 +101,10 @@ test("the keeper waits for a database that is still starting instead of failing 
     assert.deepEqual(logs.events(), ["keeper.database_waiting", "keeper.database_ready"]);
     assert.equal(logs.lines[0]?.level, "info");
     assert.equal(logs.lines[0]?.errCode, "P2039");
-    assert.match(String(logs.lines[0]?.err), /invocation: Database error\. Code: `57P03`\. Message: `the database system is not yet accepting connections`$/);
+    assert.match(
+      String(logs.lines[0]?.err),
+      /invocation: Database error\. Code: `57P03`\. Message: `the database system is not yet accepting connections`$/,
+    );
   } finally {
     logs.restore();
   }
@@ -139,18 +143,33 @@ test("the keeper stops waiting after its attempts, on a stop, and when the datab
 test("a failed cycle is tried again sooner, a healthy one keeps the cycle length", () => {
   assert.equal(nextCycleDelay(new Map()), KEEPER_CYCLE_MS);
   assert.equal(nextCycleDelay(new Map([["sign_in_refresh", 1]])), KEEPER_RETRY_MS[0]);
-  assert.equal(nextCycleDelay(new Map([["login_journal", 1], ["sign_in_refresh", 3]])), KEEPER_RETRY_MS[2]);
+  assert.equal(
+    nextCycleDelay(
+      new Map([
+        ["login_journal", 1],
+        ["sign_in_refresh", 3],
+      ]),
+    ),
+    KEEPER_RETRY_MS[2],
+  );
   assert.equal(nextCycleDelay(new Map([["sign_in_refresh", KEEPER_RETRY_MS.length + 1]])), KEEPER_CYCLE_MS);
   assert.ok(KEEPER_RETRY_MS.every((delay) => delay < KEEPER_CYCLE_MS));
 });
 
 test("an error log line carries the reason below a heading line", () => {
-  assert.equal(errorFields(new Error(RECOVERING)).err?.toString().startsWith("Invalid `prisma.providerLogin.count()` invocation: Database error."), true);
+  assert.equal(
+    errorFields(new Error(RECOVERING)).err?.toString().startsWith("Invalid `prisma.providerLogin.count()` invocation: Database error."),
+    true,
+  );
   assert.equal(errorFields(new Error("connect ECONNREFUSED\n    at stack")).err, "connect ECONNREFUSED");
   assert.equal(errorFields(new Error("heading:")).err, "heading:");
   assert.equal(String(errorFields(new Error(`heading:\n${"x".repeat(500)}`)).err).length, 300);
   assert.equal(
-    errorFields(new Error('Invalid `prisma.user.create()` invocation:\n\nDatabase error. Code: `22P02`. Message: `invalid input syntax for type integer: "secret"`')).err,
+    errorFields(
+      new Error(
+        'Invalid `prisma.user.create()` invocation:\n\nDatabase error. Code: `22P02`. Message: `invalid input syntax for type integer: "secret"`',
+      ),
+    ).err,
     "Invalid `prisma.user.create()` invocation:",
   );
 });

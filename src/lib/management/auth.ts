@@ -12,13 +12,7 @@ import { writeAudit } from "@/lib/audit";
 import { bearerToken } from "@/lib/http/api";
 import { clientIp } from "@/lib/http/client-ip";
 import { ApiProblem } from "@/lib/http/problem";
-import {
-  isManagementKey,
-  keyScope,
-  managementPermissions,
-  MANAGEMENT_KEY_PREFIX,
-  MANAGEMENT_PERMISSIONS,
-} from "@/lib/management/scope";
+import { isManagementKey, keyScope, managementPermissions, MANAGEMENT_KEY_PREFIX, MANAGEMENT_PERMISSIONS } from "@/lib/management/scope";
 import { createManagementKeySchema } from "@/schemas/management";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ManagementKeyRow, ManagementKeysPayload, ManagementKeyView } from "@/types/management";
@@ -78,8 +72,7 @@ export async function createManagementKey(session: AuthenticatedSession, raw: un
 
 export async function revokeManagementKey(session: AuthenticatedSession, id: unknown): Promise<void> {
   const userId = session.user.id;
-  const row =
-    typeof id === "string" && id ? await db.orm.public.ManagementKey.where({ id, userId }).first() : null;
+  const row = typeof id === "string" && id ? await db.orm.public.ManagementKey.where({ id, userId }).first() : null;
   if (!row) throw new AuthError("NOT_FOUND");
   if (!(await db.orm.public.ManagementKey.where({ id: row.id }).delete())) throw new AuthError("NOT_FOUND");
   await recordSecurityEvent(userId, userActor(userId), "management_key.revoked", (await requestMeta()).ipAddress);
@@ -113,13 +106,7 @@ export async function authenticateManagementKey(req: Request): Promise<Authentic
     .include("user", (owner) => owner.include("role", (role) => role.select("id", "templateKey", "name", "permissions")))
     .first();
   const now = Date.now();
-  if (
-    !row ||
-    !row.user ||
-    (row.expiresAt && row.expiresAt.getTime() <= now) ||
-    row.user.blocked ||
-    row.user.credentialsSuspendedAt
-  ) {
+  if (!row || !row.user || (row.expiresAt && row.expiresAt.getTime() <= now) || row.user.blocked || row.user.credentialsSuspendedAt) {
     throw new ApiProblem("INVALID_API_KEY", "the management key is invalid, expired, or revoked", {
       headers: CHALLENGE,
     });

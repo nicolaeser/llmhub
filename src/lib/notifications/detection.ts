@@ -16,15 +16,10 @@ export async function loadDetectionState(kind: AlertStateKind): Promise<Detectio
   return { state, first: !(BASELINE in state) };
 }
 
-export async function storeDetectionState(
-  kind: AlertStateKind,
-  previous: Record<string, string>,
-  next: Record<string, string>,
-): Promise<void> {
+export async function storeDetectionState(kind: AlertStateKind, previous: Record<string, string>, next: Record<string, string>): Promise<void> {
   const value = { ...next, [BASELINE]: "1" };
   const same =
-    Object.keys(value).length === Object.keys(previous).length &&
-    Object.entries(value).every(([key, entry]) => previous[key] === entry);
+    Object.keys(value).length === Object.keys(previous).length && Object.entries(value).every(([key, entry]) => previous[key] === entry);
   if (!same) await saveAlertState(kind, value);
 }
 
@@ -40,20 +35,13 @@ export function highestCrossed(pct: number, thresholds: readonly number[]): numb
   return highest;
 }
 
-export async function userThresholds(
-  userIds: readonly string[],
-): Promise<Map<string, { budget: number[] | null; limit: number[] | null }>> {
+export async function userThresholds(userIds: readonly string[]): Promise<Map<string, { budget: number[] | null; limit: number[] | null }>> {
   if (!userIds.length) return new Map();
   const ids = [...userIds];
   const rows = await db.orm.public.NotificationSettings.where((row) => row.userId.in(ids))
     .select("userId", "budgetThresholds", "limitThresholds")
     .all();
-  return new Map(
-    rows.map((row) => [
-      row.userId,
-      { budget: thresholdList(row.budgetThresholds), limit: thresholdList(row.limitThresholds) },
-    ]),
-  );
+  return new Map(rows.map((row) => [row.userId, { budget: thresholdList(row.budgetThresholds), limit: thresholdList(row.limitThresholds) }]));
 }
 
 export function accountLabel(account: string | null | undefined): string {
@@ -88,6 +76,5 @@ type CursorRow = {
 };
 
 export function afterCursor(cursor: Cursor) {
-  return (row: CursorRow): Condition =>
-    or(row.createdAt.gt(cursor.at), and(row.createdAt.eq(cursor.at), row.id.gt(cursor.id)));
+  return (row: CursorRow): Condition => or(row.createdAt.gt(cursor.at), and(row.createdAt.eq(cursor.at), row.id.gt(cursor.id)));
 }

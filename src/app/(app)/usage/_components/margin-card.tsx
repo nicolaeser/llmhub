@@ -106,9 +106,11 @@ export default function MarginCard({
               ["sale", <AnimatedNumber value={sale} format="money" fromZero />, "text-xl font-semibold tracking-tight tabular-nums"],
               [
                 "margin",
-                share === null
-                  ? <AnimatedNumber value={sale - purchase} format="money" fromZero />
-                  : t("margin.value", { amount: sale - purchase, share }),
+                share === null ? (
+                  <AnimatedNumber value={sale - purchase} format="money" fromZero />
+                ) : (
+                  t("margin.value", { amount: sale - purchase, share })
+                ),
                 sale - purchase < 0
                   ? "text-xl font-semibold tracking-tight text-danger tabular-nums"
                   : "text-xl font-semibold tracking-tight text-success tabular-nums",
@@ -134,11 +136,7 @@ export default function MarginCard({
                     { label: t("margin.metrics.sale"), value: format.number(row.sale, "money") },
                     {
                       label: t("margin.metrics.margin"),
-                      value: (
-                        <span className={marginClass(row.sale - row.purchase)}>
-                          {format.number(row.sale - row.purchase, "money")}
-                        </span>
-                      ),
+                      value: <span className={marginClass(row.sale - row.purchase)}>{format.number(row.sale - row.purchase, "money")}</span>,
                     },
                     { label: t("margin.share"), value: percent(marginShare(row.purchase, row.sale)) },
                   ]}
@@ -156,37 +154,27 @@ export default function MarginCard({
                   <Table.Header>
                     <Table.Column isRowHeader allowsSorting id="name">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t(`group.${GROUP_LABEL[group]}`)}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t(`group.${GROUP_LABEL[group]}`)}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="purchase">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("margin.metrics.purchase")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("margin.metrics.purchase")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="sale">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("margin.metrics.sale")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("margin.metrics.sale")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="margin">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("margin.metrics.margin")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("margin.metrics.margin")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="share">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("margin.share")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("margin.share")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                   </Table.Header>
@@ -197,9 +185,7 @@ export default function MarginCard({
                         <Table.Cell className="tabular-nums">{format.number(row.purchase, "money")}</Table.Cell>
                         <Table.Cell className="tabular-nums">{format.number(row.sale, "money")}</Table.Cell>
                         <Table.Cell>
-                          <span className={marginClass(row.sale - row.purchase)}>
-                            {format.number(row.sale - row.purchase, "money")}
-                          </span>
+                          <span className={marginClass(row.sale - row.purchase)}>{format.number(row.sale - row.purchase, "money")}</span>
                         </Table.Cell>
                         <Table.Cell className="tabular-nums">{percent(marginShare(row.purchase, row.sale))}</Table.Cell>
                       </Table.Row>

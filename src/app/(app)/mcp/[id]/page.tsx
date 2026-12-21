@@ -142,12 +142,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
             id: "instances",
             label: t("server.tab", { tab: "instances" }),
             panel: (
-              <InstancesTab
-                server={server}
-                companies={data.companies}
-                canConnectPersonal={data.canConnectPersonal}
-                onServerChanged={replace}
-              />
+              <InstancesTab server={server} companies={data.companies} canConnectPersonal={data.canConnectPersonal} onServerChanged={replace} />
             ),
           },
         ]
@@ -227,9 +222,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
       {manages && server.kind === "knowledge" ? (
         <KnowledgeDialog key={`edit-${dialogKey}`} state={editState} editing={server} stores={data.knowledgeStores} onSaved={replace} />
       ) : null}
-      {manages && !localKind(server) ? (
-        <BasicsDialog key={`edit-${dialogKey}`} state={editState} server={server} onSaved={replace} />
-      ) : null}
+      {manages && !localKind(server) ? <BasicsDialog key={`edit-${dialogKey}`} state={editState} server={server} onSaved={replace} /> : null}
       {manages && server.kind === "hosted" ? (
         <BuilderDialog
           key={`extend-${dialogKey}`}

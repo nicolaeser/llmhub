@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { ingestDocument } from "@/lib/integrations/ingest";
 import { planIntegration } from "@/lib/integrations/agent-plan";
 import { DEFAULT_EXECUTION_POLICY, executeWorkflow, operationTool } from "@/lib/integrations/workflow";
@@ -40,7 +40,7 @@ test("openapi import types endpoints and refuses soap", () => {
   assert.equal(imported.endpoints.find((item) => item.operationId === "find_customers")?.sideEffect, "read");
   assert.equal(imported.endpoints.find((item) => item.operationId === "delete_customer")?.sideEffect, "destructive");
   assert.equal(imported.endpoints.find((item) => item.operationId === "add_note")?.sideEffect, "write");
-  const soap = ingestDocument("<?xml version=\"1.0\"?><wsdl:definitions></wsdl:definitions>");
+  const soap = ingestDocument('<?xml version="1.0"?><wsdl:definitions></wsdl:definitions>');
   assert.deepEqual(soap.endpoints, []);
   assert.ok(soap.limitations.includes("adapter_not_implemented"));
 });
@@ -58,7 +58,8 @@ test("the planner keeps destructive operations denied and does not call a model"
     },
   });
   const turn = planIntegration({
-    message: "Create a company integration. The support agent should find customers, read open cases, and add internal notes. It must never delete records or change permissions.",
+    message:
+      "Create a company integration. The support agent should find customers, read open cases, and add internal notes. It must never delete records or change permissions.",
     spec,
     scope: "company",
     existing: [],
@@ -80,43 +81,56 @@ test("the planner keeps destructive operations denied and does not call a model"
 test("workflow sends the input object, blocks loopback, and does not follow redirects", async () => {
   const post = endpoint({ operationId: "add_note", method: "POST", path: "/notes", sideEffect: "write" });
   let body = "";
-  const written = await executeWorkflow(operationTool(post), { note: "hello" }, {
-    fetch: async (input) => {
-      body = input.body ?? "";
-      return { status: 200, body: "{\"ok\":true}" };
+  const written = await executeWorkflow(
+    operationTool(post),
+    { note: "hello" },
+    {
+      fetch: async (input) => {
+        body = input.body ?? "";
+        return { status: 200, body: '{"ok":true}' };
+      },
+      baseUrl: "https://crm.example.com",
+      internal: false,
+      authHeaders: { authorization: "Bearer sealed" },
+      endpoints: [post],
+      rules: [{ effect: "allow", effects: ["write"], operations: ["add_note"] }],
+      execution: { ...DEFAULT_EXECUTION_POLICY, requiresApproval: false },
     },
-    baseUrl: "https://crm.example.com",
-    internal: false,
-    authHeaders: { authorization: "Bearer sealed" },
-    endpoints: [post],
-    rules: [{ effect: "allow", effects: ["write"], operations: ["add_note"] }],
-    execution: { ...DEFAULT_EXECUTION_POLICY, requiresApproval: false },
-  }, "add_note");
+    "add_note",
+  );
   assert.equal(written.status, "succeeded");
   assert.equal(body, JSON.stringify({ note: "hello" }));
 
   const read = endpoint({ operationId: "find_customers", method: "GET", path: "/customers", sideEffect: "read" });
-  const blocked = await executeWorkflow(operationTool(read), {}, {
-    fetch: async () => {
-      throw new Error("fetch should not run");
+  const blocked = await executeWorkflow(
+    operationTool(read),
+    {},
+    {
+      fetch: async () => {
+        throw new Error("fetch should not run");
+      },
+      baseUrl: "https://127.0.0.1",
+      internal: false,
+      authHeaders: {},
+      endpoints: [read],
+      rules: allowRead,
+      execution: DEFAULT_EXECUTION_POLICY,
     },
-    baseUrl: "https://127.0.0.1",
-    internal: false,
-    authHeaders: {},
-    endpoints: [read],
-    rules: allowRead,
-    execution: DEFAULT_EXECUTION_POLICY,
-  });
+  );
   assert.equal(blocked.steps.find((step) => step.type === "request")?.error, "MCP_URL_BLOCKED");
 
-  const redirected = await executeWorkflow(operationTool(read), {}, {
-    fetch: async () => ({ status: 302, body: "", headers: { location: "http://169.254.169.254/" } }),
-    baseUrl: "https://crm.example.com",
-    internal: false,
-    authHeaders: {},
-    endpoints: [read],
-    rules: allowRead,
-    execution: DEFAULT_EXECUTION_POLICY,
-  });
+  const redirected = await executeWorkflow(
+    operationTool(read),
+    {},
+    {
+      fetch: async () => ({ status: 302, body: "", headers: { location: "http://169.254.169.254/" } }),
+      baseUrl: "https://crm.example.com",
+      internal: false,
+      authHeaders: {},
+      endpoints: [read],
+      rules: allowRead,
+      execution: DEFAULT_EXECUTION_POLICY,
+    },
+  );
   assert.equal(redirected.error, "redirect_blocked");
 });

@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  Autocomplete,
-  Description,
-  EmptyState,
-  Label,
-  ListBox,
-  SearchField,
-  Tag,
-  TagGroup,
-  useFilter,
-} from "@heroui/react";
+import { Autocomplete, Description, EmptyState, Label, ListBox, SearchField, Tag, TagGroup, useFilter } from "@heroui/react";
 import type { ReactNode } from "react";
 import type { PickerItem } from "@/types/console";
 
@@ -37,10 +27,7 @@ export default function MultiPicker({
 }) {
   const { contains } = useFilter({ sensitivity: "base" });
   const known = new Set(items.map((item) => item.id));
-  const options: PickerItem[] = [
-    ...items,
-    ...selected.filter((id) => !known.has(id)).map((id) => ({ id, label: id })),
-  ];
+  const options: PickerItem[] = [...items, ...selected.filter((id) => !known.has(id)).map((id) => ({ id, label: id }))];
   const labels = new Map(options.map((item) => [item.id, item.label]));
 
   return (
@@ -59,11 +46,7 @@ export default function MultiPicker({
             isPlaceholder || selected.length === 0 ? (
               defaultChildren
             ) : (
-              <TagGroup
-                size="sm"
-                aria-label={label}
-                onRemove={(keys) => onChange(selected.filter((id) => !keys.has(id)))}
-              >
+              <TagGroup size="sm" aria-label={label} onRemove={(keys) => onChange(selected.filter((id) => !keys.has(id)))}>
                 <TagGroup.List>
                   {selected.map((id) => (
                     <Tag key={id} id={id}>

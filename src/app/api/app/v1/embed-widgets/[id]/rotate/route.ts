@@ -5,7 +5,6 @@ import { idParamsSchema } from "@/schemas/app/strict";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: null, params: idParamsSchema, body: emptyBodySchema },
-  ({ params }) => rotateEmbedWidget({ id: params.id }),
+export const POST = appRoute({ permission: null, params: idParamsSchema, body: emptyBodySchema }, ({ params }) =>
+  rotateEmbedWidget({ id: params.id }),
 );

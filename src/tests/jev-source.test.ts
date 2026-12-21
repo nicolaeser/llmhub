@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { adoptedJevSettings, legacyJev } from "@/lib/bootstrap/jev-source";
 import { jevEndpointTarget, jevStatusCode, jevTransportCode } from "@/lib/gateway/catalog/jev-endpoint";
 import { DEFAULT_JEV_SETTINGS, jevEndpointFor, legacyJevSource } from "@/lib/gateway/catalog/jev-source";
@@ -57,10 +57,15 @@ test("legacy Jev settings map to an explicit source by their key and base URL", 
 });
 
 test("stored Jev sources keep only the fields that belong to them", () => {
-  assert.deepEqual(
-    normalizeJev({ enabled: true, source: "system_one", model: "", api_key: KEY, base_url: "https://x.test", internal: true }),
-    { enabled: true, source: "system_one", model: "jev-latest", alias: "", api_key: KEY, base_url: "", internal: false },
-  );
+  assert.deepEqual(normalizeJev({ enabled: true, source: "system_one", model: "", api_key: KEY, base_url: "https://x.test", internal: true }), {
+    enabled: true,
+    source: "system_one",
+    model: "jev-latest",
+    alias: "",
+    api_key: KEY,
+    base_url: "",
+    internal: false,
+  });
   assert.equal(normalizeJev({ source: "custom", base_url: "https://x.test", internal: true }).internal, true);
   assert.equal(normalizeJev({ source: "custom", base_url: "https://x.test" }).internal, false);
   const provider = normalizeJev({ source: "provider", alias: " Jev-Private ", base_url: "https://x.test", internal: true });
@@ -131,12 +136,10 @@ test("a stored key stays bound to the endpoint it was entered for", () => {
   const same = resolveJevInput(input({ base_url: "https://jev.example.test/" }), custom);
   assert.deepEqual([same.base_url, same.api_key, same.internal], ["https://jev.example.test", KEY, true]);
   const viaProvider = resolveJevInput(input({ source: "provider", alias: "Jev-Private" }), custom);
-  assert.deepEqual([viaProvider.base_url, viaProvider.api_key, viaProvider.alias, viaProvider.internal], [
-    "https://jev.example.test",
-    KEY,
-    "jev-private",
-    false,
-  ]);
+  assert.deepEqual(
+    [viaProvider.base_url, viaProvider.api_key, viaProvider.alias, viaProvider.internal],
+    ["https://jev.example.test", KEY, "jev-private", false],
+  );
   assert.throws(() => resolveJevInput(input({ source: "system_one" }), viaProvider), /JEV_KEY_REENTER/);
   const privateHost = settings({ source: "custom", base_url: "http://10.0.0.7:8080", internal: true });
   assert.equal(resolveJevInput(input({}), privateHost).internal, true);
@@ -156,7 +159,10 @@ test("only the System One default carries OpenRouter attribution, and only Syste
   assert.equal(custom.url, "http://10.0.0.7:8080/api/v1/systemone");
   assert.equal(custom.internal, true);
   assert.deepEqual(Object.keys(custom.headers).sort(), ["Accept", "Content-Type"]);
-  assert.equal(jevEndpointTarget(settings({ source: "custom", base_url: "https://jev.test/v1/", api_key: KEY })).headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(
+    jevEndpointTarget(settings({ source: "custom", base_url: "https://jev.test/v1/", api_key: KEY })).headers.Authorization,
+    `Bearer ${KEY}`,
+  );
 
   assert.equal(jevEndpointFor(""), "https://openrouter.ai/api/v1/systemone");
   assert.equal(jevEndpointFor("https://jev.test/v1/"), "https://jev.test/v1/systemone");
@@ -164,10 +170,17 @@ test("only the System One default carries OpenRouter attribution, and only Syste
 });
 
 test("Jev failures map to precise codes", () => {
-  assert.deepEqual(
-    [401, 402, 403, 404, 405, 408, 429, 500, 504].map(jevStatusCode),
-    ["JEV_AUTH", "JEV_CREDITS", "JEV_AUTH", "JEV_NOT_FOUND", "JEV_NOT_FOUND", "JEV_TIMEOUT", "JEV_RATE_LIMITED", "JEV_FAILED", "JEV_TIMEOUT"],
-  );
+  assert.deepEqual([401, 402, 403, 404, 405, 408, 429, 500, 504].map(jevStatusCode), [
+    "JEV_AUTH",
+    "JEV_CREDITS",
+    "JEV_AUTH",
+    "JEV_NOT_FOUND",
+    "JEV_NOT_FOUND",
+    "JEV_TIMEOUT",
+    "JEV_RATE_LIMITED",
+    "JEV_FAILED",
+    "JEV_TIMEOUT",
+  ]);
   const failed = (cause: unknown) => new TypeError("fetch failed", { cause });
   assert.equal(jevTransportCode(failed(Object.assign(new Error("getaddrinfo"), { code: "ENOTFOUND" }))), "JEV_DNS");
   assert.equal(jevTransportCode(failed(Object.assign(new Error("cert"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" }))), "JEV_TLS");
@@ -232,7 +245,10 @@ test("endpoint redirects are re-checked, keep POST only for 307 and 308, and dro
     route = () => new Response("<html>", { status: 200 });
     assert.equal((await postJevEndpoint(target, {}, 5_000)).json, null);
     route = () => Response.json({ error: "no" }, { status: 402 });
-    await assert.rejects(postJevEndpoint(target, {}, 5_000), (err: Error & { code?: string; status?: number }) => err.code === "JEV_CREDITS" && err.status === 402);
+    await assert.rejects(
+      postJevEndpoint(target, {}, 5_000),
+      (err: Error & { code?: string; status?: number }) => err.code === "JEV_CREDITS" && err.status === 402,
+    );
     await assert.rejects(
       postJevEndpoint({ ...target, url: "http://192.168.1.4/v1/systemone" }, {}, 5_000),
       (err: Error & { code?: string }) => err.code === "JEV_URL_BLOCKED",

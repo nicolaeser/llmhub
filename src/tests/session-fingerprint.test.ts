@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   FINGERPRINT_LIMIT_BYTES,
   SESSION_AFFINITY_HEADER,
@@ -18,11 +18,7 @@ function session(body: JsonMap | null | undefined, headers?: Record<string, stri
 function chat(task: string, ...rest: JsonMap[]): JsonMap {
   return {
     model: "qwen",
-    messages: [
-      { role: "system", content: SYSTEM },
-      { role: "user", content: task },
-      ...rest,
-    ],
+    messages: [{ role: "system", content: SYSTEM }, { role: "user", content: task }, ...rest],
   };
 }
 
@@ -103,7 +99,13 @@ test("tool items before the first user message are ignored", () => {
 test("different first user messages get different keys even with a shared system prompt", () => {
   assert.notEqual(session(chat("Fix the parser")), session(chat("Write the docs")));
   assert.notEqual(session(messages("Fix the parser")), session(messages("Write the docs")));
-  const other = { ...chat("Fix the parser"), messages: [{ role: "system", content: "Other prompt" }, { role: "user", content: "Fix the parser" }] };
+  const other = {
+    ...chat("Fix the parser"),
+    messages: [
+      { role: "system", content: "Other prompt" },
+      { role: "user", content: "Fix the parser" },
+    ],
+  };
   assert.notEqual(session(other), session(chat("Fix the parser")));
 });
 
@@ -142,7 +144,10 @@ test("explicit client keys beat the affinity header, which beats the fingerprint
 
   assert.equal(affinitySessionSource({ body: chat("Fix"), scope: "p", alias: "a" })?.source, "fingerprint");
   assert.equal(session(chat("Fix"), { [SESSION_AFFINITY_HEADER]: "x".repeat(513) }), session(chat("Fix")));
-  assert.equal(affinitySession({ body: chat("Fix"), scope: "p", alias: "a" }), affinitySessionSource({ body: chat("Fix"), scope: "p", alias: "a" })?.session);
+  assert.equal(
+    affinitySession({ body: chat("Fix"), scope: "p", alias: "a" }),
+    affinitySessionSource({ body: chat("Fix"), scope: "p", alias: "a" })?.session,
+  );
 });
 
 test("sources never collide with each other", () => {
@@ -171,8 +176,18 @@ test("the fingerprint only reads the first 64 KB of the first user message", () 
 
 test("a huge system prompt does not hide the first user message", () => {
   const huge = "s".repeat(FINGERPRINT_LIMIT_BYTES * 5);
-  const one = { messages: [{ role: "system", content: huge }, { role: "user", content: "task one" }] };
-  const two = { messages: [{ role: "system", content: huge }, { role: "user", content: "task two" }] };
+  const one = {
+    messages: [
+      { role: "system", content: huge },
+      { role: "user", content: "task one" },
+    ],
+  };
+  const two = {
+    messages: [
+      { role: "system", content: huge },
+      { role: "user", content: "task two" },
+    ],
+  };
   assert.notEqual(session(one), session(two));
 });
 
@@ -180,17 +195,36 @@ test("images contribute a hash of their data, not the data itself", () => {
   const withImage = (data: string, detail?: string): JsonMap => ({
     messages: [
       { role: "system", content: SYSTEM },
-      { role: "user", content: [{ type: "text", text: "Describe" }, { ...image(data), ...(detail ? { detail } : {}) }] },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Describe" },
+          { ...image(data), ...(detail ? { detail } : {}) },
+        ],
+      },
     ],
   });
   assert.equal(session(chat("")), "");
   assert.match(session({ messages: [{ role: "user", content: [image("AAAA")] }] }), /^[0-9a-f]{32}$/);
   assert.equal(session(withImage("AAAA")), session(withImage("AAAA", "high")));
   assert.notEqual(session(withImage("AAAA")), session(withImage("BBBB")));
-  const asText = { messages: [{ role: "system", content: SYSTEM }, { role: "user", content: "Describedata:image/png;base64,AAAA" }] };
+  const asText = {
+    messages: [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: "Describedata:image/png;base64,AAAA" },
+    ],
+  };
   assert.notEqual(session(withImage("AAAA")), session(asText));
   const anthropicImage = (data: string): JsonMap => ({
-    messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }, { type: "text", text: "Describe" }] }],
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data } },
+          { type: "text", text: "Describe" },
+        ],
+      },
+    ],
   });
   assert.notEqual(session(anthropicImage("AAAA")), session(anthropicImage("BBBB")));
 });

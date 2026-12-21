@@ -20,10 +20,7 @@ const REPORT_SENDS_PER_HOUR = 5;
 const HOUR_MS = 3_600_000;
 
 export function canReport(session: AuthenticatedSession): boolean {
-  return (
-    hasPerm(session.permissions, PERMISSIONS.BUDGETS_MANAGE) &&
-    hasPerm(session.permissions, PERMISSIONS.SPEND_READ_ALL)
-  );
+  return hasPerm(session.permissions, PERMISSIONS.BUDGETS_MANAGE) && hasPerm(session.permissions, PERMISSIONS.SPEND_READ_ALL);
 }
 
 export async function reportViews(session: AuthenticatedSession, now = new Date()): Promise<UsageReportView[]> {
@@ -51,9 +48,7 @@ async function reportInScope(session: AuthenticatedSession, value: unknown) {
 function parseReport(raw: unknown) {
   const parsed = usageReportSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(
-      parsed.error.issues.some((issue) => issue.path[0] === "recipients") ? "RECIPIENTS_INVALID" : "VALIDATION",
-    );
+    throw new Error(parsed.error.issues.some((issue) => issue.path[0] === "recipients") ? "RECIPIENTS_INVALID" : "VALIDATION");
   }
   if (!parsed.data.recipients.length) throw new Error("RECIPIENTS_REQUIRED");
   return parsed.data;
@@ -73,8 +68,7 @@ export async function saveReport(raw: unknown) {
     recipients: input.recipients,
     enabled: input.enabled,
   };
-  const restart =
-    !existing || existing.cadence !== input.cadence || (!existing.enabled && input.enabled);
+  const restart = !existing || existing.cadence !== input.cadence || (!existing.enabled && input.enabled);
   const lastPeriod = restart ? lastCompletedPeriod(input.cadence, now).key : existing.lastPeriod;
   const row = existing
     ? await db.orm.public.UsageReport.where({ id: existing.id }).update({ ...settings, lastPeriod })
@@ -136,9 +130,7 @@ export async function sendReportNow(id: string) {
     error = mailErrorCode(err);
     logger.warn("report.send_failed", { reportId: row.id, err: error });
   }
-  await db.orm.public.UsageReport.where({ id: row.id }).updateAndCount(
-    error ? { lastError: error } : { lastSentAt: now, lastError: "" },
-  );
+  await db.orm.public.UsageReport.where({ id: row.id }).updateAndCount(error ? { lastError: error } : { lastSentAt: now, lastError: "" });
   await writeAudit({
     actor: session.user.id,
     action: "report.send",

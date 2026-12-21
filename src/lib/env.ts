@@ -2,14 +2,10 @@ import "server-only";
 import { envSchema } from "@/schemas/env";
 import type { Env } from "@/types/env";
 
-export function parseEnvironment(
-  source: Record<string, string | undefined> = process.env,
-): Env {
+export function parseEnvironment(source: Record<string, string | undefined> = process.env): Env {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
-    const issues = parsed.error.issues
-      .map((i) => `${i.path.join(".")}: ${i.message}`)
-      .join("; ");
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Invalid environment: ${issues}`);
   }
   return parsed.data;

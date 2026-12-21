@@ -220,11 +220,7 @@ export function nextPollAt(
   streaming = false,
 ): number {
   const isStreaming =
-    streaming ||
-    (limitsFromHeaders(kind) &&
-      limits !== null &&
-      now - observedTime(limits) < LIMITS_POLL_MS &&
-      !hasExhaustedQuota(limits, now));
+    streaming || (limitsFromHeaders(kind) && limits !== null && now - observedTime(limits) < LIMITS_POLL_MS && !hasExhaustedQuota(limits, now));
   const interval = pollInterval(kind, isStreaming);
   const regular = now + jittered(interval, random);
   const recovery = accountRecoveryAt(limits, now);
@@ -261,12 +257,7 @@ export function pollDue(snapshot: StoredLimitSnapshot | null, loginVersion: numb
   return snapshot.nextAt <= now || renewedLogin(snapshot, loginVersion);
 }
 
-export function manualReadDue(
-  kind: string,
-  snapshot: StoredLimitSnapshot | null,
-  loginVersion: number,
-  now: number,
-): boolean {
+export function manualReadDue(kind: string, snapshot: StoredLimitSnapshot | null, loginVersion: number, now: number): boolean {
   if (!snapshot) return true;
   if (retryBlocked(snapshot, now)) return false;
   if (snapshot.checkedAt === null || snapshot.checkedAt <= now - manualRefreshGap(kind)) return true;
@@ -292,19 +283,11 @@ function claimConditions(
   const renewed = fns.and(snapshot.failures.gt(0), snapshot.loginVersion.neq(loginVersion));
   if (mode.kind === "scheduled") return fns.and(free, open, fns.or(snapshot.nextAt.lte(at), renewed));
   if (mode.kind === "manual") {
-    return fns.and(
-      free,
-      open,
-      fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - manualRefreshGap(kind))), renewed),
-    );
+    return fns.and(free, open, fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - manualRefreshGap(kind))), renewed));
   }
   if (mode.kind === "live") {
     const relinked = snapshot.loginVersion.neq(loginVersion);
-    return fns.and(
-      free,
-      open,
-      fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - LIVE_REFRESH_GAP_MS)), relinked),
-    );
+    return fns.and(free, open, fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - LIVE_REFRESH_GAP_MS)), relinked));
   }
   const settled = fns.or(snapshot.failures.eq(0), snapshot.nextAt.lte(at), renewed);
   if (mode.maxAgeMs <= 0) return fns.and(free, open, settled);
@@ -366,12 +349,7 @@ function planChangeOf(stored: StoredLimitSnapshot | null, fetched: SubscriptionL
   return before && fetched && planChanged(before, fetched) ? { from: before.plan, to: fetched.plan } : null;
 }
 
-function withStoredKnowledge(
-  kind: string,
-  fetched: SubscriptionLimits,
-  stored: StoredLimitSnapshot | null,
-  now: number,
-): SubscriptionLimits {
+function withStoredKnowledge(kind: string, fetched: SubscriptionLimits, stored: StoredLimitSnapshot | null, now: number): SubscriptionLimits {
   const before = planChangeOf(stored, fetched) ? null : stored;
   const known = hidesIdleSession(kind) ? withKnownSession(fetched, before?.limits ?? null) : fetched;
   return withPreviousObservation(kind, known, before, now);
@@ -408,12 +386,7 @@ function windowKey(window: Pick<LimitWindow, "scope" | "exactScope" | "windowSec
   return `${window.windowSeconds}:${window.exactScope ? "exact" : "family"}:${window.scope}`;
 }
 
-function pendingKickoffResets(
-  kind: string,
-  previous: StoredLimitSnapshot,
-  limits: SubscriptionLimits,
-  now: number,
-): KickoffReset[] {
+function pendingKickoffResets(kind: string, previous: StoredLimitSnapshot, limits: SubscriptionLimits, now: number): KickoffReset[] {
   if (!startsWindows(kind) || !previous.limits || previous.fetchedAt === null || planChanged(previous.limits, limits)) return [];
   const since = Math.max(previous.kickoffAt ?? -Infinity, observedTime(limits));
   const readAt = Math.max(now, Date.parse(limits.fetchedAt));
@@ -427,28 +400,18 @@ function pendingKickoffResets(
     }
   }
   if (!resets.size) return [];
-  const readings = new Map(
-    limits.windows.filter((window) => !window.accountBucket).map((window) => [windowKey(window), window]),
-  );
+  const readings = new Map(limits.windows.filter((window) => !window.accountBucket).map((window) => [windowKey(window), window]));
   return [...resets.values()].filter((reset) => {
     if (reset.at <= since) return false;
     const current = readings.get(windowKey(reset));
     if (!current) {
-      return (
-        hidesIdleSession(kind) && limits.sessionWindow !== false && !reset.scope && reset.windowSeconds === CLAUDE_FIVE_HOUR_SECONDS
-      );
+      return hidesIdleSession(kind) && limits.sessionWindow !== false && !reset.scope && reset.windowSeconds === CLAUDE_FIVE_HOUR_SECONDS;
     }
     return current.usedPercent === 0 && !current.limitReached && (!current.resetsAt || Date.parse(current.resetsAt) > readAt);
   });
 }
 
-function successData(
-  account: LimitPollAccount,
-  limits: SubscriptionLimits,
-  previous: StoredLimitSnapshot,
-  now: number,
-  random: () => number,
-) {
+function successData(account: LimitPollAccount, limits: SubscriptionLimits, previous: StoredLimitSnapshot, now: number, random: () => number) {
   const streaming = isStreamingActive(account.id, now);
   const nextAt = account.enabled ? nextPollAt(account.kind, limits, now, random, streaming) : pausedPollAt(now, random);
   const kickoffResets = pendingKickoffResets(account.kind, previous, limits, now);
@@ -680,15 +643,8 @@ export async function pollAccounts(
   }));
 }
 
-export function snapshotView(
-  kind: string,
-  stored: StoredLimitSnapshot,
-  state: ResetState | null,
-  now: number,
-): LimitSnapshot {
-  const limits = stored.limits
-    ? { ...stored.limits, resetCredits: resetCreditsView(kind, stored.limits, stored.resets, state, now) }
-    : null;
+export function snapshotView(kind: string, stored: StoredLimitSnapshot, state: ResetState | null, now: number): LimitSnapshot {
+  const limits = stored.limits ? { ...stored.limits, resetCredits: resetCreditsView(kind, stored.limits, stored.resets, state, now) } : null;
   return {
     id: stored.providerId,
     limits,
@@ -875,21 +831,14 @@ function trafficPollAt(stored: StoredLimitSnapshot, limits: SubscriptionLimits, 
   return at > stored.nextAt ? at : null;
 }
 
-export async function storeObservedLimits(
-  providerId: string,
-  windows: LimitWindow[],
-  now: number,
-  session?: boolean,
-): Promise<boolean> {
+export async function storeObservedLimits(providerId: string, windows: LimitWindow[], now: number, session?: boolean): Promise<boolean> {
   for (let attempt = 0; attempt < OBSERVED_WRITE_ATTEMPTS; attempt++) {
     const stored = await readStoredSnapshot(providerId);
     if (!stored) return false;
     const base = stored.limits ?? observedBase(now);
     const merged = withSessionEvidence(withObservedWindows(base, windows, now), session, now);
     const changed =
-      !stored.limits ||
-      merged.sessionWindow !== base.sessionWindow ||
-      observedChanged(base.windows, merged.windows.filter(isObservedWindow));
+      !stored.limits || merged.sessionWindow !== base.sessionWindow || observedChanged(base.windows, merged.windows.filter(isObservedWindow));
     if (!changed && now - observedTime(base) < OBSERVED_WRITE_GAP_MS) return false;
     const pushTo = windows.length ? trafficPollAt(stored, merged, now) : null;
     const written = await atomic.increment(
@@ -1037,12 +986,7 @@ export function observeCodexLimits(providerId: string, headers: Headers, now = D
   }
 }
 
-export function observeLimitWindows(
-  providerId: string,
-  windows: LimitWindow[],
-  now = Date.now(),
-  session?: boolean,
-): Promise<boolean> {
+export function observeLimitWindows(providerId: string, windows: LimitWindow[], now = Date.now(), session?: boolean): Promise<boolean> {
   try {
     if (!windows.length && session !== true) return Promise.resolve(false);
     if (windows.length) observedAt.set(providerId, now);

@@ -65,7 +65,9 @@ function modeForTemplate(
   current: { credentialMode: McpCredentialMode; credentialFallback: McpCredentialFallback },
 ): Omit<McpCredentialModeChange, "id"> {
   if (template) {
-    return installableMode(current.credentialMode, current.credentialFallback) ? current : { credentialMode: "company", credentialFallback: "none" };
+    return installableMode(current.credentialMode, current.credentialFallback)
+      ? current
+      : { credentialMode: "company", credentialFallback: "none" };
   }
   if (current.credentialMode === "company") return { credentialMode: "shared", credentialFallback: "none" };
   if (current.credentialMode === "person" && current.credentialFallback === "company") {

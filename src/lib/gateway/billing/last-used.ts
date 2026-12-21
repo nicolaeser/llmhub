@@ -19,12 +19,7 @@ function claimWrite(id: string, now: number): boolean {
   return true;
 }
 
-
-export async function markUsed(
-  principal: Principal,
-  deployment: Deployment | null | undefined,
-  now = Date.now(),
-): Promise<void> {
+export async function markUsed(principal: Principal, deployment: Deployment | null | undefined, now = Date.now()): Promise<void> {
   if (principal.system) return;
   const at = new Date(now);
   const keyId = principal.key?.token_id ?? "";

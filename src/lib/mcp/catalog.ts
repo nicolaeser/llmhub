@@ -178,7 +178,8 @@ export async function saveMcpInstallation(raw: unknown) {
     else await insertInstance({ serverId: input.serverId, orgId: input.orgId, name: org.alias, description: "", ...settings }, undefined, tx, 1);
     if (rule) {
       await tx.orm.public.McpAssignment.where({ serverId: input.serverId, orgId: input.orgId }).deleteAndCount();
-      if (rule.after) await tx.orm.public.McpAssignment.createAndCount([assignmentData(input.serverId, { scope: "org", id: input.orgId, ...rule.after })]);
+      if (rule.after)
+        await tx.orm.public.McpAssignment.createAndCount([assignmentData(input.serverId, { scope: "org", id: input.orgId, ...rule.after })]);
     }
   });
   await writeAudit({

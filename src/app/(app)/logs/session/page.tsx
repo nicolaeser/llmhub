@@ -64,10 +64,7 @@ export default function LogSessionPage() {
   const { data, pending, setData } = state;
   const page = data?.page ?? 1;
   const streamFilters = useMemo(
-    () =>
-      sessionRef
-        ? { ...NO_FILTERS, session: sessionRef.sessionId, keyId: sessionRef.keyId, userId: sessionRef.userId }
-        : null,
+    () => (sessionRef ? { ...NO_FILTERS, session: sessionRef.sessionId, keyId: sessionRef.keyId, userId: sessionRef.userId } : null),
     [sessionRef],
   );
   const stream = useLogStream(data ? streamFilters : null, data?.session.lastAt ?? null, IGNORE_ROWS);
@@ -153,7 +150,16 @@ export default function LogSessionPage() {
             </Button>
             <Button
               variant="secondary"
-              onPress={() => download(exportHref("requests", "csv", { ...NO_FILTERS, session: sessionRef.sessionId, keyId: sessionRef.keyId, userId: sessionRef.userId }))}
+              onPress={() =>
+                download(
+                  exportHref("requests", "csv", {
+                    ...NO_FILTERS,
+                    session: sessionRef.sessionId,
+                    keyId: sessionRef.keyId,
+                    userId: sessionRef.userId,
+                  }),
+                )
+              }
             >
               <Download size={14} aria-hidden />
               {tSessions("exportRequests")}
@@ -183,22 +189,16 @@ export default function LogSessionPage() {
       <LoadError state={state} className="mb-4" />
       {sessionRef.keyId ? <KeyUsageCard key={sessionRef.keyId} keyId={sessionRef.keyId} stream={stream} className="mb-4" /> : null}
       {view === "chat" ? (
-        <SessionChat
-          sessionRef={sessionRef}
-          agent={summary.agent}
-          active={summary.active}
-          stream={stream}
-          onOpenRequest={openDetail}
-        />
+        <SessionChat sessionRef={sessionRef} agent={summary.agent} active={summary.active} stream={stream} onOpenRequest={openDetail} />
       ) : (
         <>
-        <RunningRequests items={stream.running} outputById={stream.output} className="mb-4" />
-        <SessionTrace
-          data={data}
-          pending={pending}
-          onPage={(next) => state.reloadWith(() => loadLogSessionAction({ ref: sessionRef, page: next }))}
-          onOpenRequest={openDetail}
-        />
+          <RunningRequests items={stream.running} outputById={stream.output} className="mb-4" />
+          <SessionTrace
+            data={data}
+            pending={pending}
+            onPage={(next) => state.reloadWith(() => loadLogSessionAction({ ref: sessionRef, page: next }))}
+            onOpenRequest={openDetail}
+          />
         </>
       )}
       <LogDetailDialog

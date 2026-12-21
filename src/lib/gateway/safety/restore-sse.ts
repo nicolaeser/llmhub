@@ -51,7 +51,10 @@ export function restoreSse(response: Response, restorer: SseRestorer): Response 
   const drain = (final: boolean): string => {
     const blocks = buffer.replace(/\r\n/g, "\n").split("\n\n");
     buffer = final ? "" : (blocks.pop() ?? "");
-    const out = blocks.filter((block) => block.trim()).map((block) => restorer.block(block)).join("");
+    const out = blocks
+      .filter((block) => block.trim())
+      .map((block) => restorer.block(block))
+      .join("");
     return final ? out + restorer.flush() : out;
   };
   const stream = new ReadableStream<Uint8Array>({

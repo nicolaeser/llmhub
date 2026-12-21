@@ -1,17 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Button,
-  Chip,
-  Description,
-  FieldError,
-  Input,
-  Label,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@heroui/react";
+import { Button, Chip, Description, FieldError, Input, Label, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { FlaskConical, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { MAX_PATTERNS, MAX_PATTERN_LENGTH } from "@/lib/rag/crawl/patterns";

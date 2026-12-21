@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { AUTO_CHUNK_TOKENS, AUTO_OVERLAP_TOKENS, chunkSettings, chunkText, chunkingJson, normalizeText } from "@/lib/rag/chunking";
 import { buildFileIndex } from "@/lib/rag/file-index";
 import { attributesOf, matchesFilter } from "@/lib/rag/filters";
@@ -15,10 +15,11 @@ test("chunkSettings follows OpenAI auto and static strategies and store defaults
     maxTokens: 800,
     overlapTokens: 400,
   });
-  assert.deepEqual(
-    chunkSettings({ type: "static", static: { max_chunk_size_tokens: 200, chunk_overlap_tokens: 20 } }),
-    { type: "static", maxTokens: 200, overlapTokens: 20 },
-  );
+  assert.deepEqual(chunkSettings({ type: "static", static: { max_chunk_size_tokens: 200, chunk_overlap_tokens: 20 } }), {
+    type: "static",
+    maxTokens: 200,
+    overlapTokens: 20,
+  });
   assert.deepEqual(chunkSettings(undefined, { maxTokens: 300, overlapTokens: 50 }), {
     type: "static",
     maxTokens: 300,
@@ -111,7 +112,13 @@ test("attribute filters follow comparison and compound semantics", () => {
       type: "and",
       filters: [
         { type: "eq", key: "draft", value: false },
-        { type: "or", filters: [{ type: "eq", key: "region", value: "us" }, { type: "gt", key: "year", value: 2000 }] },
+        {
+          type: "or",
+          filters: [
+            { type: "eq", key: "region", value: "us" },
+            { type: "gt", key: "year", value: 2000 },
+          ],
+        },
       ],
     }),
     true,
@@ -130,10 +137,14 @@ function indexed(fileId: string, texts: string[], vectors: number[][]): IndexedF
 
 test("scoreFiles blends cosine similarity with keyword matches unless the ranker is none", () => {
   const files = [
-    indexed("a", ["password reset steps", "holiday calendar"], [
-      [1, 0, 0],
-      [0, 1, 0],
-    ]),
+    indexed(
+      "a",
+      ["password reset steps", "holiday calendar"],
+      [
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+    ),
     indexed("b", ["error code XK-42 means expired token"], [[0.7, 0.7, 0]]),
   ];
   const query = normalizeVector([0.9, 0.1, 0]);
@@ -148,8 +159,10 @@ test("scoreFiles blends cosine similarity with keyword matches unless the ranker
 
 test("rankingOptions applies OpenAI defaults and hybrid weights", () => {
   assert.deepEqual(rankingOptions(undefined), { ranker: "auto", scoreThreshold: 0, embeddingWeight: 0.7, textWeight: 0.3 });
-  assert.deepEqual(
-    rankingOptions({ ranker: "none", score_threshold: 0.5, hybrid_search: { embedding_weight: 1, text_weight: 2 } }),
-    { ranker: "none", scoreThreshold: 0.5, embeddingWeight: 1, textWeight: 2 },
-  );
+  assert.deepEqual(rankingOptions({ ranker: "none", score_threshold: 0.5, hybrid_search: { embedding_weight: 1, text_weight: 2 } }), {
+    ranker: "none",
+    scoreThreshold: 0.5,
+    embeddingWeight: 1,
+    textWeight: 2,
+  });
 });

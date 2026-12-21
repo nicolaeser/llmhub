@@ -31,7 +31,4 @@ export type BatchSnapshot = {
   models: string[];
 };
 
-export type BatchLineResult =
-  | { ok: true; body: JsonMap; usage: unknown }
-  | { ok: false; status: number; error: JsonMap };
-
+export type BatchLineResult = { ok: true; body: JsonMap; usage: unknown } | { ok: false; status: number; error: JsonMap };

@@ -86,7 +86,12 @@ async function githubPage(ctx: ConnectorContext, source: Record<string, unknown>
   const items: SyncItem[] = [];
   if (state === null) {
     const commit = await githubCommit(ctx, repo, textOf(source.ref));
-    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(commit.tree)}?recursive=1`, { headers: await headers(ctx), maxBytes: 64 * 1024 * 1024 }));
+    const tree = jsonOf(
+      await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(commit.tree)}?recursive=1`, {
+        headers: await headers(ctx),
+        maxBytes: 64 * 1024 * 1024,
+      }),
+    );
     if (tree.truncated !== true) {
       for (const entry of listOf(tree.tree)) {
         const item = githubItem(entry, textOf(entry.path), prefix);
@@ -100,7 +105,9 @@ async function githubPage(ctx: ConnectorContext, source: Record<string, unknown>
   const scope = trimSlashes(prefix);
   for (let n = 0; n < TREES_PER_PAGE && queue.length; n++) {
     const next = queue.shift()!;
-    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(next.sha)}`, { headers: await headers(ctx) }));
+    const tree = jsonOf(
+      await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(next.sha)}`, { headers: await headers(ctx) }),
+    );
     for (const entry of listOf(tree.tree)) {
       const fullPath = next.path ? `${next.path}/${textOf(entry.path)}` : textOf(entry.path);
       if (textOf(entry.type) === "tree") {
@@ -215,7 +222,10 @@ export const gitConnector: SyncConnector = {
       flavorOf(ctx) === "gitlab"
         ? `${base}/projects/${projectPath(repo)}/repository/blobs/${sha}/raw`
         : `${base}/repos/${repoPath(repo)}/git/blobs/${sha}`;
-    const response = await ctx.http.request(url, { headers: await headers(ctx, flavorOf(ctx) === "gitlab" ? "*/*" : "application/vnd.github.raw+json"), maxBytes: ctx.fileBytes });
+    const response = await ctx.http.request(url, {
+      headers: await headers(ctx, flavorOf(ctx) === "gitlab" ? "*/*" : "application/vnd.github.raw+json"),
+      maxBytes: ctx.fileBytes,
+    });
     return { payload: response.bytes, filename: item.name, contentType: item.contentType, title: item.title };
   },
 };

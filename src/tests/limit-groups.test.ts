@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { antigravityLimits } from "@/lib/gateway/upstreams/antigravity";
 import { antigravityFamily } from "@/lib/gateway/upstreams/antigravity-models";
 import { limitGroups, summaryGroups } from "@/lib/gateway/upstreams/limit-groups";
@@ -376,7 +376,10 @@ test("the summary shows plan windows first, then the tightest scoped groups", ()
     ],
   );
   assert.equal(summary.more, 1);
-  assert.deepEqual(summaryGroups(claude, 1).groups.map((group) => group.usedPercent), [20]);
+  assert.deepEqual(
+    summaryGroups(claude, 1).groups.map((group) => group.usedPercent),
+    [20],
+  );
   assert.equal(summaryGroups(claude, 1).more, 3);
 
   const antigravity = limitGroups(

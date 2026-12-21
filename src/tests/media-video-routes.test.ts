@@ -2,7 +2,7 @@ import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, type Upstream
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 
 type Row = {
@@ -183,9 +183,7 @@ test("a created video is booked from the seconds and size the upstream answered"
   assert.equal(media.operation, "video.generation");
   assert.equal(media.source, "reference");
   assert.equal(media.estimated, false);
-  assert.deepEqual(media.lines, [
-    { unit: "second", quantity: 8, price: 0.1, cost: 0.8, match: { size: "1280x720", resolution: "720p" } },
-  ]);
+  assert.deepEqual(media.lines, [{ unit: "second", quantity: 8, price: 0.1, cost: 0.8, match: { size: "1280x720", resolution: "720p" } }]);
   assert.equal(Number(log?.cost), 0.8);
 });
 
@@ -268,9 +266,7 @@ test("a remix is booked from its answer, else the source video's seconds and siz
   const [log] = await bookedLogs();
   const media = mediaOf(log);
   assert.equal(media.operation, "video.remix");
-  assert.deepEqual(media.lines, [
-    { unit: "second", quantity: 12, price: 0.1, cost: 1.2, match: { size: "720x1280", resolution: "720p" } },
-  ]);
+  assert.deepEqual(media.lines, [{ unit: "second", quantity: 12, price: 0.1, cost: 1.2, match: { size: "720x1280", resolution: "720p" } }]);
 });
 
 test("the video list shows only the caller's own videos, newest first, with cursor paging", async () => {

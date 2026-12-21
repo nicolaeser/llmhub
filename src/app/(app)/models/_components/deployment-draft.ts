@@ -1,11 +1,4 @@
-import type {
-  ContextRange,
-  ContextWindowView,
-  DeploymentDraft,
-  DiscoveredPrice,
-  ModelGroupView,
-  ProviderOpt,
-} from "@/types/models";
+import type { ContextRange, ContextWindowView, DeploymentDraft, DiscoveredPrice, ModelGroupView, ProviderOpt } from "@/types/models";
 
 export const BILLING_MODES = ["routed", "average", "custom"] as const;
 
@@ -15,34 +8,19 @@ export function billingModeOf(value: string | undefined): BillingMode {
   return BILLING_MODES.find((mode) => mode === value) ?? "routed";
 }
 
-export function catalogHit(
-  providers: ProviderOpt[],
-  providerId: string,
-  model: string,
-): DiscoveredPrice | null {
+export function catalogHit(providers: ProviderOpt[], providerId: string, model: string): DiscoveredPrice | null {
   const wanted = model.trim();
   if (!providerId || !wanted) return null;
   const rows = providers.find((p) => p.id === providerId)?.discovered ?? [];
-  const hit =
-    rows.find((row) => row.id === wanted) ??
-    rows.find((row) => row.id.endsWith(`/${wanted}`)) ??
-    null;
+  const hit = rows.find((row) => row.id === wanted) ?? rows.find((row) => row.id.endsWith(`/${wanted}`)) ?? null;
   if (!hit) return null;
-  if (
-    hit.priceSource === "provider" ||
-    hit.costInputPer1k > 0 ||
-    hit.costOutputPer1k > 0
-  ) {
+  if (hit.priceSource === "provider" || hit.costInputPer1k > 0 || hit.costOutputPer1k > 0) {
     return hit;
   }
   return null;
 }
 
-export function contextWindowOf(
-  providers: ProviderOpt[],
-  providerId: string | null,
-  model: string,
-): ContextWindowView | null {
+export function contextWindowOf(providers: ProviderOpt[], providerId: string | null, model: string): ContextWindowView | null {
   if (!providerId) return null;
   return providers.find((p) => p.id === providerId)?.contextWindows?.[model.trim()] ?? null;
 }
@@ -58,11 +36,7 @@ export function contextRange(windows: (ContextWindowView | null)[]): ContextRang
   return { range: min === max ? "single" : "span", min, max, borrowed };
 }
 
-export function withCatalogPrice(
-  current: DeploymentDraft,
-  patch: Partial<DeploymentDraft>,
-  providers: ProviderOpt[],
-): Partial<DeploymentDraft> {
+export function withCatalogPrice(current: DeploymentDraft, patch: Partial<DeploymentDraft>, providers: ProviderOpt[]): Partial<DeploymentDraft> {
   if (patch.model === undefined && patch.providerId === undefined) return patch;
   const next = { ...current, ...patch };
   const hit = catalogHit(providers, next.providerId, next.model);

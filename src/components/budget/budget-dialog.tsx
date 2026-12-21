@@ -19,23 +19,9 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
 import { formats } from "@/i18n/formats";
 import { isActionFail } from "@/lib/http/action-result";
-import {
-  budgetPeriod,
-  capConflict,
-  MAX_OVERRUN_PCT,
-  meterColor,
-  overrunPercent,
-  parseBudgetPeriodParts,
-} from "@/lib/utils/budget";
+import { budgetPeriod, capConflict, MAX_OVERRUN_PCT, meterColor, overrunPercent, parseBudgetPeriodParts } from "@/lib/utils/budget";
 import type { ActionFail } from "@/types/actions";
-import type {
-  BudgetInput,
-  BudgetMode,
-  BudgetResult,
-  BudgetTarget,
-  BudgetView,
-  CapLink,
-} from "@/types/structure";
+import type { BudgetInput, BudgetMode, BudgetResult, BudgetTarget, BudgetView, CapLink } from "@/types/structure";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import FormDialog from "@/components/console/form-dialog";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -90,9 +76,7 @@ export default function BudgetDialog({
   const ratio = cap > 0 ? Math.min(1, spend / cap) : 0;
   const savedCustom = savedPeriod && !PERIODS.some((item) => item.value === savedPeriod) ? savedPeriod : null;
   const savedCustomParts = savedCustom ? parseBudgetPeriodParts(savedCustom) : null;
-  const selectedPeriodKey =
-    PERIODS.find((item) => item.value === period)?.id ??
-    (savedCustom && period === savedCustom ? savedCustom : "none");
+  const selectedPeriodKey = PERIODS.find((item) => item.value === period)?.id ?? (savedCustom && period === savedCustom ? savedCustom : "none");
   const resetsAt = budget?.resetsAt && period === savedPeriod ? new Date(budget.resetsAt) : null;
   const overrunValid = overrunPercent(overrun) != null;
   const overrunPct = mode === "soft" && overrunCapped ? overrun : null;
@@ -125,20 +109,13 @@ export default function BudgetDialog({
       description={t("kindHint", { kind: target?.kind ?? "org" })}
       submitLabel={t("saveBudget")}
       pending={pending}
-      isSubmitDisabled={
-        !target || Boolean(conflict) || (limited && !valid) || (limited && overrunPct !== null && !overrunValid)
-      }
+      isSubmitDisabled={!target || Boolean(conflict) || (limited && !valid) || (limited && overrunPct !== null && !overrunValid)}
       onSubmit={save}
     >
       <Card variant="secondary">
         <Card.Content className="space-y-3">
           {cap > 0 ? (
-            <Meter
-              value={ratio * 100}
-              color={meterColor(ratio)}
-              size="sm"
-              aria-label={t("preview")}
-            >
+            <Meter value={ratio * 100} color={meterColor(ratio)} size="sm" aria-label={t("preview")}>
               <Label>{t("preview")}</Label>
               <Meter.Output />
               <Meter.Track>
@@ -155,11 +132,7 @@ export default function BudgetDialog({
               hasBoost: (budget?.boost ?? 0) > 0 ? "yes" : "no",
             })}
           </p>
-          {resetsAt ? (
-            <p className="text-sm text-muted">
-              {t("resets", { when: resetsAt > now ? "later" : "now", date: resetsAt })}
-            </p>
-          ) : null}
+          {resetsAt ? <p className="text-sm text-muted">{t("resets", { when: resetsAt > now ? "later" : "now", date: resetsAt })}</p> : null}
         </Card.Content>
       </Card>
 
@@ -291,14 +264,11 @@ export default function BudgetDialog({
             </ToggleButton>
           ))}
           {savedCustom && savedCustomParts ? (
-            <ToggleButton id={savedCustom}>
-              {t("periodCustom", { unit: savedCustomParts.unit, count: savedCustomParts.count })}
-            </ToggleButton>
+            <ToggleButton id={savedCustom}>{t("periodCustom", { unit: savedCustomParts.unit, count: savedCustomParts.count })}</ToggleButton>
           ) : null}
         </ToggleButtonGroup>
         <p className="text-xs text-muted">{t("periodHint")}</p>
       </div>
-
     </FormDialog>
   );
 }

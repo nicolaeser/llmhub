@@ -1,45 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Disclosure,
-  ListBox,
-  SearchField,
-  Select,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@heroui/react";
+import { Alert, Button, Card, Chip, Disclosure, ListBox, SearchField, Select, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { SearchX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import type { McpCoverage } from "@/types/mcp-build";
-import {
-  COVERAGE_PAGE,
-  coverageRows,
-  operationColor,
-  reviewColor,
-  sourceLabel,
-  type CoverageFilter,
-} from "./builder-build-view";
+import { COVERAGE_PAGE, coverageRows, operationColor, reviewColor, sourceLabel, type CoverageFilter } from "./builder-build-view";
 import BuilderJevIssues from "./builder-jev-issues";
 import BuilderJevSummary from "./builder-jev-summary";
 
-export default function BuilderCoverage({
-  coverage,
-}: {
-  coverage: McpCoverage;
-}) {
+export default function BuilderCoverage({ coverage }: { coverage: McpCoverage }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
   const unresolved = coverage.review?.unresolved ?? 0;
   const filters: CoverageFilter[] = ["all", "covered", "skipped", "failed", ...(unresolved ? (["unresolved"] as const) : [])];
-  const [filter, setFilter] = useState<CoverageFilter>(
-    coverage.failed ? "failed" : unresolved ? "unresolved" : "all",
-  );
+  const [filter, setFilter] = useState<CoverageFilter>(coverage.failed ? "failed" : unresolved ? "unresolved" : "all");
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(COVERAGE_PAGE);
   const rows = coverageRows(coverage, filter, search);
@@ -79,9 +55,7 @@ export default function BuilderCoverage({
           <Alert status="warning">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Description>
-                {t("coverage.failedHint", { count: coverage.failed })}
-              </Alert.Description>
+              <Alert.Description>{t("coverage.failedHint", { count: coverage.failed })}</Alert.Description>
             </Alert.Content>
           </Alert>
         ) : null}
@@ -94,19 +68,10 @@ export default function BuilderCoverage({
             </Alert.Content>
           </Alert>
         ) : null}
-        {coverage.extraTools.length ? (
-          <p className="text-sm text-muted">
-            {t("coverage.extra", { count: coverage.extraTools.length })}
-          </p>
-        ) : null}
+        {coverage.extraTools.length ? <p className="text-sm text-muted">{t("coverage.extra", { count: coverage.extraTools.length })}</p> : null}
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="sm:hidden">
-            <Select
-              fullWidth
-              aria-label={t("coverage.filter")}
-              selectedKey={filter}
-              onSelectionChange={(key) => choose(String(key))}
-            >
+            <Select fullWidth aria-label={t("coverage.filter")} selectedKey={filter} onSelectionChange={(key) => choose(String(key))}>
               <Select.Trigger>
                 <Select.Value />
                 <Select.Indicator />
@@ -162,18 +127,12 @@ export default function BuilderCoverage({
             </SearchField.Group>
           </SearchField>
         </div>
-        {rows.length === 0 ? (
-          <EmptyState icon={SearchX} title={t("coverage.noMatch")} />
-        ) : null}
+        {rows.length === 0 ? <EmptyState icon={SearchX} title={t("coverage.noMatch")} /> : null}
         <ul className="flex flex-col gap-3" aria-label={t("coverage.title")}>
           {rows.slice(0, shown).map((operation) => (
             <li key={operation.id} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Chip
-                  size="sm"
-                  variant="soft"
-                  color={operationColor(operation.status)}
-                >
+                <Chip size="sm" variant="soft" color={operationColor(operation.status)}>
                   {t("coverage.status", { status: operation.status })}
                 </Chip>
                 {operation.review ? (
@@ -184,21 +143,13 @@ export default function BuilderCoverage({
                 <span className="font-mono text-xs break-all text-foreground">
                   {operation.method} {operation.path}
                 </span>
-                {operation.tool ? (
-                  <span className="font-mono text-xs break-all text-muted">
-                    {operation.tool}
-                  </span>
-                ) : null}
+                {operation.tool ? <span className="font-mono text-xs break-all text-muted">{operation.tool}</span> : null}
               </div>
-              {operation.title ? (
-                <p className="text-sm text-muted">{operation.title}</p>
-              ) : null}
+              {operation.title ? <p className="text-sm text-muted">{operation.title}</p> : null}
               {operation.code ? (
                 <p className="text-sm text-muted">
                   {t("coverage.reason", { code: operation.code })}
-                  {operation.reason
-                    ? ` ${t("coverage.modelReason", { reason: operation.reason })}`
-                    : ""}
+                  {operation.reason ? ` ${t("coverage.modelReason", { reason: operation.reason })}` : ""}
                 </p>
               ) : null}
               {operation.review?.issues.length ? <BuilderJevIssues issues={operation.review.issues} /> : null}
@@ -215,11 +166,7 @@ export default function BuilderCoverage({
           ))}
         </ul>
         {rows.length > shown ? (
-          <Button
-            size="sm"
-            variant="tertiary"
-            onPress={() => setShown((current) => current + COVERAGE_PAGE)}
-          >
+          <Button size="sm" variant="tertiary" onPress={() => setShown((current) => current + COVERAGE_PAGE)}>
             {t("coverage.more", {
               count: Math.min(COVERAGE_PAGE, rows.length - shown),
             })}
@@ -238,9 +185,7 @@ export default function BuilderCoverage({
             </Disclosure.Heading>
             <Disclosure.Content>
               <Disclosure.Body>
-                <p className="mb-3 text-sm text-muted">
-                  {t("coverage.emptyHint")}
-                </p>
+                <p className="mb-3 text-sm text-muted">{t("coverage.emptyHint")}</p>
                 <ul className="flex flex-col gap-2">
                   {coverage.emptyPages.slice(0, 200).map((page) => (
                     <li key={page.url} className="flex flex-col gap-1">
@@ -250,13 +195,9 @@ export default function BuilderCoverage({
                             examined: page.examined ? "yes" : "no",
                           })}
                         </Chip>
-                        <span className="min-w-0 text-sm break-words text-foreground">
-                          {page.title || page.url}
-                        </span>
+                        <span className="min-w-0 text-sm break-words text-foreground">{page.title || page.url}</span>
                       </div>
-                      <span className="font-mono text-xs break-all text-muted">
-                        {page.url}
-                      </span>
+                      <span className="font-mono text-xs break-all text-muted">{page.url}</span>
                       {page.sections.length ? (
                         <span className="text-xs break-words text-muted">
                           {t("coverage.sections", {

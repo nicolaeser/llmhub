@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
@@ -20,7 +20,7 @@ import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
 const OPERATOR = [...roleTemplates.operator];
@@ -30,7 +30,12 @@ async function roleWith(permissions: readonly Permission[]) {
 }
 
 async function openSession(userId: string) {
-  return db.orm.public.Session.create({ userId, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) });
+  return db.orm.public.Session.create({
+    userId,
+    tokenHash: uniqueName("token"),
+    secondFactor: "TOTP",
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
 }
 
 test("console user changes protect the owner, the actor, and stronger accounts", async () => {
@@ -57,7 +62,11 @@ test("console user changes protect the owner, the actor, and stronger accounts",
       await assert.rejects(deleteUser(actor, target), authError(code), code);
     }
     assert.equal(
-      (await db.orm.public.User.where({ blocked: false }).where((row) => row.id.in([owner.id, actorUser.id, stronger.id])).all()).length,
+      (
+        await db.orm.public.User.where({ blocked: false })
+          .where((row) => row.id.in([owner.id, actorUser.id, stronger.id]))
+          .all()
+      ).length,
       3,
     );
 
@@ -160,9 +169,7 @@ test("role management needs roles:manage and cannot grant beyond the actor", asy
     assert.deepEqual(beyond, { ok: false, error: "INVALID_SCOPE", message: "INVALID_SCOPE" });
     assert.equal((await db.orm.public.Role.where({ name }).all()).length, 0);
 
-    const created = await runAsPrincipal(rolesAdmin, () =>
-      createRoleAction({ name, description: null, permissions: ["keys:read"] }),
-    );
+    const created = await runAsPrincipal(rolesAdmin, () => createRoleAction({ name, description: null, permissions: ["keys:read"] }));
     assert.ok("role" in created);
     assert.deepEqual(created.role.permissions, ["keys:read"]);
     assert.deepEqual(await runAsPrincipal(usersAdmin, () => deleteRoleAction(created.role.id)), forbidden);

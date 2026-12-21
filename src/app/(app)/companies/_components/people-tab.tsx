@@ -171,32 +171,24 @@ export default function PeopleTab({
                 <Table.Header>
                   <Table.Column isRowHeader allowsSorting id="person">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.person")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.person")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="team">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.team")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.team")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   {data.canSeeKeys ? (
                     <Table.Column allowsSorting id="keys">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.keys")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.keys")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                   ) : null}
                   <Table.Column allowsSorting id="budget">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.budget")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.budget")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column>
@@ -205,11 +197,7 @@ export default function PeopleTab({
                 </Table.Header>
                 <Table.Body>
                   {shown.map((member) => (
-                    <Table.Row
-                      key={member.id}
-                      id={member.id}
-                      className={focused === member.id ? "bg-accent/8" : undefined}
-                    >
+                    <Table.Row key={member.id} id={member.id} className={focused === member.id ? "bg-accent/8" : undefined}>
                       <Table.Cell>
                         <div data-focus={member.id} className="min-w-0">
                           <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -220,9 +208,7 @@ export default function PeopleTab({
                         </div>
                       </Table.Cell>
                       <Table.Cell>{department(member)}</Table.Cell>
-                      {data.canSeeKeys ? (
-                        <Table.Cell className="tabular-nums">{keyCount(member.id)}</Table.Cell>
-                      ) : null}
+                      {data.canSeeKeys ? <Table.Cell className="tabular-nums">{keyCount(member.id)}</Table.Cell> : null}
                       <Table.Cell>
                         <div className="w-48">{meter(member)}</div>
                       </Table.Cell>

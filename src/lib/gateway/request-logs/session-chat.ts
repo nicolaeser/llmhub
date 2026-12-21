@@ -143,7 +143,10 @@ function firstUserText(thread: LogChatThread): string {
 }
 
 function isHelperTask(thread: LogChatThread): boolean {
-  const system = thread.system.map((entry) => entry.text).join("\n").trim();
+  const system = thread.system
+    .map((entry) => entry.text)
+    .join("\n")
+    .trim();
   if (helperSignal(system)) return true;
   if (system.length > 240) return false;
   return helperSignal(firstUserText(thread));
@@ -233,7 +236,12 @@ function threadTitle(thread: LogChatThread, parent: LogChatThreadParent | null, 
   return "";
 }
 
-function linkParents(threads: LogChatThread[], calls: CallSite[], users: UserSite[], start: Map<string, number>): Map<string, LogChatThreadParent> {
+function linkParents(
+  threads: LogChatThread[],
+  calls: CallSite[],
+  users: UserSite[],
+  start: Map<string, number>,
+): Map<string, LogChatThreadParent> {
   const linked = new Map<string, LogChatThreadParent>();
   const requestThread = new Map<string, string>();
   for (const thread of threads) {
@@ -329,14 +337,21 @@ export class SessionChatBuilder {
     const anchor = anchorOf(input);
     const state = this.match(anchor, input.length);
     if (!state) {
-      this.start(source, anchor, this.states.some((item) => item.anchor === anchor && item.inputLength > input.length));
+      this.start(
+        source,
+        anchor,
+        this.states.some((item) => item.anchor === anchor && item.inputLength > input.length),
+      );
       return;
     }
     const tail = input.slice(state.inputLength);
     const echoed = echoedLength(tail, state.output);
     const fresh = tail.slice(echoed).filter((entry) => !isSystem(entry));
     const repeated =
-      !fresh.length && output.length > 0 && output.length === state.output.length && output.every((entry, index) => sameEntry(entry, state.output[index]!));
+      !fresh.length &&
+      output.length > 0 &&
+      output.length === state.output.length &&
+      output.every((entry, index) => sameEntry(entry, state.output[index]!));
     const resent = state.inputLength + echoed - state.thread.system.length;
     this.orderOf.set(request.id, this.added++);
     state.thread.turns.push({

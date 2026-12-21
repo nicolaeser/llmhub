@@ -24,7 +24,11 @@ export function isPostman(value: unknown): value is JsonMap {
   const root = asMap(value);
   const info = asMap(root?.info);
   if (!root || !info || !Array.isArray(root.item)) return false;
-  return SCHEMA_URL.test(text(info.schema)) || typeof info._postman_id === "string" || (typeof info.name === "string" && root.item.some((entry) => asMap(entry)?.request || asMap(entry)?.item));
+  return (
+    SCHEMA_URL.test(text(info.schema)) ||
+    typeof info._postman_id === "string" ||
+    (typeof info.name === "string" && root.item.some((entry) => asMap(entry)?.request || asMap(entry)?.item))
+  );
 }
 
 function description(value: unknown): string {
@@ -40,7 +44,12 @@ function keyValues(value: unknown): SampleParam[] {
       .filter((line) => line && !line.startsWith("//"))
       .map((line) => {
         const at = line.indexOf(":");
-        return { name: (at >= 0 ? line.slice(0, at) : line).trim(), value: at >= 0 ? line.slice(at + 1).trim() : "", description: "", required: true };
+        return {
+          name: (at >= 0 ? line.slice(0, at) : line).trim(),
+          value: at >= 0 ? line.slice(at + 1).trim() : "",
+          description: "",
+          required: true,
+        };
       });
   }
   return asList(value).flatMap((entry) => {
@@ -79,7 +88,9 @@ function urlOf(value: unknown): { raw: string; query: SampleParam[]; variables: 
   let raw = text(url.raw);
   if (!raw) {
     const host = Array.isArray(url.host) ? url.host.map(text).join(".") : text(url.host);
-    const path = Array.isArray(url.path) ? url.path.map((part) => (typeof part === "string" ? part : text(asMap(part)?.value))).join("/") : text(url.path);
+    const path = Array.isArray(url.path)
+      ? url.path.map((part) => (typeof part === "string" ? part : text(asMap(part)?.value))).join("/")
+      : text(url.path);
     const protocol = text(url.protocol);
     raw = `${protocol ? `${protocol}://` : ""}${host}${path ? `/${path}` : ""}`;
   }
@@ -101,7 +112,15 @@ function bodyOf(value: unknown, headers: SampleParam[]): SampleBody | null {
       const name = text(map?.key);
       if (!map || !name) return [];
       const note = description(map.description);
-      return [{ name, value: text(map.value), description: note, required: map.disabled !== true && requiredHint(note), file: text(map.type) === "file" }];
+      return [
+        {
+          name,
+          value: text(map.value),
+          description: note,
+          required: map.disabled !== true && requiredHint(note),
+          file: text(map.type) === "file",
+        },
+      ];
     });
     return { kind: mode === "formdata" ? "multipart" : "form", fields };
   }
@@ -130,7 +149,11 @@ function responsesOf(value: unknown): SampleResponse[] {
     if (!response) return [];
     const status = typeof response.code === "number" ? response.code : Number(text(response.code)) || 200;
     const headers = keyValues(response.header);
-    const contentType = headers.find((header) => header.name.toLowerCase() === "content-type")?.value.split(";")[0]?.trim() ?? "";
+    const contentType =
+      headers
+        .find((header) => header.name.toLowerCase() === "content-type")
+        ?.value.split(";")[0]
+        ?.trim() ?? "";
     const body = typeof response.body === "string" ? response.body.trim() : "";
     let samples: unknown[] = [];
     if (body && (/json/i.test(contentType) || text(response._postman_previewlanguage) === "json" || /^[[{]/.test(body))) {
@@ -140,7 +163,14 @@ function responsesOf(value: unknown): SampleResponse[] {
         samples = [];
       }
     }
-    return [{ status, description: text(response.status) || text(response.name), contentType: contentType || (samples.length ? "application/json" : ""), samples }];
+    return [
+      {
+        status,
+        description: text(response.status) || text(response.name),
+        contentType: contentType || (samples.length ? "application/json" : ""),
+        samples,
+      },
+    ];
   });
 }
 
@@ -157,7 +187,7 @@ function requestOf(walk: Walk, item: JsonMap, tags: string[], inherited: SampleA
   const variables = new Map(url.variables.map((entry) => [entry.name, entry]));
   const pathParams = split.pathParams.map((name) => variables.get(name) ?? { name, value: "", description: "", required: true });
   const explicit = authOf(request.auth);
-  const auth = explicit !== undefined ? explicit : inherited !== undefined ? inherited : headerAuth(headers) ?? queryAuth(query) ?? undefined;
+  const auth = explicit !== undefined ? explicit : inherited !== undefined ? inherited : (headerAuth(headers) ?? queryAuth(query) ?? undefined);
   return {
     name: text(item.name),
     description: clip(description(request.description) || description(item.description), 4_000),

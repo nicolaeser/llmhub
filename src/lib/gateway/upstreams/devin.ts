@@ -243,9 +243,7 @@ function tierOf(body: JsonMap): DevinTierMode {
 }
 
 export function chatToDevin(body: JsonMap, facts?: ModelFacts): JsonMap {
-  const messages = (Array.isArray(body.messages) ? body.messages : [])
-    .map(asRecord)
-    .filter((message): message is JsonMap => message !== null);
+  const messages = (Array.isArray(body.messages) ? body.messages : []).map(asRecord).filter((message): message is JsonMap => message !== null);
   const system = messages
     .filter((message) => INSTRUCTION_ROLES.has(asString(message.role)))
     .map((message) => stringifyContent(message.content).trim())

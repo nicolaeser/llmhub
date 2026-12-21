@@ -3,14 +3,7 @@ import db from "@/lib/db/prisma";
 import { appSessionFields, finishAppSession } from "@/lib/auth/app-sessions";
 import { cookieChallenges } from "@/lib/auth/login-challenge";
 import { assertAppAllowed } from "@/lib/settings/mobile-app";
-import {
-  newAppSessionToken,
-  newSessionToken,
-  pruneSessions,
-  requestMeta,
-  setSessionCookie,
-  startSession,
-} from "@/lib/auth/session";
+import { newAppSessionToken, newSessionToken, pruneSessions, requestMeta, setSessionCookie, startSession } from "@/lib/auth/session";
 import type { AppSessionGrant, AppSignIn } from "@/types/app-api";
 import type { AppDevice } from "@/types/auth";
 import type { IssuedSession, SessionFactor, SignInTransport } from "@/types/security";

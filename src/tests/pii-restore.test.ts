@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { redactJSON, redactPii } from "@/lib/gateway/safety/pii";
 import { PiiVault, bindPiiVault, piiRestoreSummary, restoreJson, vaultOf } from "@/lib/gateway/safety/pii-vault";
 import { restoreChatSse } from "@/lib/gateway/safety/restore-chat";
@@ -215,7 +215,10 @@ test("chat streams restore placeholders split across two and three events in con
     sseFrames([legacyChunk("to [EMAIL_ADD", null), legacyChunk("RESS_1]", "stop"), "data: [DONE]\n\n"]),
     emailVault(),
   ).text();
-  assert.equal(chatText(parsedEvents(legacy), 0, (choice) => choice.text), `to ${EMAIL}`);
+  assert.equal(
+    chatText(parsedEvents(legacy), 0, (choice) => choice.text),
+    `to ${EMAIL}`,
+  );
 });
 
 test("Responses streams restore placeholders split across two and three events in text and function arguments", async () => {
@@ -305,7 +308,10 @@ test("signed reasoning and encrypted content pass through byte-identical", async
     emailVault(),
   ).text();
   assert.ok(blocks(chat).includes(signedChat));
-  assert.equal(chatText(parsedEvents(chat), 0, (choice) => deltaOf(choice).reasoning_content), `Write to ${EMAIL}`);
+  assert.equal(
+    chatText(parsedEvents(chat), 0, (choice) => deltaOf(choice).reasoning_content),
+    `Write to ${EMAIL}`,
+  );
   assert.equal(chatText(parsedEvents(chat), 0, contentOf), `Sent to ${EMAIL}`);
 
   const reasoningDone = `event: response.output_item.done\ndata: {"type":"response.output_item.done","sequence_number":0,"output_index":0,"item":{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"enc-${TOKEN}-\\u00e9"}}`;
@@ -347,13 +353,7 @@ test("signed reasoning and encrypted content pass through byte-identical", async
 
 test("DONE markers, comments, and other non-data blocks pass through unchanged", async () => {
   const text = await restoreChatSse(
-    sseFrames([
-      ": keep-alive\n\n",
-      contentChunk("Hi [EMAIL_"),
-      "retry: 100\n\n",
-      contentChunk("ADDRESS_1]"),
-      "data: [DONE]\n\n",
-    ]),
+    sseFrames([": keep-alive\n\n", contentChunk("Hi [EMAIL_"), "retry: 100\n\n", contentChunk("ADDRESS_1]"), "data: [DONE]\n\n"]),
     emailVault(),
   ).text();
   const out = blocks(text);
@@ -482,9 +482,7 @@ function messagesDelta(index: number, delta: JsonMap): JsonMap {
 
 function messagesText(events: JsonMap[], index: number, field: string): string {
   return joined(
-    events
-      .filter((event) => event.type === "content_block_delta" && event.index === index)
-      .map((event) => (event.delta as JsonMap)[field]),
+    events.filter((event) => event.type === "content_block_delta" && event.index === index).map((event) => (event.delta as JsonMap)[field]),
   );
 }
 
@@ -732,4 +730,3 @@ test("a replayed conversation maps every value to the same placeholder on each t
   assert.equal(toolResult.content, "64 bytes from [IP_ADDRESS_1]; gateway [IP_ADDRESS_2]");
   assert.equal(second.restore("[IP_ADDRESS_1] [IP_ADDRESS_2]"), "203.0.113.9 198.51.100.7");
 });
-

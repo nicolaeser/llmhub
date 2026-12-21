@@ -8,15 +8,7 @@ import PauseDialog from "@/components/console/pause-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import type { ActionFail } from "@/types/actions";
-import type {
-  IssuedKey,
-  KeyCreateInput,
-  KeyOptions,
-  KeyPauseInput,
-  KeyPreset,
-  KeyUpdateInput,
-  VirtualKeyView,
-} from "@/types/keys";
+import type { IssuedKey, KeyCreateInput, KeyOptions, KeyPauseInput, KeyPreset, KeyUpdateInput, VirtualKeyView } from "@/types/keys";
 import type { McpKeyAccess, McpKeyAccessChoice } from "@/types/mcp";
 import type { BudgetInput, BudgetResult } from "@/types/structure";
 import KeyDialog from "./key-dialog";

@@ -3,12 +3,87 @@ import { asRecord } from "@/lib/gateway/core";
 import type { Extraction, VectorFileError, ZipEntry } from "@/types/rag";
 
 const TEXT_EXTENSIONS = new Set([
-  "txt", "md", "markdown", "mdx", "rst", "adoc", "tex", "log", "csv", "tsv", "json", "jsonl", "ndjson",
-  "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "properties", "xml", "svg", "rtf",
-  "c", "h", "cc", "cpp", "hpp", "cs", "go", "java", "kt", "kts", "scala", "swift", "m", "rs", "rb", "php",
-  "py", "pyi", "r", "jl", "lua", "pl", "sh", "bash", "zsh", "ps1", "bat", "sql", "graphql", "proto",
-  "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "css", "scss", "less", "dart",
-  "ex", "exs", "erl", "hs", "clj", "fs", "vb", "groovy", "gradle", "tf", "hcl", "dockerfile", "makefile",
+  "txt",
+  "md",
+  "markdown",
+  "mdx",
+  "rst",
+  "adoc",
+  "tex",
+  "log",
+  "csv",
+  "tsv",
+  "json",
+  "jsonl",
+  "ndjson",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "env",
+  "properties",
+  "xml",
+  "svg",
+  "rtf",
+  "c",
+  "h",
+  "cc",
+  "cpp",
+  "hpp",
+  "cs",
+  "go",
+  "java",
+  "kt",
+  "kts",
+  "scala",
+  "swift",
+  "m",
+  "rs",
+  "rb",
+  "php",
+  "py",
+  "pyi",
+  "r",
+  "jl",
+  "lua",
+  "pl",
+  "sh",
+  "bash",
+  "zsh",
+  "ps1",
+  "bat",
+  "sql",
+  "graphql",
+  "proto",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "ts",
+  "mts",
+  "cts",
+  "tsx",
+  "vue",
+  "svelte",
+  "css",
+  "scss",
+  "less",
+  "dart",
+  "ex",
+  "exs",
+  "erl",
+  "hs",
+  "clj",
+  "fs",
+  "vb",
+  "groovy",
+  "gradle",
+  "tf",
+  "hcl",
+  "dockerfile",
+  "makefile",
 ]);
 const HTML_EXTENSIONS = new Set(["html", "htm", "xhtml"]);
 const IMAGE_TYPES: Record<string, string> = {
@@ -62,8 +137,27 @@ const GREATER_THAN = 0x3e;
 const SKIPPED_HTML_BLOCKS = ["script", "style", "noscript", "template", "svg"];
 const SKIPPED_HTML_BLOCK_INITIALS = new Set(SKIPPED_HTML_BLOCKS.map((name) => name.charCodeAt(0)));
 const BREAKING_HTML_TAGS = new Set([
-  "p", "div", "section", "article", "header", "footer", "li", "ul", "ol", "tr", "table",
-  "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dt", "dd",
+  "p",
+  "div",
+  "section",
+  "article",
+  "header",
+  "footer",
+  "li",
+  "ul",
+  "ol",
+  "tr",
+  "table",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "blockquote",
+  "pre",
+  "dt",
+  "dd",
 ]);
 const LONGEST_BREAKING_HTML_TAG = Math.max(...[...BREAKING_HTML_TAGS].map((name) => name.length));
 const WORD_RUNS: RunMarkup = { open: "<w:t", close: "</w:t>", tab: "<w:tab/>", breaks: ["<w:br", "<w:cr"], paragraphEnd: "</w:p>" };
@@ -119,7 +213,7 @@ function nextIndexOf(text: string, token: string): Search {
 function replaceMarkup(text: string, matchEnd: MatchEnd, replacement: string): string {
   const parts: string[] = [];
   let kept = 0;
-  for (let at = text.indexOf("<"); at !== -1; ) {
+  for (let at = text.indexOf("<"); at !== -1;) {
     const end = matchEnd(at);
     if (end === -1) {
       at = text.indexOf("<", at + 1);
@@ -241,7 +335,7 @@ function elementTexts(xml: string, open: string, close: string): string[] {
   const nextGreaterThan = nextIndexOf(xml, ">");
   const nextLessThan = nextIndexOf(xml, "<");
   const texts: string[] = [];
-  for (let at = xml.indexOf("<"); at !== -1; ) {
+  for (let at = xml.indexOf("<"); at !== -1;) {
     const element = elementTextAt(xml, at, open, close, nextGreaterThan, nextLessThan);
     if (element) texts.push(element.text);
     at = xml.indexOf("<", element ? element.end : at + 1);
@@ -263,7 +357,7 @@ function runText(xml: string, markup: RunMarkup): string {
   const nextGreaterThan = nextIndexOf(xml, ">");
   const nextLessThan = nextIndexOf(xml, "<");
   const out: string[] = [];
-  for (let at = xml.indexOf("<"); at !== -1; ) {
+  for (let at = xml.indexOf("<"); at !== -1;) {
     const element = elementTextAt(xml, at, markup.open, markup.close, nextGreaterThan, nextLessThan);
     if (element) {
       out.push(decodeEntities(element.text));
@@ -327,7 +421,7 @@ function pptxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
 
 function enclosedBodies(xml: string, open: string, close: string): string[] {
   const bodies: string[] = [];
-  for (let at = xml.indexOf(open); at !== -1; ) {
+  for (let at = xml.indexOf(open); at !== -1;) {
     const end = xml.indexOf(close, at + open.length);
     if (end === -1) break;
     bodies.push(xml.slice(at + open.length, end));
@@ -338,7 +432,7 @@ function enclosedBodies(xml: string, open: string, close: string): string[] {
 
 function attributedBodies(xml: string, open: string, close: string): { attributes: string; body: string }[] {
   const elements: { attributes: string; body: string }[] = [];
-  for (let at = xml.indexOf(open); at !== -1; ) {
+  for (let at = xml.indexOf(open); at !== -1;) {
     const afterName = at + open.length;
     if (isWordCode(xml.charCodeAt(afterName))) {
       at = xml.indexOf(open, at + 1);
@@ -394,7 +488,7 @@ function joinPath(base: string, href: string): string {
 }
 
 function* openingTags(xml: string, lowerName: string, lowerPrefix = ""): Generator<string> {
-  for (let at = xml.indexOf("<"); at !== -1; ) {
+  for (let at = xml.indexOf("<"); at !== -1;) {
     const nameStart = startsWithIgnoringAsciiCase(xml, at + 1, lowerPrefix) ? at + 1 + lowerPrefix.length : at + 1;
     const afterName = nameStart + lowerName.length;
     if (!startsWithIgnoringAsciiCase(xml, nameStart, lowerName) || isWordCode(xml.charCodeAt(afterName))) {
@@ -450,12 +544,7 @@ function epubText(bytes: Uint8Array): Extraction {
 function officeText(bytes: Uint8Array, extension: string): Extraction {
   if (!isZip(bytes)) return failure("invalid_file", `the .${extension} file is not a valid Office document`);
   const entries = zipEntries(bytes);
-  const text =
-    extension === "docx"
-      ? docxText(bytes, entries)
-      : extension === "pptx"
-        ? pptxText(bytes, entries)
-        : xlsxText(bytes, entries);
+  const text = extension === "docx" ? docxText(bytes, entries) : extension === "pptx" ? pptxText(bytes, entries) : xlsxText(bytes, entries);
   if (text === null) return failure("invalid_file", `the .${extension} file has no readable content`);
   return { kind: "text", text };
 }
@@ -495,7 +584,12 @@ export function extractDocument(input: { filename: string; contentType: string; 
   if (text === null) {
     return failure("unsupported_file", "the file is binary or not valid UTF-8 text");
   }
-  const known = TEXT_EXTENSIONS.has(extension) || HTML_EXTENSIONS.has(extension) || media.startsWith("text/") || media.includes("json") || media.includes("xml");
+  const known =
+    TEXT_EXTENSIONS.has(extension) ||
+    HTML_EXTENSIONS.has(extension) ||
+    media.startsWith("text/") ||
+    media.includes("json") ||
+    media.includes("xml");
   if (!known && extension && /[^\s\p{L}\p{N}\p{P}\p{S}]/u.test(text.slice(0, 2048).replace(/[\n\r\t]/g, ""))) {
     return failure("unsupported_file", `.${extension} files are not supported`);
   }

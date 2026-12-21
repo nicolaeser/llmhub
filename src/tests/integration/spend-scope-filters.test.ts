@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { countNewLogs, loadLogs } from "@/lib/gateway/request-logs/explorer";
@@ -7,7 +7,7 @@ import { loadUsage } from "@/lib/usage/dashboard";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -30,9 +30,7 @@ test("usage and log filters outside the caller's spend scope return nothing inst
       { orgId: "", teamId: "", keyId: uniqueName("key"), userId: platformUser.id, requests: 7 },
     ];
     const [homeSlice, awaySlice, platformSlice] = slices;
-    await db.orm.public.UsageDaily.createAndCount(
-      slices.map((slice) => ({ ...slice, day: today(), model, cost: String(slice.requests) })),
-    );
+    await db.orm.public.UsageDaily.createAndCount(slices.map((slice) => ({ ...slice, day: today(), model, cost: String(slice.requests) })));
     for (const { requests, ...tenant } of slices) {
       await db.orm.public.RequestLog.createAndCount(Array.from({ length: requests }, () => ({ ...tenant, model, status: 200 })));
       await db.orm.public.SpendEvent.create({ ...tenant, model, cost: "1" });
@@ -62,11 +60,7 @@ test("usage and log filters outside the caller's spend scope return nothing inst
     assert.equal(foreignLogs.requestTotal, 0);
     assert.equal(foreignLogs.spendTotal, 0);
     assert.equal(
-      (
-        await runAsPrincipal(ownOnly, () =>
-          countNewLogs({ since: new Date(0).toISOString(), filters: { model, userId: other.id } }),
-        )
-      ).count,
+      (await runAsPrincipal(ownOnly, () => countNewLogs({ since: new Date(0).toISOString(), filters: { model, userId: other.id } }))).count,
       0,
     );
     assert.equal((await logsAs(ownOnly, { userId: platformUser.id })).requestTotal, platformSlice.requests);

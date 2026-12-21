@@ -18,13 +18,7 @@ export const ANTIGRAVITY_REDIRECT_URI = "http://localhost:51121/oauth-callback";
 export const ANTIGRAVITY_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
 export const ANTIGRAVITY_CONTROL_URL = "https://cloudcode-pa.googleapis.com";
 export const ANTIGRAVITY_STREAM_PATH = "/v1internal:streamGenerateContent?alt=sse";
-export const ANTIGRAVITY_SCOPE = [
-  "cloud-platform",
-  "userinfo.email",
-  "userinfo.profile",
-  "cclog",
-  "experimentsandconfigs",
-]
+export const ANTIGRAVITY_SCOPE = ["cloud-platform", "userinfo.email", "userinfo.profile", "cclog", "experimentsandconfigs"]
   .map((scope) => `https://www.googleapis.com/auth/${scope}`)
   .join(" ");
 
@@ -80,10 +74,7 @@ function mergeSchemas(base: JsonMap, extra: JsonMap): JsonMap {
   const merged: JsonMap = { ...base, ...extra };
   const properties = { ...(asRecord(base.properties) ?? {}), ...(asRecord(extra.properties) ?? {}) };
   if (Object.keys(properties).length) merged.properties = properties;
-  const required = [
-    ...(Array.isArray(base.required) ? base.required : []),
-    ...(Array.isArray(extra.required) ? extra.required : []),
-  ];
+  const required = [...(Array.isArray(base.required) ? base.required : []), ...(Array.isArray(extra.required) ? extra.required : [])];
   if (required.length) merged.required = [...new Set(required)];
   return merged;
 }
@@ -103,10 +94,9 @@ function cleanSchema(value: unknown, defs: JsonMap, depth: number): JsonMap {
   for (const part of Array.isArray(node.allOf) ? node.allOf : []) {
     node = mergeSchemas(node, resolveRefs(asRecord(part) ?? {}, defs));
   }
-  const variants = [
-    ...(Array.isArray(node.anyOf) ? node.anyOf : []),
-    ...(Array.isArray(node.oneOf) ? node.oneOf : []),
-  ].filter((variant) => asRecord(variant)?.type !== "null");
+  const variants = [...(Array.isArray(node.anyOf) ? node.anyOf : []), ...(Array.isArray(node.oneOf) ? node.oneOf : [])].filter(
+    (variant) => asRecord(variant)?.type !== "null",
+  );
   if (variants.length) {
     node = mergeSchemas(resolveRefs(asRecord(variants[0]) ?? {}, defs), without(node, "anyOf", "oneOf", "allOf"));
   }
@@ -341,9 +331,7 @@ export function refusesInstructions(err: unknown): boolean {
 
 export function chatToAntigravity(body: JsonMap, options: AntigravityOptions = {}): JsonMap {
   const model = asString(body.model);
-  const messages = (Array.isArray(body.messages) ? body.messages : [])
-    .map(asRecord)
-    .filter((message): message is JsonMap => message !== null);
+  const messages = (Array.isArray(body.messages) ? body.messages : []).map(asRecord).filter((message): message is JsonMap => message !== null);
   const system = messages
     .filter((message) => INSTRUCTION_ROLES.has(asString(message.role)))
     .map((message) => instructionText(message.content).trim())
@@ -470,7 +458,8 @@ export class AntigravitySseTranslator implements ChatSseTranslator {
   }
 
   private finish(reason: string): string {
-    const finish = this.tools > 0 ? "tool_calls" : reason === "MAX_TOKENS" ? "length" : CONTENT_FILTER_REASONS.has(reason) ? "content_filter" : "stop";
+    const finish =
+      this.tools > 0 ? "tool_calls" : reason === "MAX_TOKENS" ? "length" : CONTENT_FILTER_REASONS.has(reason) ? "content_filter" : "stop";
     return this.chunk({}, finish, antigravityUsage(this.usage));
   }
 

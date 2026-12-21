@@ -113,9 +113,7 @@ function ServerPicker({
                   </Checkbox.Control>
                   <span className="min-w-0">
                     <Label className="break-words">{server.name}</Label>
-                    <span className="block text-xs text-muted">
-                      {t("ceiling", { level: ceiling, count: server.toolCount })}
-                    </span>
+                    <span className="block text-xs text-muted">{t("ceiling", { level: ceiling, count: server.toolCount })}</span>
                   </span>
                 </Checkbox.Content>
               </Checkbox>
@@ -143,9 +141,7 @@ function ServerPicker({
                           <ListBox.Item key={level} id={level} textValue={label}>
                             <div className="flex min-w-0 flex-col">
                               <span>{label}</span>
-                              {level === "inherit" ? null : (
-                                <span className="text-xs text-muted">{tQuick("levelHint", { level })}</span>
-                              )}
+                              {level === "inherit" ? null : <span className="text-xs text-muted">{tQuick("levelHint", { level })}</span>}
                             </div>
                             <ListBox.ItemIndicator />
                           </ListBox.Item>
@@ -218,7 +214,8 @@ export default function TokenCreateDialog({
   const grantsAnything = selected.length > 0 || pickedBases.length > 0 || pickedSystem.length > 0;
   const levelsValid = selected.every(([serverId, access]) => withinCeiling(access, byId.get(serverId)));
   const nothingToGrant = servers !== null && servers.length === 0 && !offersKnowledge && !offersSystem;
-  const accessValid = name.trim().length > 0 && servers !== null && !nothingToGrant && levelsValid && (selected.length > 0 || offersKnowledge || offersSystem);
+  const accessValid =
+    name.trim().length > 0 && servers !== null && !nothingToGrant && levelsValid && (selected.length > 0 || offersKnowledge || offersSystem);
   const extrasValid = grantsAnything && levelsValid && invalidIps(ips).length === 0;
   const owner = targets.find((option) => tokenTargetKey(option.target) === currentKey);
 

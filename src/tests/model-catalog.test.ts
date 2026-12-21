@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   activationEntries,
   activeProviderEntries,
@@ -181,22 +181,20 @@ test("routes, manual choices, and former routes keep their alias", () => {
 
 test("own servers join a trusted model's alias but are never turned on automatically", () => {
   const result = plan({
-    providers: [
-      provider("anthropic", "anthropic", ["claude-opus-5-5"]),
-      provider("local", "openai_compat", ["claude-opus-5-5"]),
-    ],
+    providers: [provider("anthropic", "anthropic", ["claude-opus-5-5"]), provider("local", "openai_compat", ["claude-opus-5-5"])],
     groups: [group("claude-opus-5-5", { vendor: "anthropic", autoRoutes: true })],
   });
   const local = result.get("local", "claude-opus-5-5")!;
   assert.equal(local.alias, "claude-opus-5-5");
   assert.equal(local.trusted, false);
   assert.deepEqual(
-    autoRouteEntries(result.entries, [group("claude-opus-5-5", { autoRoutes: true })], routing).map(
-      (entry) => entry.providerId,
-    ),
+    autoRouteEntries(result.entries, [group("claude-opus-5-5", { autoRoutes: true })], routing).map((entry) => entry.providerId),
     ["anthropic"],
   );
-  assert.deepEqual(activationEntries(result.entries, 0.9).map((entry) => entry.providerId), ["anthropic"]);
+  assert.deepEqual(
+    activationEntries(result.entries, 0.9).map((entry) => entry.providerId),
+    ["anthropic"],
+  );
   const alone = plan({ providers: [provider("a", "openai_compat", ["llama3"]), provider("b", "openai_compat", ["llama3"])] });
   assert.equal(activationEntries(alone.entries, 0.9).length, 2);
 });
@@ -219,12 +217,13 @@ test("disabled providers stay out of activation and automatic routing", () => {
 
 test("providers that add new models turned off store them disabled the first time only", () => {
   const groups = [group("gpt-4o", { vendor: "openai", autoRoutes: true })];
-  const providers = (newModels: NewModelMode) => [
-    provider("router", "openrouter", ["openai/gpt-4o", "openai/gpt-4o-mini"], newModels),
-  ];
+  const providers = (newModels: NewModelMode) => [provider("router", "openrouter", ["openai/gpt-4o", "openai/gpt-4o-mini"], newModels)];
   const routes = [{ providerId: "router", model: "openai/gpt-4o-mini", groupAlias: "gpt-4o-mini" }];
   const automatic = plan({ providers: providers("auto"), groups, routes });
-  assert.deepEqual(autoRouteEntries(automatic.entries, groups, routing).map((entry) => entry.upstreamId), ["openai/gpt-4o"]);
+  assert.deepEqual(
+    autoRouteEntries(automatic.entries, groups, routing).map((entry) => entry.upstreamId),
+    ["openai/gpt-4o"],
+  );
 
   const first = plan({ providers: providers("disabled"), groups, routes });
   const entry = first.get("router", "openai/gpt-4o")!;
@@ -361,17 +360,17 @@ test("Jev endpoints default to OpenRouter, follow the provider URL rules, and ch
 test("aliases inherit the global automatic routing default unless they set their own", () => {
   const result = plan({
     providers: [provider("router", "openrouter", ["openai/gpt-4o", "anthropic/claude-sonnet-4.5", "x-ai/grok-4"])],
-    groups: [
-      group("gpt-4o"),
-      group("claude-sonnet-4-5", { autoRoutes: false }),
-      group("grok-4", { autoRoutes: true }),
-    ],
+    groups: [group("gpt-4o"), group("claude-sonnet-4-5", { autoRoutes: false }), group("grok-4", { autoRoutes: true })],
   });
   const routed = (autoRoutes: boolean) =>
-    autoRouteEntries(result.entries, [group("gpt-4o"), group("claude-sonnet-4-5", { autoRoutes: false }), group("grok-4", { autoRoutes: true })], {
-      autoRoutes,
-      minConfidence: 0.9,
-    })
+    autoRouteEntries(
+      result.entries,
+      [group("gpt-4o"), group("claude-sonnet-4-5", { autoRoutes: false }), group("grok-4", { autoRoutes: true })],
+      {
+        autoRoutes,
+        minConfidence: 0.9,
+      },
+    )
       .map((entry) => entry.alias)
       .sort();
   assert.deepEqual(routed(true), ["gpt-4o", "grok-4"]);
@@ -414,10 +413,7 @@ test("tags split off as variants of the base model and never merge into it", () 
   assert.equal(result.get("together", "meta-llama/llama-3.3-70b-instruct-free")?.alias, "llama-3.3-70b-instruct:free");
 
   const merged = plan({
-    providers: [
-      provider("router", "openrouter", ["openai/gpt-4o:free"]),
-      provider("eu", "openrouter_eu", ["openai/gpt-4o:free"]),
-    ],
+    providers: [provider("router", "openrouter", ["openai/gpt-4o:free"]), provider("eu", "openrouter_eu", ["openai/gpt-4o:free"])],
     groups: [group("gpt-4o", { vendor: "openai", autoRoutes: true }), group("gpt-4o:free", { vendor: "openai" })],
   });
   assert.equal(merged.get("router", "openai/gpt-4o:free")?.alias, "gpt-4o:free");
@@ -493,10 +489,7 @@ test("Jev candidates come from shared name tokens and the closest matches are as
 
 test("an account of one vendor never joins another vendor's model, whatever names its hub lists", () => {
   const result = plan({
-    providers: [
-      provider("shared", "claude", ["gpt-5.6", "claude-sonnet-5-5"], "active"),
-      provider("own", "codex", ["gpt-5.6"]),
-    ],
+    providers: [provider("shared", "claude", ["gpt-5.6", "claude-sonnet-5-5"], "active"), provider("own", "codex", ["gpt-5.6"])],
     groups: [group("gpt-5.6", { vendor: "openai" }), group("claude-sonnet-5-5", { vendor: "anthropic" })],
   });
   assert.equal(result.get("own", "gpt-5.6")?.alias, "gpt-5.6");

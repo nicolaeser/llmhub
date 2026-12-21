@@ -2,7 +2,7 @@ import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { toCsv } from "@/lib/export/csv";
@@ -61,18 +61,12 @@ async function exportAs(permissions: Permission[], query: string): Promise<Respo
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { GET } = await import("@/app/internal-api/usage/chargeback/route");
   recordedDb.reset();
-  return runAsPrincipal(principal(permissions), () =>
-    GET(new NextRequest(`http://hub.local/internal-api/usage/chargeback${query}`)),
-  );
+  return runAsPrincipal(principal(permissions), () => GET(new NextRequest(`http://hub.local/internal-api/usage/chargeback${query}`)));
 }
 
 test("chargeback CSV lives under internal-api, not the management API", () => {
   assert.equal(existsSync(route), true);
-  assert.equal(
-    existsSync(misplaced),
-    false,
-    "chargeback must live under src/app/internal-api not src/app/api/mgmt",
-  );
+  assert.equal(existsSync(misplaced), false, "chargeback must live under src/app/internal-api not src/app/api/mgmt");
 });
 
 test("the chargeback export downloads the caller's filtered usage as a CSV attachment", async () => {
@@ -115,9 +109,6 @@ test("toCsv writes a chargeback row", () => {
       completion_tokens: 5,
     },
   ]);
-  assert.match(
-    csv,
-    /^org_id,team_id,project_id,key_id,user_id,model,spend,prompt_tokens,completion_tokens\n/,
-  );
+  assert.match(csv, /^org_id,team_id,project_id,key_id,user_id,model,spend,prompt_tokens,completion_tokens\n/);
   assert.match(csv, /o1,t1,p1,k1,u1,gpt,1\.5,10,5\n/);
 });

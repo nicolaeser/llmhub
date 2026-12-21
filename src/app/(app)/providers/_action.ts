@@ -43,12 +43,7 @@ import {
   setConnectLinkLogging,
   syncConnectLinkNow,
 } from "@/lib/connect/links";
-import {
-  createConnectShare,
-  deleteConnectShare,
-  renewConnectShareToken,
-  updateConnectShare,
-} from "@/lib/connect/shares";
+import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
 import { createSubAddLink, deleteSubAddLink, loadSubAddLinks } from "@/lib/providers/sub-add-links";
 
 export async function loadProvidersAction(...args: Parameters<typeof loadProviderConsole>) {

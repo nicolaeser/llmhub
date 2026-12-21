@@ -1,7 +1,7 @@
 import "server-only";
-import { Agent, buildConnector } from "undici";
 import { env } from "@/lib/env";
 import { jevEndpointFor } from "@/lib/gateway/catalog/jev-source";
+import { egressFetch, unguardedFetch, type EgressPolicy } from "@/lib/http/egress";
 import { screenedLookup } from "@/lib/http/outbound-guard";
 import { readLimitedText } from "@/lib/mcp/sse";
 import { addressAllowed, checkServerUrl } from "@/lib/mcp/url-guard";
@@ -60,31 +60,23 @@ function hostAllowed(hostname: string, internal: boolean): boolean {
   return URL.canParse(`https://${host}`) && checkServerUrl(`https://${host}`, internal).ok;
 }
 
-function jevConnector(internal: boolean): buildConnector.connector {
-  const connect = buildConnector({
-    lookup: screenedLookup(
-      (address) => addressAllowed(address, internal),
-      (hostname) => new JevTargetBlocked(hostname),
-    ),
-  });
-  return (target, callback) => {
-    if (!hostAllowed(target.hostname, internal)) {
-      callback(new JevTargetBlocked(target.hostname), null);
-      return;
-    }
-    return connect(target, callback);
-  };
-}
+const policies = new Map<boolean, EgressPolicy>();
 
-const dispatchers = new Map<boolean, Agent>();
-
-function jevDispatcher(internal: boolean): Agent {
-  let agent = dispatchers.get(internal);
-  if (!agent) {
-    agent = new Agent({ connect: jevConnector(internal) });
-    dispatchers.set(internal, agent);
+function jevPolicy(internal: boolean): EgressPolicy {
+  let policy = policies.get(internal);
+  if (!policy) {
+    policy = {
+      name: internal ? "jev-internal" : "jev-public",
+      hostAllowed: (hostname) => hostAllowed(hostname, internal),
+      lookup: screenedLookup(
+        (address) => addressAllowed(address, internal),
+        (hostname) => new JevTargetBlocked(hostname),
+      ),
+      refused: (hostname) => new JevTargetBlocked(hostname),
+    };
+    policies.set(internal, policy);
   }
-  return agent;
+  return policy;
 }
 
 export function jevEndpointTarget(settings: JevSettings): JevEndpointTarget {
@@ -152,14 +144,13 @@ export async function postJevEndpoint(target: JevEndpointTarget, body: unknown, 
   for (let hop = 0; ; hop += 1) {
     let res: Response;
     try {
-      res = await fetch(url.toString(), {
+      res = await egressFetch(unguardedFetch(), jevPolicy(target.internal), url.toString(), {
         method: "POST",
         headers,
         body: payload,
         signal,
         redirect: "manual",
-        dispatcher: jevDispatcher(target.internal),
-      } as RequestInit);
+      });
     } catch (err) {
       const code = jevTransportCode(err);
       if (code === "JEV_URL_BLOCKED") logger.warn("catalog.jev_blocked", { host: url.hostname, protocol: url.protocol });

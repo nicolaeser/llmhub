@@ -15,11 +15,11 @@ export const GET = managementRoute(PERMISSIONS.TENANCY_READ, async () => {
 export const POST = managementRoute(PERMISSIONS.TENANCY_MANAGE, async ({ req }) => {
   const body = await readBody(req, teamCreateSchema);
   const structure = await saveTeam({
-      alias: body.alias,
-      orgId: body.org_id,
-      rpm: body.rpm_limit,
-      tpm: body.tpm_limit,
-    });
+    alias: body.alias,
+    orgId: body.org_id,
+    rpm: body.rpm_limit,
+    tpm: body.tpm_limit,
+  });
   const teams = structure.teams.filter((team) => team.orgId === body.org_id);
   return respond(serializeTeam(byAlias(teams, body.alias, "team"), structure), 201);
 });

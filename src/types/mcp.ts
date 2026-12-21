@@ -808,9 +808,7 @@ export type McpLoopLimits = {
   deadline: number;
 };
 
-export type McpUrlVerdict =
-  | { ok: true; url: URL }
-  | { ok: false; code: "MCP_URL_INVALID" | "MCP_URL_INSECURE" | "MCP_URL_BLOCKED" };
+export type McpUrlVerdict = { ok: true; url: URL } | { ok: false; code: "MCP_URL_INVALID" | "MCP_URL_INSECURE" | "MCP_URL_BLOCKED" };
 
 export type McpLoopContext = {
   principal: Principal;
@@ -983,10 +981,7 @@ export type McpCompanyServers = {
   canInstall: boolean;
 };
 
-export type McpEndpointScope =
-  | { kind: "server"; serverId: string; instance?: string }
-  | { kind: "kb"; storeId?: string }
-  | { kind: "system" };
+export type McpEndpointScope = { kind: "server"; serverId: string; instance?: string } | { kind: "kb"; storeId?: string } | { kind: "system" };
 
 type McpAccessKeyKind = Exclude<KeyKind, "api">;
 
@@ -1229,10 +1224,7 @@ export type McpCredentialModeChange = {
   credentialFallback: McpCredentialFallback;
 };
 
-export type McpCredentialTestTarget =
-  | { kind: "server" }
-  | { kind: "installation"; orgId: string }
-  | { kind: "personal" };
+export type McpCredentialTestTarget = { kind: "server" } | { kind: "installation"; orgId: string } | { kind: "personal" };
 
 export type McpCredentialTestResult = McpProbeResult & {
   target: McpCredentialTestTarget["kind"];

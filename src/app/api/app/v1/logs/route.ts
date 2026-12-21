@@ -5,7 +5,6 @@ import { logListQuerySchema } from "@/schemas/app/logs";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute(
-  { permission: PERMISSIONS.SPEND_READ, query: logListQuerySchema },
-  ({ query: { page, pageSize, ...filters } }) => loadLogs({ page, pageSize, filters }),
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: logListQuerySchema }, ({ query: { page, pageSize, ...filters } }) =>
+  loadLogs({ page, pageSize, filters }),
 );

@@ -6,13 +6,7 @@ import { labelRecord, labelsOf } from "@/lib/usage/labels";
 import { textList } from "@/lib/utils/lists";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { Row } from "@/lib/db/types";
-import type {
-  ArchiveDataset,
-  ArchiveDayRange,
-  ArchiveReadOptions,
-  ArchiveRecord,
-  ArchiveSource,
-} from "@/types/archive";
+import type { ArchiveDataset, ArchiveDayRange, ArchiveReadOptions, ArchiveRecord, ArchiveSource } from "@/types/archive";
 
 const PAGE_SIZE = 1_000;
 const CONTENT_PAGE_SIZE = 200;
@@ -28,9 +22,7 @@ function span(fns: Logic, at: TimeField, range: ArchiveDayRange) {
 }
 
 function page(fns: Logic, at: TimeField, id: IdField, range: ArchiveDayRange, after: Cursor | null) {
-  return after
-    ? fns.and(span(fns, at, range), fns.or(at.gt(after.at), fns.and(at.eq(after.at), id.gt(after.id))))
-    : span(fns, at, range);
+  return after ? fns.and(span(fns, at, range), fns.or(at.gt(after.at), fns.and(at.eq(after.at), id.gt(after.id)))) : span(fns, at, range);
 }
 
 function decimalText(value: string): string {
@@ -104,18 +96,18 @@ export function requestRecord(row: RequestRow, content: ContentRow | undefined):
     guardrail_input: textList(row.guardInput),
     guardrail_output: textList(row.guardOutput),
     content_skip: row.contentSkip,
-    ...(content
-      ? { request: content.request ?? null, response: content.response ?? null, content_truncated: content.truncated }
-      : {}),
+    ...(content ? { request: content.request ?? null, response: content.response ?? null, content_truncated: content.truncated } : {}),
   };
 }
 
 const requests: ArchiveSource = {
   dataset: "requests",
   oldest: async () =>
-    (await db.orm.public.RequestLog.orderBy((row) => row.createdAt.asc())
-      .select("createdAt")
-      .first())?.createdAt ?? null,
+    (
+      await db.orm.public.RequestLog.orderBy((row) => row.createdAt.asc())
+        .select("createdAt")
+        .first()
+    )?.createdAt ?? null,
   count: async (range) =>
     (
       await db.orm.public.RequestLog.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
@@ -150,9 +142,11 @@ const requests: ArchiveSource = {
 const audit: ArchiveSource = {
   dataset: "audit",
   oldest: async () =>
-    (await db.orm.public.GatewayAuditLog.orderBy((row) => row.createdAt.asc())
-      .select("createdAt")
-      .first())?.createdAt ?? null,
+    (
+      await db.orm.public.GatewayAuditLog.orderBy((row) => row.createdAt.asc())
+        .select("createdAt")
+        .first()
+    )?.createdAt ?? null,
   count: async (range) =>
     (
       await db.orm.public.GatewayAuditLog.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
@@ -191,9 +185,11 @@ const audit: ArchiveSource = {
 const security: ArchiveSource = {
   dataset: "security",
   oldest: async () =>
-    (await db.orm.public.UserSecurityEvent.orderBy((row) => row.createdAt.asc())
-      .select("createdAt")
-      .first())?.createdAt ?? null,
+    (
+      await db.orm.public.UserSecurityEvent.orderBy((row) => row.createdAt.asc())
+        .select("createdAt")
+        .first()
+    )?.createdAt ?? null,
   count: async (range) =>
     (
       await db.orm.public.UserSecurityEvent.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
@@ -230,9 +226,11 @@ const security: ArchiveSource = {
 const tools: ArchiveSource = {
   dataset: "tools",
   oldest: async () =>
-    (await db.orm.public.ToolExecution.orderBy((row) => row.startedAt.asc())
-      .select("startedAt")
-      .first())?.startedAt ?? null,
+    (
+      await db.orm.public.ToolExecution.orderBy((row) => row.startedAt.asc())
+        .select("startedAt")
+        .first()
+    )?.startedAt ?? null,
   count: async (range) =>
     (
       await db.orm.public.ToolExecution.where((row, { fns }) => span(fns, row.startedAt, range)).aggregate((aggregate) => ({

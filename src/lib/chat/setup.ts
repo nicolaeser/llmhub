@@ -7,12 +7,7 @@ import { routable } from "@/lib/gateway/routing/route-pool";
 import { apiModelChoices } from "@/lib/models/aliases";
 import { chatChoices } from "@/lib/models/model-role";
 import { requireChat } from "@/lib/chat/access";
-import {
-  CHAT_ACCEPTED_TYPES,
-  CHAT_MAX_ATTACHMENT_BYTES,
-  CHAT_MAX_ATTACHMENTS,
-  CHAT_MAX_MESSAGE_CHARS,
-} from "@/lib/chat/constants";
+import { CHAT_ACCEPTED_TYPES, CHAT_MAX_ATTACHMENT_BYTES, CHAT_MAX_ATTACHMENTS, CHAT_MAX_MESSAGE_CHARS } from "@/lib/chat/constants";
 import { chatKnowledgeList } from "@/lib/chat/knowledge";
 import { chatModelCapabilities, knownModelLimit } from "@/lib/chat/model-capabilities";
 import { chatServerGrants, kindOf, listedTools, type ChatServerGrants } from "@/lib/chat/toolset";

@@ -62,11 +62,7 @@ export async function appConfirmEnrollment(input: {
   return { recoveryCodes: confirmed.recoveryCodes, next: stepOf(confirmed.next, transport) };
 }
 
-export async function appCompletePasswordChange(input: {
-  challengeToken: string;
-  password: string;
-  device: AppDevice;
-}): Promise<AppSignInStep> {
+export async function appCompletePasswordChange(input: { challengeToken: string; password: string; device: AppDevice }): Promise<AppSignInStep> {
   const transport = appSignIn({ challengeToken: input.challengeToken, device: input.device });
   return stepOf(await completePasswordChange({ password: input.password }, transport), transport);
 }

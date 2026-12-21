@@ -7,6 +7,4 @@ export const dynamic = "force-dynamic";
 
 const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
-export const POST = appRoute({ permission: MANAGER, platformOnly: true, body: mediaServerBodySchema }, ({ body }) =>
-  createMediaMcpServer(body),
-);
+export const POST = appRoute({ permission: MANAGER, platformOnly: true, body: mediaServerBodySchema }, ({ body }) => createMediaMcpServer(body));

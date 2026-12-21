@@ -94,8 +94,7 @@ export const PERMISSIONS = {
 
 export const roleTemplateKeys = ["admin", "operator", "finance", "viewer"] as const satisfies readonly RoleTemplateKey[];
 
-const template = (list: readonly Permission[]): readonly Permission[] =>
-  permissions.filter((permission) => list.includes(permission));
+const template = (list: readonly Permission[]): readonly Permission[] => permissions.filter((permission) => list.includes(permission));
 
 export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission[]>> = {
   admin: template(permissions),
@@ -189,11 +188,7 @@ export function sortPermissions(list: readonly Permission[]): Permission[] {
   return permissions.filter((permission) => set.has(permission));
 }
 
-export function effectivePermissions(input: {
-  isOwner: boolean;
-  rolePermissions: unknown;
-  orgId: string | null;
-}): Permission[] {
+export function effectivePermissions(input: { isOwner: boolean; rolePermissions: unknown; orgId: string | null }): Permission[] {
   if (input.isOwner) return [...permissions];
   const granted = permissionList(input.rolePermissions);
   if (!input.orgId) return granted;
@@ -203,19 +198,12 @@ export function effectivePermissions(input: {
 
 export const OWNER_ACCESS_KEY = "owner";
 
-export function accessKey(input: {
-  isOwner: boolean;
-  orgId: string | null;
-  permissions: readonly Permission[];
-}): string {
+export function accessKey(input: { isOwner: boolean; orgId: string | null; permissions: readonly Permission[] }): string {
   if (input.isOwner) return OWNER_ACCESS_KEY;
   return `${input.orgId ?? ""}|${sortPermissions(input.permissions).join(",")}`;
 }
 
-export function isSubset(
-  subset: readonly Permission[],
-  superset: readonly Permission[],
-): boolean {
+export function isSubset(subset: readonly Permission[], superset: readonly Permission[]): boolean {
   const set = new Set(superset);
   return subset.every((permission) => set.has(permission));
 }

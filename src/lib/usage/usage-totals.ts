@@ -194,12 +194,36 @@ export async function usageNames(rows: UsageSlice[]): Promise<Record<string, str
   const keyIds = ids((row) => row.keyId);
   const userIds = ids((row) => row.userId);
   const [orgs, teams, projects, members, keys, users] = await Promise.all([
-    orgIds.length ? db.orm.public.Organization.where((row) => row.id.in(orgIds)).select("id", "alias").all() : [],
-    teamIds.length ? db.orm.public.Team.where((row) => row.id.in(teamIds)).select("id", "alias").all() : [],
-    projectIds.length ? db.orm.public.Project.where((row) => row.id.in(projectIds)).select("id", "alias").all() : [],
-    memberIds.length ? db.orm.public.Member.where((row) => row.id.in(memberIds)).select("id", "name").all() : [],
-    keyIds.length ? db.orm.public.VirtualKey.where((row) => row.id.in(keyIds)).select("id", "keyAlias", "prefix").all() : [],
-    userIds.length ? db.orm.public.User.where((row) => row.id.in(userIds)).select("id", "username").all() : [],
+    orgIds.length
+      ? db.orm.public.Organization.where((row) => row.id.in(orgIds))
+          .select("id", "alias")
+          .all()
+      : [],
+    teamIds.length
+      ? db.orm.public.Team.where((row) => row.id.in(teamIds))
+          .select("id", "alias")
+          .all()
+      : [],
+    projectIds.length
+      ? db.orm.public.Project.where((row) => row.id.in(projectIds))
+          .select("id", "alias")
+          .all()
+      : [],
+    memberIds.length
+      ? db.orm.public.Member.where((row) => row.id.in(memberIds))
+          .select("id", "name")
+          .all()
+      : [],
+    keyIds.length
+      ? db.orm.public.VirtualKey.where((row) => row.id.in(keyIds))
+          .select("id", "keyAlias", "prefix")
+          .all()
+      : [],
+    userIds.length
+      ? db.orm.public.User.where((row) => row.id.in(userIds))
+          .select("id", "username")
+          .all()
+      : [],
   ]);
   return Object.fromEntries([
     ...orgs.map((row) => [row.id, row.alias]),

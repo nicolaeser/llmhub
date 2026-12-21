@@ -155,10 +155,7 @@ export type IngestSnapshot =
   | { kind: "user"; userId: string; orgId: string; actor: string }
   | { kind: "store"; storeId: string; orgId: string; actor: string };
 
-export type Extraction =
-  | { kind: "text"; text: string }
-  | { kind: "ocr"; document: JsonMap }
-  | { kind: "error"; error: VectorFileError };
+export type Extraction = { kind: "text"; text: string } | { kind: "ocr"; document: JsonMap } | { kind: "error"; error: VectorFileError };
 
 export type ZipEntry = {
   name: string;

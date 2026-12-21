@@ -182,10 +182,7 @@ export default function AccountDetailsDialog({
                           <span className="text-xs text-muted">
                             {t("limits.updated", {
                               source: updatedFromTraffic(limits) ? "traffic" : "poll",
-                              when: format.relativeTime(
-                                new Date(Math.min(limitsUpdatedAt(limits), now.getTime())),
-                                now,
-                              ),
+                              when: format.relativeTime(new Date(Math.min(limitsUpdatedAt(limits), now.getTime())), now),
                             })}
                           </span>
                         ) : null}
@@ -199,9 +196,7 @@ export default function AccountDetailsDialog({
                             isDisabled={account.held}
                             onPress={() => onRefresh(row.id)}
                           >
-                            {({ isPending }) =>
-                              isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={14} aria-hidden />
-                            }
+                            {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={14} aria-hidden />)}
                           </Button>
                         ) : null}
                       </div>
@@ -275,12 +270,7 @@ export default function AccountDetailsDialog({
                   {limits?.resetCredits ? (
                     <>
                       <Separator />
-                      <BankedResets
-                        row={row}
-                        credits={limits.resetCredits}
-                        canManage={canManage}
-                        onItem={onItem}
-                      />
+                      <BankedResets row={row} credits={limits.resetCredits} canManage={canManage} onItem={onItem} />
                     </>
                   ) : null}
 
@@ -289,20 +279,13 @@ export default function AccountDetailsDialog({
                     <div className="min-w-0 space-y-1">
                       <dt className="text-xs text-muted">{tProviders("dataHandling.title")}</dt>
                       <dd>
-                        <PolicyChips
-                          policy={row.policy}
-                          fallback={<span className="text-sm text-foreground">{tCommon("none")}</span>}
-                        />
+                        <PolicyChips policy={row.policy} fallback={<span className="text-sm text-foreground">{tCommon("none")}</span>} />
                       </dd>
                     </div>
                     <div className="min-w-0 space-y-1">
                       <dt className="text-xs text-muted">{t("columns.access")}</dt>
                       <dd className="flex min-w-0 items-center gap-1.5 text-sm text-foreground">
-                        <Users
-                          size={14}
-                          aria-hidden
-                          className={account.restricted ? "shrink-0 text-warning" : "shrink-0 text-muted"}
-                        />
+                        <Users size={14} aria-hidden className={account.restricted ? "shrink-0 text-warning" : "shrink-0 text-muted"} />
                         {t("access.summary", { restricted: String(account.restricted), count: account.assignments })}
                       </dd>
                     </div>

@@ -255,7 +255,9 @@ async function viewerCredentials(serverId: string, userId: string): Promise<Map<
 }
 
 async function serverFor(serverId: string, company: string | null) {
-  const query = db.orm.public.McpServer.where({ id: serverId }).select(...SERVER_FIELDS).include("oauthLogin", (login) => login.select("status"));
+  const query = db.orm.public.McpServer.where({ id: serverId })
+    .select(...SERVER_FIELDS)
+    .include("oauthLogin", (login) => login.select("status"));
   const row = await (company ? query.where(visibleToCompany(company)) : query).first();
   if (!row) throw new Error("NOT_FOUND");
   return row;
@@ -274,7 +276,8 @@ function assertInstanceServer(server: ServerRow, orgId: string | null): void {
 export async function requireInstanceEditor(): Promise<AuthenticatedSession> {
   const session = await requireActor();
   const capabilities = mcpCapabilities(session);
-  if (!capabilities.managePlatform && !capabilities.setupCompany.all && !capabilities.setupCompany.orgIds.length) throw new AuthError("FORBIDDEN");
+  if (!capabilities.managePlatform && !capabilities.setupCompany.all && !capabilities.setupCompany.orgIds.length)
+    throw new AuthError("FORBIDDEN");
   return session;
 }
 

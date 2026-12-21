@@ -36,15 +36,19 @@ const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
 const SCHEMA_TYPES = new Set(["string", "integer", "number", "boolean", "array", "object", "null"]);
 const SPEC_NAME = /(?:openapi|swagger|api[-_]?docs?|api[-_]?spec|api[-_]?schema|apidoc|redoc|asyncapi|spec)[^/]*\.(?:json|ya?ml)$/i;
 const SPEC_PATH = /(?:^|\/)(?:openapi|swagger|api-docs|v[23]\/api-docs)(?:\.(?:json|ya?ml))?$/i;
-const FORMAT_FILE = /(?:\.postman_collection(?:\.json)?|postman[^/]*(?:\/[^/]+)?\.json|openrpc[^/]*\.(?:json|ya?ml)|insomnia[^/]*\.(?:json|ya?ml)|\.(?:graphqls?|gql)|(?:graphql|introspection)[^/]*\.json)$/i;
+const FORMAT_FILE =
+  /(?:\.postman_collection(?:\.json)?|postman[^/]*(?:\/[^/]+)?\.json|openrpc[^/]*\.(?:json|ya?ml)|insomnia[^/]*\.(?:json|ya?ml)|\.(?:graphqls?|gql)|(?:graphql|introspection)[^/]*\.json)$/i;
 const FORMAT_PATH = /\/\$metadata$/;
 const SPEC_STRING = /["'`]([^"'`\s<>(){}]{2,400})["'`]/g;
-const ASSIGNMENT = /(?:\b(?:var|let|const)\s+[A-Za-z_$][\w$]*|(?:window|self|globalThis)\.[A-Za-z_$][\w$]*|\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?=[[{])|JSON\.parse\(\s*(?=["'`])/g;
+const ASSIGNMENT =
+  /(?:\b(?:var|let|const)\s+[A-Za-z_$][\w$]*|(?:window|self|globalThis)\.[A-Za-z_$][\w$]*|\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?=[[{])|JSON\.parse\(\s*(?=["'`])/g;
 const SPEC_KEYWORDS = /"(?:openapi|swagger|paths|info|path|children|pageProps|props|docs|content|body|markdown|operations?|endpoints?)"\s*:/;
 const LINK_KEYS = new Set(["href", "url", "slug", "permalink", "path", "location", "link", "u", "route", "pathname", "as"]);
 const TEXT_KEYS = /^(?:title|name|label|description|summary|content|body|text|markdown|md|mdx|html|excerpt|heading|details|value|b|t)$/i;
-const LIBRARY_SCRIPT = /(?:^|[/._-])(?:ext-all|ext-base|jquery|react(?:-dom)?|vue|angular|polyfills?|vendors?|runtime|framework|webpack|chunk-vendors|bootstrap|lodash|moment|highlight|prism|mathjax|katex|gtag|analytics|gtm|hotjar|sentry|intercom|segment|zone|core-js|swagger-ui-bundle|swagger-ui-standalone-preset|redoc\.standalone|mermaid|algolia|docsearch)(?:[._-][\w.-]*)?\.js$/i;
-const DOC_SCRIPT = /(?:api|doc|schema|spec|swagger|openapi|redoc|reference|endpoints?|routes?|search|nav|sidebar|manifest|config|initializer|data)/i;
+const LIBRARY_SCRIPT =
+  /(?:^|[/._-])(?:ext-all|ext-base|jquery|react(?:-dom)?|vue|angular|polyfills?|vendors?|runtime|framework|webpack|chunk-vendors|bootstrap|lodash|moment|highlight|prism|mathjax|katex|gtag|analytics|gtm|hotjar|sentry|intercom|segment|zone|core-js|swagger-ui-bundle|swagger-ui-standalone-preset|redoc\.standalone|mermaid|algolia|docsearch)(?:[._-][\w.-]*)?\.js$/i;
+const DOC_SCRIPT =
+  /(?:api|doc|schema|spec|swagger|openapi|redoc|reference|endpoints?|routes?|search|nav|sidebar|manifest|config|initializer|data)/i;
 
 export function apiFormatUrl(url: URL): boolean {
   return FORMAT_FILE.test(url.pathname) || FORMAT_PATH.test(url.pathname);
@@ -119,7 +123,9 @@ export function specUrlsInText(text: string, base: URL): URL[] {
     const url = absolute(match[1]!, base);
     if (url && specLike(url)) add(url.href);
   }
-  for (const match of text.matchAll(/\b(?:url|configUrl|specUrl|spec-url|spec_url|apiDescriptionUrl|openapiUrl|schemaUrl)\s*["']?\s*[:=]\s*["'`]([^"'`\s]{1,400})["'`]/g)) {
+  for (const match of text.matchAll(
+    /\b(?:url|configUrl|specUrl|spec-url|spec_url|apiDescriptionUrl|openapiUrl|schemaUrl)\s*["']?\s*[:=]\s*["'`]([^"'`\s]{1,400})["'`]/g,
+  )) {
     add(match[1]!);
   }
   for (const match of text.matchAll(/\burls\s*["']?\s*:\s*\[([\s\S]{0,20000}?)\]/g)) {
@@ -173,7 +179,13 @@ function jsStringValue(literal: string): string | null {
   }
   const inner = literal.slice(1, -1);
   if (quote === "`" && inner.includes("${")) return null;
-  const value = parseJson(`"${inner.replace(/\\'/g, "'").replace(/\\`/g, "`").replace(/(?<!\\)"/g, '\\"').replace(/\n/g, "\\n")}"`);
+  const value = parseJson(
+    `"${inner
+      .replace(/\\'/g, "'")
+      .replace(/\\`/g, "`")
+      .replace(/(?<!\\)"/g, '\\"')
+      .replace(/\n/g, "\\n")}"`,
+  );
   return typeof value === "string" ? value : null;
 }
 
@@ -257,7 +269,9 @@ function openApiSchema(value: unknown, depth = 0): JsonMap {
   if (properties) {
     schema.type ??= "object";
     schema.properties = Object.fromEntries(Object.entries(properties).map(([key, entry]) => [key, openApiSchema(entry, depth + 1)]));
-    const required = Object.entries(properties).filter(([, entry]) => asMap(entry) && !flag(asMap(entry)!.optional)).map(([key]) => key);
+    const required = Object.entries(properties)
+      .filter(([, entry]) => asMap(entry) && !flag(asMap(entry)!.optional))
+      .map(([key]) => key);
     if (required.length) schema.required = required;
   }
   return schema;
@@ -296,11 +310,16 @@ function operationOf(method: string, path: string, info: JsonMap): JsonMap {
     }
   } else if (rest.length) {
     const body = openApiSchema({ type: "object", properties: Object.fromEntries(rest) });
-    operation.requestBody = { required: Array.isArray(body.required) && body.required.length > 0, content: { "application/json": { schema: body } } };
+    operation.requestBody = {
+      required: Array.isArray(body.required) && body.required.length > 0,
+      content: { "application/json": { schema: body } },
+    };
   }
   if (params.length) operation.parameters = params;
   const returns = asMap(info.returns);
-  operation.responses = { "200": { description: "OK", ...(returns ? { content: { "application/json": { schema: openApiSchema(returns) } } } : {}) } };
+  operation.responses = {
+    "200": { description: "OK", ...(returns ? { content: { "application/json": { schema: openApiSchema(returns) } } } : {}) },
+  };
   return operation;
 }
 
@@ -367,14 +386,18 @@ export function specsIn(value: unknown, title: string): EmbeddedSpec[] {
 function looksLikeProse(value: string): boolean {
   const text = value.trim();
   if (text.length < 3 || text.length > 200_000) return false;
-  if (/^(?:https?:)?\/\//.test(text) || /^[\w$.-]+$/.test(text) && !/\s/.test(text)) return false;
+  if (/^(?:https?:)?\/\//.test(text) || (/^[\w$.-]+$/.test(text) && !/\s/.test(text))) return false;
   if (/^[A-Za-z0-9+/=]{60,}$/.test(text)) return false;
   if (/^[\w-]+(?:\s+[\w-]+){0,2}$/.test(text) && /[-_]/.test(text) && text === text.toLowerCase()) return false;
   return /\s/.test(text) || text.length >= 24;
 }
 
 function pathLike(value: string): boolean {
-  return /^\/(?!\/)[\w\-./~%@+]*$/.test(value) && value.length < 400 && !/\.(?:js|mjs|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map|json)$/i.test(value);
+  return (
+    /^\/(?!\/)[\w\-./~%@+]*$/.test(value) &&
+    value.length < 400 &&
+    !/\.(?:js|mjs|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map|json)$/i.test(value)
+  );
 }
 
 export type Harvest = { text: string; links: URL[] };

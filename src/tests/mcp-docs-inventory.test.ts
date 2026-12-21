@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import {
   addDiscovered,
@@ -95,10 +95,7 @@ test("an HTML-only reference without any spec yields every endpoint once, with i
 test("the inventory works without crawler hints from its own text extraction", () => {
   const pages = fixturePages();
   const inventory = buildInventory({ pages, hints: [], specs: [], address: "https://api.acme.test/v2" });
-  assert.deepEqual(
-    inventory.operations.map((entry) => `${entry.method} ${entry.path}`).sort(),
-    [...EXPECTED_OPERATIONS].sort(),
-  );
+  assert.deepEqual(inventory.operations.map((entry) => `${entry.method} ${entry.path}`).sort(), [...EXPECTED_OPERATIONS].sort());
 });
 
 test("spec operations and page mentions of the same endpoint merge into one operation", () => {

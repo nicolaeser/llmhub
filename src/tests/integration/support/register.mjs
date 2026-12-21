@@ -1,12 +1,8 @@
-import { registerHooks } from "node:module";
+const nextRequest = Bun.fileURLToPath(new URL("./next-request.mjs", import.meta.url));
 
-const nextRequest = new URL("./next-request.mjs", import.meta.url).href;
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "next/headers") {
-      return { url: nextRequest, shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
+Bun.plugin({
+  name: "next-request",
+  setup(build) {
+    build.onResolve({ filter: /^next\/headers$/ }, () => ({ path: nextRequest }));
   },
 });

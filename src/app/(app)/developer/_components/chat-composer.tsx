@@ -8,8 +8,7 @@ import { useTranslations } from "next-intl";
 function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () =>
-      resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
     reader.onerror = () => reject(reader.error ?? new Error("read"));
     reader.readAsDataURL(file);
   });
@@ -57,17 +56,9 @@ export default function ChatComposer({
         <>
           <Separator />
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-            <span className="text-xs text-muted">
-              {t("imageCount", { count: images.length })}
-            </span>
+            <span className="text-xs text-muted">{t("imageCount", { count: images.length })}</span>
             {images.map((_, i) => (
-              <Button
-                key={i}
-                size="sm"
-                variant="ghost"
-                aria-label={t("removeImage")}
-                onPress={() => onRemoveImage(i)}
-              >
+              <Button key={i} size="sm" variant="ghost" aria-label={t("removeImage")} onPress={() => onRemoveImage(i)}>
                 {t("imageMarker")}
               </Button>
             ))}
@@ -97,13 +88,7 @@ export default function ChatComposer({
             void addFiles(files);
           }}
         />
-        <Button
-          isIconOnly
-          variant="ghost"
-          aria-label={t("attachImage")}
-          isDisabled={pending}
-          onPress={() => imageInput.current?.click()}
-        >
+        <Button isIconOnly variant="ghost" aria-label={t("attachImage")} isDisabled={pending} onPress={() => imageInput.current?.click()}>
           <ImagePlus size={16} aria-hidden />
         </Button>
         <TextArea
@@ -113,15 +98,8 @@ export default function ChatComposer({
           placeholder={t("placeholder")}
           className="min-h-12 flex-1"
         />
-        <Button
-          type="submit"
-          isPending={pending}
-          isDisabled={!canSend}
-          aria-label={t("send")}
-        >
-          {({ isPending }) =>
-            isPending ? <Spinner size="sm" color="current" /> : <Send size={16} aria-hidden />
-          }
+        <Button type="submit" isPending={pending} isDisabled={!canSend} aria-label={t("send")}>
+          {({ isPending }) => (isPending ? <Spinner size="sm" color="current" /> : <Send size={16} aria-hidden />)}
         </Button>
       </form>
     </>

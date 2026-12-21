@@ -11,10 +11,21 @@ export function createStartupStatus(file = STARTUP_STATUS_PATH) {
     if (error.code !== "ENOENT") previous = { schemaChanged: "unknown" };
   }
   const started = new Date().toISOString();
-  let inherited = previous && (previous.state !== "starting" || previous.schemaChanged !== false)
-    ? previous.schemaChanged === true ? true : "unknown" : false;
-  let status = { version: 1, bootId: randomUUID(), bootStartedAt: started, migrationStartedAt: started,
-    heartbeatAt: started, state: "migrating", schemaChanged: inherited === true ? true : "unknown" };
+  let inherited =
+    previous && (previous.state !== "starting" || previous.schemaChanged !== false)
+      ? previous.schemaChanged === true
+        ? true
+        : "unknown"
+      : false;
+  let status = {
+    version: 1,
+    bootId: randomUUID(),
+    bootStartedAt: started,
+    migrationStartedAt: started,
+    heartbeatAt: started,
+    state: "migrating",
+    schemaChanged: inherited === true ? true : "unknown",
+  };
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const persist = () => {
     const temporary = `${file}.${process.pid}.tmp`;
@@ -22,10 +33,16 @@ export function createStartupStatus(file = STARTUP_STATUS_PATH) {
     try {
       writeFileSync(fd, JSON.stringify(status));
       fsyncSync(fd);
-    } finally { closeSync(fd); }
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temporary, file);
     const directory = openSync(path.dirname(file), "r");
-    try { fsyncSync(directory); } finally { closeSync(directory); }
+    try {
+      fsyncSync(directory);
+    } finally {
+      closeSync(directory);
+    }
   };
   persist();
   return {

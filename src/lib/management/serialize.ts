@@ -6,15 +6,7 @@ import type { LogSessionRow, RequestLogRow } from "@/types/logs";
 import type { AuditLogSource, ProviderSource, SpendLogSource, UsageSource } from "@/types/management";
 import type { ModelGroupView } from "@/types/models";
 import type { MarkupView } from "@/types/pricing";
-import type {
-  BudgetKind,
-  BudgetView,
-  MemberNode,
-  OrgNode,
-  ProjectNode,
-  StructurePayload,
-  TeamNode,
-} from "@/types/structure";
+import type { BudgetKind, BudgetView, MemberNode, OrgNode, ProjectNode, StructurePayload, TeamNode } from "@/types/structure";
 
 function orNull(value: string | null | undefined): string | null {
   return value ? value : null;
@@ -353,9 +345,7 @@ export function serializeUsage(usage: UsageSource, explorer?: CostExplorerPayloa
     by_member: usage.byMember.map(slice),
     by_key: usage.byKey.map(slice),
     by_user: usage.byUser.map(slice),
-    ...(labelKey
-      ? { by_label: (usage.byLabel ?? []).map(labelSlice) }
-      : {}),
+    ...(labelKey ? { by_label: (usage.byLabel ?? []).map(labelSlice) } : {}),
     chargeback: usage.chargeback.map((row) => {
       const parts = chargebackParts(row.name);
       return {

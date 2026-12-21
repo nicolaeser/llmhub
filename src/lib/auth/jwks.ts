@@ -155,12 +155,7 @@ export function verifySignature(spec: JwtAlgorithm, key: VerificationKey, data: 
     if (spec.kty === "OKP") return verify(null, data, key.key, signature);
     if (spec.kty === "EC") return verify(spec.hash, data, { key: key.key, dsaEncoding: "ieee-p1363" }, signature);
     if (spec.saltLength) {
-      return verify(
-        spec.hash,
-        data,
-        { key: key.key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: spec.saltLength },
-        signature,
-      );
+      return verify(spec.hash, data, { key: key.key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: spec.saltLength }, signature);
     }
     return verify(spec.hash, data, key.key, signature);
   } catch {
@@ -204,11 +199,7 @@ function checkClaims(claims: JwtClaims, issuer: string, audience: string, now: n
   if (numericDate(claims, "iat") > now + CLOCK_SKEW_SECONDS) throw new Error("jwt iat");
 }
 
-export async function verifyJwt(
-  token: string,
-  cfg: JwtConfig,
-  now = Math.floor(Date.now() / 1000),
-): Promise<JwtClaims> {
+export async function verifyJwt(token: string, cfg: JwtConfig, now = Math.floor(Date.now() / 1000)): Promise<JwtClaims> {
   if (!cfg.jwks_url) throw new Error("jwks_url missing");
   if (!cfg.issuer) throw new Error("jwt issuer missing");
   if (!cfg.audience) throw new Error("jwt audience missing");

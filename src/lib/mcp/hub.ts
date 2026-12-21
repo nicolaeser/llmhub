@@ -108,7 +108,9 @@ function scopedTools(catalog: Catalog, scope: McpEndpointScope): McpBoundTool[] 
 
 async function descriptions(ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const rows = await db.orm.public.McpServer.where((server) => server.id.in(ids)).select("id", "description").all();
+  const rows = await db.orm.public.McpServer.where((server) => server.id.in(ids))
+    .select("id", "description")
+    .all();
   return new Map(rows.map((row) => [row.id, row.description.trim()]));
 }
 
@@ -214,7 +216,12 @@ export async function scopedMcpTools(principal: Principal, scope: McpEndpointSco
 function instanceEntries(serverId: string, connections: readonly McpInstanceConnection[]): { instances?: McpEndpointInstanceEntry[] } {
   if (connections.length < 2) return {};
   return {
-    instances: connections.map((item) => ({ slug: item.slug, name: item.name, scope: item.scope, path: mcpInstanceEndpointPath(serverId, item.slug) })),
+    instances: connections.map((item) => ({
+      slug: item.slug,
+      name: item.name,
+      scope: item.scope,
+      path: mcpInstanceEndpointPath(serverId, item.slug),
+    })),
   };
 }
 

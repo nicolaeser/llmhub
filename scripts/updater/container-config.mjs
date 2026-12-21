@@ -7,9 +7,7 @@ export const UPDATER_IMAGE_REF_LABEL = "llmhub.updater.image-ref";
 
 export function configuredImageRef(container) {
   const image = container.Config?.Image;
-  return /^sha256:[a-f0-9]{64}$/.test(image ?? "")
-    ? container.Config?.Labels?.[UPDATER_IMAGE_REF_LABEL] ?? image
-    : image;
+  return /^sha256:[a-f0-9]{64}$/.test(image ?? "") ? (container.Config?.Labels?.[UPDATER_IMAGE_REF_LABEL] ?? image) : image;
 }
 export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 
@@ -34,9 +32,7 @@ function withoutKeys(map, defaults) {
 
 function withoutEntries(map, defaults) {
   if (!map) return map;
-  const own = Object.fromEntries(
-    Object.entries(map).filter(([key, value]) => !(defaults && key in defaults && defaults[key] === value)),
-  );
+  const own = Object.fromEntries(Object.entries(map).filter(([key, value]) => !(defaults && key in defaults && defaults[key] === value)));
   return Object.keys(own).length ? own : undefined;
 }
 
@@ -77,10 +73,7 @@ function bindTarget(bind) {
 
 export function inheritedVolumes(container, host = container.HostConfig ?? {}) {
   if (Array.isArray(host.VolumesFrom) && host.VolumesFrom.length) return [];
-  const taken = new Set([
-    ...(host.Mounts ?? []).map((mount) => mount.Target),
-    ...(host.Binds ?? []).map(bindTarget),
-  ]);
+  const taken = new Set([...(host.Mounts ?? []).map((mount) => mount.Target), ...(host.Binds ?? []).map(bindTarget)]);
   return (container.Mounts ?? [])
     .filter((mount) => mount.Type === "volume" && mount.Name && mount.Destination && !taken.has(mount.Destination))
     .map((mount) => ({ Type: "volume", Source: mount.Name, Target: mount.Destination, ReadOnly: mount.RW === false }));
@@ -88,23 +81,27 @@ export function inheritedVolumes(container, host = container.HostConfig ?? {}) {
 
 function hostConfigFor(container) {
   const host = clone(container.HostConfig ?? {});
-  const volumes = new Map((container.Mounts ?? [])
-    .filter((mount) => mount.Type === "volume" && mount.Name && mount.Destination)
-    .map((mount) => [mount.Destination, mount.Name]));
+  const volumes = new Map(
+    (container.Mounts ?? [])
+      .filter((mount) => mount.Type === "volume" && mount.Name && mount.Destination)
+      .map((mount) => [mount.Destination, mount.Name]),
+  );
   if (Array.isArray(host.Binds)) {
-    host.Binds = host.Binds.map((bind) => !String(bind).includes(":") && volumes.has(bind) ? `${volumes.get(bind)}:${bind}` : bind);
+    host.Binds = host.Binds.map((bind) => (!String(bind).includes(":") && volumes.has(bind) ? `${volumes.get(bind)}:${bind}` : bind));
   }
   if (Array.isArray(host.Mounts)) {
-    host.Mounts = host.Mounts.map((mount) => mount.Type === "volume" && !mount.Source && volumes.has(mount.Target)
-      ? { ...mount, Source: volumes.get(mount.Target) }
-      : mount);
+    host.Mounts = host.Mounts.map((mount) =>
+      mount.Type === "volume" && !mount.Source && volumes.has(mount.Target) ? { ...mount, Source: volumes.get(mount.Target) } : mount,
+    );
   }
   const inherited = inheritedVolumes(container, host);
   if (inherited.length) host.Mounts = [...(host.Mounts ?? []), ...inherited];
   if (Array.isArray(host.Links)) {
     host.Links = host.Links.map((link) => {
       const [target, alias] = String(link).split(":");
-      return `${target.replace(/^\//, "")}:${String(alias ?? "").split("/").pop()}`;
+      return `${target.replace(/^\//, "")}:${String(alias ?? "")
+        .split("/")
+        .pop()}`;
     });
   }
   return host;
@@ -163,10 +160,7 @@ export function createConfigFor(container, oldImage, target) {
   }
   const imageEnv = new Set(defaults.Env ?? []);
   const replaced = new Set(extraEnv.map(envKey));
-  config.Env = [
-    ...(config.Env ?? []).filter((entry) => !imageEnv.has(entry) && !replaced.has(envKey(entry))),
-    ...extraEnv,
-  ];
+  config.Env = [...(config.Env ?? []).filter((entry) => !imageEnv.has(entry) && !replaced.has(envKey(entry))), ...extraEnv];
   if (!config.Env.length) delete config.Env;
   config.Labels = withoutEntries(config.Labels, defaults.Labels) ?? {};
   if (config.Labels[COMPOSE_PROJECT_LABEL] && composeImage) config.Labels[COMPOSE_IMAGE_LABEL] = composeImage;

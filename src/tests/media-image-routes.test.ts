@@ -1,7 +1,7 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
 import type { JsonMap } from "@/types/gateway";
 
@@ -39,9 +39,7 @@ function mediaOf(log: JsonMap | undefined): JsonMap {
 }
 
 function spendOf(model: string): number[] {
-  return recordedDb
-    .called(model, "increment")
-    .map((call: DbCall) => (call.args[1] as { spend: number }).spend);
+  return recordedDb.called(model, "increment").map((call: DbCall) => (call.args[1] as { spend: number }).spend);
 }
 
 function imageAnswer(count: number, extra: JsonMap = {}): Response {
@@ -71,10 +69,10 @@ test("an image generation is booked at the reference per-image rate everywhere r
     cost: 0.08,
   });
   const [spend] = recordedDb.called("SpendEvent", "create");
-  assert.equal((spend?.data as JsonMap).cost, "0.08");
+  assert.equal((spend!.data as JsonMap).cost, "0.08");
   const [daily] = recordedDb.called("UsageDaily", "add");
-  assert.equal((daily?.data as JsonMap).cost, 0.08);
-  assert.equal((daily?.data as JsonMap).purchaseCost, 0.08);
+  assert.equal((daily!.data as JsonMap).cost, 0.08);
+  assert.equal((daily!.data as JsonMap).purchaseCost, 0.08);
   assert.deepEqual(spendOf("VirtualKey"), [0.08]);
   assert.equal(gateway.upstream[0]?.body?.model, "imagen-4.0-generate-001");
 });
@@ -95,7 +93,7 @@ test("an operator price replaces the reference rate and markup applies on top", 
   assert.equal(Math.round(Number(media.cost) * 1e9) / 1e9, 0.055);
   assert.equal(Number(log?.cost), media.cost);
   const [daily] = recordedDb.called("UsageDaily", "add");
-  assert.equal((daily?.data as JsonMap).purchaseCost, 0.04);
+  assert.equal((daily!.data as JsonMap).purchaseCost, 0.04);
 });
 
 test("a token-priced image model books the reported tokens in the token columns and at token rates", async () => {
@@ -128,7 +126,9 @@ test("multipart edits forward the form untouched and book the answered image cou
   form.set("n", "4");
   form.set("image", new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), "in.png");
   const { POST } = await import("@/app/api/v1/images/edits/route");
-  const res = await POST(new Request("http://hub.local/api/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${API_KEY}` }, body: form }));
+  const res = await POST(
+    new Request("http://hub.local/api/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${API_KEY}` }, body: form }),
+  );
   assert.equal(res.status, 200);
   const [log] = await bookedLogs();
   const media = mediaOf(log);
@@ -189,17 +189,13 @@ test("upstream errors keep their status and are booked without a media capture",
 test("a per-request cost cap refuses an image request whose planned cost is too high", async () => {
   setup(() => imageAnswer(4));
   const { POST } = await import("@/app/api/v1/images/generations/route");
-  const res = await POST(
-    gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 4 }, { "x-hub-max-cost": "0.1" }),
-  );
+  const res = await POST(gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 4 }, { "x-hub-max-cost": "0.1" }));
   assert.equal(res.status, 400);
   const body = (await res.json()) as { error: { code: string; message: string } };
   assert.equal(body.error.code, "cost_limit_exceeded");
   assert.match(body.error.message, /0\.160000/);
   assert.equal(gateway.upstream.length, 0);
-  const allowed = await POST(
-    gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 2 }, { "x-hub-max-cost": "0.1" }),
-  );
+  const allowed = await POST(gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 2 }, { "x-hub-max-cost": "0.1" }));
   assert.equal(allowed.status, 200);
 });
 

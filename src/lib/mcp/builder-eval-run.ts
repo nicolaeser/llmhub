@@ -46,7 +46,12 @@ export function importEvalSpecs(sources: EvalSource[], address = ""): EvalImport
     const imported = importOpenApi(document, url, address ? { given: address } : {});
     if (!imported.tools.length) continue;
     if (server && normalizeBaseUrl(imported.server.baseUrl) !== normalizeBaseUrl(server.baseUrl)) continue;
-    server ??= { baseUrl: imported.server.baseUrl, authType: imported.server.authType, authHeader: imported.server.authHeader, headers: imported.spec?.headers };
+    server ??= {
+      baseUrl: imported.server.baseUrl,
+      authType: imported.server.authType,
+      authHeader: imported.server.authHeader,
+      headers: imported.spec?.headers,
+    };
     tools = mergeTools(tools, imported.tools, MAX_EVAL_TOOLS);
   }
   return { server, tools, documents: documents.length, formats: [...new Set(documents.map((entry) => entry.format))] };
@@ -88,7 +93,13 @@ export function inventoryProduced(inventory: McpInventory, baseUrl: string): Eva
 
 export type EvalReviewOptions = { complete: McpBuilderComplete; model: string; rounds: number };
 
-export type EvalReviewCounts = { passed: number; fixed: number; unresolved: number; unreviewed: number; categories: Partial<Record<McpJevCategory, number>> };
+export type EvalReviewCounts = {
+  passed: number;
+  fixed: number;
+  unresolved: number;
+  unreviewed: number;
+  categories: Partial<Record<McpJevCategory, number>>;
+};
 
 export type EvalDrafted = EvalProduced & { review: EvalReviewCounts | null };
 

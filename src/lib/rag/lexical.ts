@@ -9,7 +9,10 @@ export const BM25_K1 = 1.2;
 export const BM25_B = 0.75;
 
 export function tokenize(text: string): string[] {
-  const folded = text.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+  const folded = text
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase();
   const out: string[] = [];
   for (const match of folded.matchAll(WORD)) {
     const term = match[0];

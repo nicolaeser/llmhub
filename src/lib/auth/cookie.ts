@@ -19,13 +19,7 @@ export const SSO_UNVERIFIED_LIMIT_MS = 24 * 60 * 60 * 1000;
 function importKey(secret: string): Promise<CryptoKey> {
   let cached = keyCache.get(secret);
   if (!cached) {
-    cached = crypto.subtle.importKey(
-      "raw",
-      encoder.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
+    cached = crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     keyCache.set(secret, cached);
   }
   return cached;
@@ -45,11 +39,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 async function sign(secret: string, token: string): Promise<string> {
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    await importKey(secret),
-    encoder.encode(`session:${token}`),
-  );
+  const signature = await crypto.subtle.sign("HMAC", await importKey(secret), encoder.encode(`session:${token}`));
   return toHex(new Uint8Array(signature));
 }
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { requestLogMarkdown } from "@/lib/export/request-log-markdown";
 import { requestLogPdf } from "@/lib/export/request-log-pdf";
 import { COLORS } from "@/lib/export/pdf";
@@ -133,12 +133,7 @@ test("requestLogPdf renders any script, italics, and code with real glyphs", () 
     }
   }
   const runsOf = (expected: string) =>
-    shownText(expected).runs.map((run) => [
-      run.glyphs.map((glyph) => glyph.text).join(""),
-      run.face,
-      run.oblique,
-      run.emboldened,
-    ]);
+    shownText(expected).runs.map((run) => [run.glyphs.map((glyph) => glyph.text).join(""), run.face, run.oblique, run.emboldened]);
   const faceOf = (expected: string, char: string) =>
     shownText(expected).runs.find((run) => run.glyphs.some((glyph) => glyph.text === char))?.face;
   assert.deepEqual(
@@ -154,11 +149,10 @@ test("requestLogPdf renders any script, italics, and code with real glyphs", () 
     ["fett ", "Geist-BoldItalic", false, false],
     ["粗体", "NotoSansSC-Regular", true, true],
   ]);
-  assert.deepEqual(runsOf(code).map(([, face]) => face), [
-    "GeistMono-Regular",
-    "NotoSansSC-Regular",
-    "GeistMono-Regular",
-  ]);
+  assert.deepEqual(
+    runsOf(code).map(([, face]) => face),
+    ["GeistMono-Regular", "NotoSansSC-Regular", "GeistMono-Regular"],
+  );
   assert.ok(bytes.length < 80_000, `${bytes.length} bytes`);
 });
 
@@ -236,10 +230,18 @@ test("requestLogMarkdown quotes reasoning and replaces the conversation with the
 });
 
 test("requestStatusTone marks server errors as danger, client errors as warning, and the rest as success", () => {
-  assert.deepEqual(
-    [200, 201, 304, 399, 400, 404, 429, 499, 500, 503].map(requestStatusTone),
-    ["success", "success", "success", "success", "warning", "warning", "warning", "warning", "danger", "danger"],
-  );
+  assert.deepEqual([200, 201, 304, 399, 400, 404, 429, 499, 500, 503].map(requestStatusTone), [
+    "success",
+    "success",
+    "success",
+    "success",
+    "warning",
+    "warning",
+    "warning",
+    "warning",
+    "danger",
+    "danger",
+  ]);
 });
 
 test("requestLogPdf colors the status pill by its tone", () => {
@@ -254,7 +256,10 @@ test("requestLogPdf colors the status pill by its tone", () => {
     ["danger", COLORS.danger, [COLORS.success, COLORS.warning]],
   ] as const) {
     const filled = pills(tone);
-    assert.ok(filled.some((op) => op.startsWith(fill(color))), tone);
+    assert.ok(
+      filled.some((op) => op.startsWith(fill(color))),
+      tone,
+    );
     for (const other of others) assert.ok(!filled.some((op) => op.startsWith(fill(other))), `${tone} without ${fill(other)}`);
   }
 });

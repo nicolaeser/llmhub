@@ -7,6 +7,5 @@ export const dynamic = "force-dynamic";
 
 export const DELETE = appRoute(
   { permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: sourceParamsSchema, query: sourceDeleteQuerySchema },
-  ({ params, query }) =>
-    deleteKnowledgeSource({ storeId: params.id, id: params.sourceId, removeDocuments: query.removeDocuments ?? false }),
+  ({ params, query }) => deleteKnowledgeSource({ storeId: params.id, id: params.sourceId, removeDocuments: query.removeDocuments ?? false }),
 );

@@ -4,7 +4,7 @@ import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -72,22 +72,25 @@ test("management keys never carry more than the management scope and the owner's
   assert.equal(isManagementKey("sk-mgmt-abc"), true);
   assert.equal(isManagementKey("sk-hub-abc"), false);
   assert.deepEqual(managementPermissions(["users:manage", "keys:read", "settings:manage", "bogus"]), ["keys:read"]);
-  assert.deepEqual(
-    keyScope(["keys:read", "keys:manage", "models:manage"], ["keys:read", "models:manage", "users:manage"]),
-    ["keys:read", "models:manage"],
+  assert.deepEqual(keyScope(["keys:read", "keys:manage", "models:manage"], ["keys:read", "models:manage", "users:manage"]), [
+    "keys:read",
+    "models:manage",
+  ]);
+  assert.equal(
+    MANAGEMENT_PERMISSIONS.some((permission) => permission.startsWith("users:")),
+    false,
   );
-  assert.equal(MANAGEMENT_PERMISSIONS.some((permission) => permission.startsWith("users:")), false);
-  assert.equal(MANAGEMENT_PERMISSIONS.some((permission) => permission.startsWith("settings:")), false);
+  assert.equal(
+    MANAGEMENT_PERMISSIONS.some((permission) => permission.startsWith("settings:")),
+    false,
+  );
   assert.equal(MANAGEMENT_PERMISSIONS.includes("roles:manage" as never), false);
 });
 
 test("management key creation requires a step-up code and only management permissions", () => {
   const ok = createManagementKeySchema.safeParse({ name: "ci", permissions: ["keys:read"], days: 90, code: "123456" });
   assert.equal(ok.success, true);
-  assert.equal(
-    createManagementKeySchema.safeParse({ name: "ci", permissions: ["users:manage"], days: 90, code: "123456" }).success,
-    false,
-  );
+  assert.equal(createManagementKeySchema.safeParse({ name: "ci", permissions: ["users:manage"], days: 90, code: "123456" }).success, false);
   assert.equal(createManagementKeySchema.safeParse({ name: "ci", permissions: ["keys:read"], days: 90 }).success, false);
   assert.equal(createManagementKeySchema.safeParse({ name: "ci", permissions: [], days: 90, code: "1" }).success, false);
 });
@@ -108,9 +111,7 @@ test("/api rejects missing and foreign credentials with a bearer challenge", asy
     return true;
   });
   await assert.rejects(
-    authenticateManagementKey(
-      new Request("http://hub.local/api/mgmt/me", { headers: { authorization: "Bearer sk-hub-gateway" } }),
-    ),
+    authenticateManagementKey(new Request("http://hub.local/api/mgmt/me", { headers: { authorization: "Bearer sk-hub-gateway" } })),
     (err: unknown) => err instanceof ApiProblem && err.code === "INVALID_API_KEY",
   );
   const handler = managementRoute(null, async () => new Response("unreachable"));
@@ -129,7 +130,10 @@ test("delegated principals satisfy requirePermission only within their scope", a
   );
   setRequest();
   assert.equal(await runAsPrincipal(scoped, () => requireActor()), scoped);
-  await assert.rejects(runAsPrincipal(scoped, () => requireSession()), { message: "Unauthorized" });
+  await assert.rejects(
+    runAsPrincipal(scoped, () => requireSession()),
+    { message: "Unauthorized" },
+  );
 });
 
 test("every /api/mgmt handler refuses a console session with a bearer challenge before touching the database", async () => {
@@ -142,7 +146,11 @@ test("every /api/mgmt handler refuses a console session with a bearer challenge 
   let handlers = 0;
   for (const file of files) {
     const mod = (await import(file)) as Record<string, unknown>;
-    const url = `http://hub.local/${path.relative(appRoot, path.dirname(file)).split(path.sep).join("/").replace(/\[\w+\]/g, "x")}`;
+    const url = `http://hub.local/${path
+      .relative(appRoot, path.dirname(file))
+      .split(path.sep)
+      .join("/")
+      .replace(/\[\w+\]/g, "x")}`;
     for (const method of HTTP_METHODS) {
       const handler = mod[method] as RouteHandler | undefined;
       if (!handler) continue;
@@ -204,10 +212,7 @@ test("request bodies are strict, typed, and reported with JSON pointers", async 
   assert.equal(modelAliasCreateSchema.safeParse({ alias: "a", price_output_per_1k: -1 }).success, false);
   assert.equal(modelAliasUpdateSchema.safeParse({ enabled: false }).success, true);
   const night = { start: "22:00", end: "06:00", price_input_per_1k: 0.001, price_output_per_1k: 0.003 };
-  assert.equal(
-    modelAliasUpdateSchema.safeParse({ price_time_zone: "Europe/Berlin", price_schedule: [night] }).success,
-    true,
-  );
+  assert.equal(modelAliasUpdateSchema.safeParse({ price_time_zone: "Europe/Berlin", price_schedule: [night] }).success, true);
   assert.equal(modelAliasUpdateSchema.safeParse({ price_time_zone: "Mars/Olympus" }).success, false);
   assert.equal(modelAliasUpdateSchema.safeParse({ price_schedule: [{ ...night, start: "25:00" }] }).success, false);
   assert.equal(priced.price_time_zone, "UTC");
@@ -225,10 +230,9 @@ test("request bodies are strict, typed, and reported with JSON pointers", async 
   assert.deepEqual(modelAliasUpdateSchema.parse({ subscription_direct: true }), { subscription_direct: true });
   assert.equal(modelAliasUpdateSchema.safeParse({ subscription_direct: "yes" }).success, false);
   assert.deepEqual(priced.hidden_extra_names, []);
-  assert.deepEqual(
-    modelAliasCreateSchema.parse({ alias: "a", extra_names: ["legacy"], hidden_extra_names: ["legacy"] }).hidden_extra_names,
-    ["legacy"],
-  );
+  assert.deepEqual(modelAliasCreateSchema.parse({ alias: "a", extra_names: ["legacy"], hidden_extra_names: ["legacy"] }).hidden_extra_names, [
+    "legacy",
+  ]);
   assert.deepEqual(modelAliasUpdateSchema.parse({ hidden_extra_names: ["legacy"] }), { hidden_extra_names: ["legacy"] });
   assert.equal(modelAliasUpdateSchema.safeParse({ hidden_extra_names: "legacy" }).success, false);
   assert.equal(teamUpdateSchema.safeParse({}).success, true);
@@ -241,10 +245,7 @@ test("query parameters are coerced and invalid ones answer INVALID_PARAMETER", (
   assert.deepEqual([parsed.page, parsed.page_size, parsed.status], [2, 20, 429]);
   assert.throws(
     () => readQuery(new Request("http://hub.local/api/mgmt/logs/requests?page_size=5000"), logsQuerySchema),
-    (err: unknown) =>
-      err instanceof ApiProblem &&
-      err.code === "INVALID_PARAMETER" &&
-      err.options.errors?.[0]?.parameter === "page_size",
+    (err: unknown) => err instanceof ApiProblem && err.code === "INVALID_PARAMETER" && err.options.errors?.[0]?.parameter === "page_size",
   );
 });
 

@@ -194,8 +194,13 @@ async function crawlView(row: CrawlRow): Promise<McpDocsCrawlView> {
 function manualRows(crawlId: string, pages: McpDocsManualPage[]) {
   let pasted = 0;
   return pages.slice(0, MAX_MANUAL_PAGES).map((page, index) => {
-    const name = [...page.name].filter((char) => char.charCodeAt(0) >= 32).join("").trim().slice(0, MAX_TITLE);
-    const url = page.kind === "file" || name ? `upload:${index + 1}/${name || "file"}` : (pasted += 1) === 1 ? "text:pasted" : `text:pasted-${pasted}`;
+    const name = [...page.name]
+      .filter((char) => char.charCodeAt(0) >= 32)
+      .join("")
+      .trim()
+      .slice(0, MAX_TITLE);
+    const url =
+      page.kind === "file" || name ? `upload:${index + 1}/${name || "file"}` : (pasted += 1) === 1 ? "text:pasted" : `text:pasted-${pasted}`;
     const spec = apiDocumentText(page.text);
     const body = clean(spec ? spec.text : page.text);
     return {
@@ -299,14 +304,18 @@ export async function retryFailed(
   const before = config.limits;
   const limits = docsCrawlLimits({ ...before, ...options.limits });
   config.limits = limits;
-  await db.orm.public.McpDocsPage.where({ crawlId: row.id }).where((page, { fns }) =>
-    fns.or(
-      page.status.eq("failed"),
-      fns.and(page.status.eq("skipped"), page.reason.in(RETRY_REASONS)),
-      ...(limits.pages > before.pages ? [fns.and(page.status.eq("skipped"), page.reason.eq("page_limit"))] : []),
-      ...(limits.depth > before.depth ? [fns.and(page.status.eq("skipped"), page.reason.eq("depth_limit"), page.depth.lte(limits.depth))] : []),
-    ),
-  ).updateAndCount({ status: "queued", reason: "" });
+  await db.orm.public.McpDocsPage.where({ crawlId: row.id })
+    .where((page, { fns }) =>
+      fns.or(
+        page.status.eq("failed"),
+        fns.and(page.status.eq("skipped"), page.reason.in(RETRY_REASONS)),
+        ...(limits.pages > before.pages ? [fns.and(page.status.eq("skipped"), page.reason.eq("page_limit"))] : []),
+        ...(limits.depth > before.depth
+          ? [fns.and(page.status.eq("skipped"), page.reason.eq("depth_limit"), page.depth.lte(limits.depth))]
+          : []),
+      ),
+    )
+    .updateAndCount({ status: "queued", reason: "" });
   await requeue(row, config);
   return crawlStatus(crawlId, actor);
 }
@@ -451,7 +460,11 @@ export async function crawlSpecs(crawlId: string, actor: McpDocsActor): Promise<
   return specs.map((spec) => ({ url: spec.url, title: spec.title, text: spec.text }));
 }
 
-async function* pageTexts(crawlId: string, kinds: McpDocsPageKind[], webOnly: boolean): AsyncGenerator<{ id: string; url: string; text: string }[]> {
+async function* pageTexts(
+  crawlId: string,
+  kinds: McpDocsPageKind[],
+  webOnly: boolean,
+): AsyncGenerator<{ id: string; url: string; text: string }[]> {
   let cursor = "";
   for (;;) {
     let query = db.orm.public.McpDocsPage.where({ crawlId, status: "indexed" }).where((page) => page.kind.in(kinds));
@@ -493,7 +506,12 @@ function documentText(): McpDocsDocumentText {
     if (extraction.kind !== "ocr") return null;
     const model = await featureModel("knowledge", "ocr");
     if (!model) return null;
-    return ocrDocument({ principal: systemPrincipal(BUILDER_FEATURE), endpoint: "mcp_builder:docs_crawl", model, document: extraction.document });
+    return ocrDocument({
+      principal: systemPrincipal(BUILDER_FEATURE),
+      endpoint: "mcp_builder:docs_crawl",
+      model,
+      document: extraction.document,
+    });
   };
 }
 
@@ -600,7 +618,11 @@ async function claimNext(): Promise<{ row: CrawlRow; token: string } | null> {
   return null;
 }
 
-async function settleCrawl(id: string, token: string, data: { status: McpDocsCrawlStatus; error: string; stats?: McpDocsCrawlStats }): Promise<void> {
+async function settleCrawl(
+  id: string,
+  token: string,
+  data: { status: McpDocsCrawlStatus; error: string; stats?: McpDocsCrawlStats },
+): Promise<void> {
   await db.orm.public.McpDocsCrawl.where({ id, status: "running", leaseToken: token }).updateAndCount({
     status: data.status,
     error: data.error.slice(0, ERROR_CHARS),
@@ -611,7 +633,11 @@ async function settleCrawl(id: string, token: string, data: { status: McpDocsCra
   });
 }
 
-export async function runClaimedCrawl(row: CrawlRow, token: string, deps: Partial<Parameters<typeof runDocsCrawl>[0]["deps"]> = {}): Promise<void> {
+export async function runClaimedCrawl(
+  row: CrawlRow,
+  token: string,
+  deps: Partial<Parameters<typeof runDocsCrawl>[0]["deps"]> = {},
+): Promise<void> {
   const controller = new AbortController();
   const config = configOf(row.config);
   try {

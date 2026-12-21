@@ -28,7 +28,12 @@ export default function InstallUpdate({
   const t = useTranslations("Common");
   const { request, installing: requesting } = useUpdaterRequest(onView);
   const busy = installing || requesting || updater.pending === "update";
-  const disabled = busy || recoveryRequired(updater) || !updater.connected || updater.pending !== null || (updater.state !== "idle" && updater.state !== "failed");
+  const disabled =
+    busy ||
+    recoveryRequired(updater) ||
+    !updater.connected ||
+    updater.pending !== null ||
+    (updater.state !== "idle" && updater.state !== "failed");
   const percent = phasePercent(updater);
   const title = busy ? t("updater.installing") : t("version.updateAvailable");
   const subtitle = updaterActive(updater)

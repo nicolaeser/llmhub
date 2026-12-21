@@ -3,7 +3,10 @@ import type { ChatMessageError } from "@/types/chat";
 export const CHAT_ERRORS = {
   GUARDRAIL_BLOCKED: { status: 400, detail: "The guardrail policy blocked this message or a tool result." },
   PII_BLOCKED: { status: 400, detail: "The PII policy blocked this message or a tool result." },
-  CONTEXT_LENGTH_EXCEEDED: { status: 400, detail: "The conversation is too long for this model. Start a new conversation or choose a model with a larger context." },
+  CONTEXT_LENGTH_EXCEEDED: {
+    status: 400,
+    detail: "The conversation is too long for this model. Start a new conversation or choose a model with a larger context.",
+  },
   MODEL_ACCESS_DENIED: { status: 403, detail: "You may not use this model." },
   PAYLOAD_TOO_LARGE: { status: 413, detail: "The message and its attachments are too large to send." },
   BUDGET_EXCEEDED: { status: 429, detail: "The spending limit that applies to you is reached." },

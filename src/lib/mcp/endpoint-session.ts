@@ -220,7 +220,10 @@ export function deliverMcpReply(channel: string, message: JsonMap): boolean {
 }
 
 function stateDigest(method: string, subject: unknown): string {
-  return createHash("sha256").update(`${method}\u0000${JSON.stringify(subject ?? null)}`).digest("base64url").slice(0, 32);
+  return createHash("sha256")
+    .update(`${method}\u0000${JSON.stringify(subject ?? null)}`)
+    .digest("base64url")
+    .slice(0, 32);
 }
 
 export const MCP_REQUEST_STATE_MAX_BYTES = 16_384;

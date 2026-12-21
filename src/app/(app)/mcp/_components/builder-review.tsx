@@ -125,114 +125,120 @@ export default function BuilderReview({
       ) : null}
       {extending ? null : (
         <>
-      <TextField fullWidth isRequired value={server.name} onChange={(name) => onServer({ name })} isDisabled={pending}>
-        <Label>{t("form.name")}</Label>
-        <Input />
-        <Description>{t("form.nameHint")}</Description>
-      </TextField>
-      <TextField fullWidth value={server.description} onChange={(description) => onServer({ description })} isDisabled={pending}>
-        <Label>{t("form.descriptionField")}</Label>
-        <TextArea />
-      </TextField>
-      <TextField
-        fullWidth
-        isRequired
-        value={server.baseUrl}
-        onChange={(baseUrl) => onServer({ baseUrl })}
-        isDisabled={pending}
-        isInvalid={Boolean(server.baseUrl.trim()) && !baseValid}
-      >
-        <Label>{t("builder.baseUrl")}</Label>
-        <Input inputMode="url" />
-        {server.baseUrl.trim() && !baseValid ? (
-          <FieldError>{t("builder.baseInvalid")}</FieldError>
-        ) : (
-          <Description>{t("builder.baseHint")}</Description>
-        )}
-      </TextField>
-      <Switch isSelected={server.internal} onChange={(internal) => onServer({ internal })} isDisabled={pending}>
-        <Switch.Content>
-          <Switch.Control>
-            <Switch.Thumb />
-          </Switch.Control>
-          <Label>{t("form.internal")}</Label>
-        </Switch.Content>
-        <Description>{t("form.internalHint")}</Description>
-      </Switch>
-      <Switch isSelected={server.shared} onChange={(shared) => onServer({ shared })} isDisabled={pending}>
-        <Switch.Content>
-          <Switch.Control>
-            <Switch.Thumb />
-          </Switch.Control>
-          <Label>{t("builder.share")}</Label>
-        </Switch.Content>
-        <Description>{t("builder.shareHint")}</Description>
-      </Switch>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Select
-          fullWidth
-          selectedKey={server.authType}
-          onSelectionChange={(key) => {
-            const next = MCP_STATIC_AUTH_TYPES.find((item) => item === String(key));
-            if (next) onServer({ authType: next, loginFrom: null });
-          }}
-          isDisabled={pending}
-        >
-          <Label>{t("form.authType")}</Label>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              {MCP_STATIC_AUTH_TYPES.map((type) => (
-                <ListBox.Item key={type} id={type} textValue={t("form.authOption", { type })}>
-                  {t("form.authOption", { type })}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
-          {server.loginFrom !== null ? (
-            <Description>{t("builder.loginFromDocs", { index: server.loginFrom + 1 })}</Description>
-          ) : null}
-        </Select>
-        {authUsesName(server.authType) ? (
+          <TextField fullWidth isRequired value={server.name} onChange={(name) => onServer({ name })} isDisabled={pending}>
+            <Label>{t("form.name")}</Label>
+            <Input />
+            <Description>{t("form.nameHint")}</Description>
+          </TextField>
+          <TextField fullWidth value={server.description} onChange={(description) => onServer({ description })} isDisabled={pending}>
+            <Label>{t("form.descriptionField")}</Label>
+            <TextArea />
+          </TextField>
           <TextField
             fullWidth
             isRequired
-            value={server.authHeader}
-            onChange={(authHeader) => onServer({ authHeader })}
+            value={server.baseUrl}
+            onChange={(baseUrl) => onServer({ baseUrl })}
             isDisabled={pending}
-            isInvalid={server.authHeader.trim() !== "" && !authNameValid(server.authType, server.authHeader)}
+            isInvalid={Boolean(server.baseUrl.trim()) && !baseValid}
           >
-            <Label>{t("form.authName", { type: server.authType })}</Label>
-            <Input autoComplete="off" spellCheck={false} placeholder={t("form.authNamePlaceholder", { type: server.authType })} />
+            <Label>{t("builder.baseUrl")}</Label>
+            <Input inputMode="url" />
+            {server.baseUrl.trim() && !baseValid ? (
+              <FieldError>{t("builder.baseInvalid")}</FieldError>
+            ) : (
+              <Description>{t("builder.baseHint")}</Description>
+            )}
           </TextField>
-        ) : null}
-      </div>
-      {server.authType !== "none" && server.shared ? <p className="text-sm text-muted">{t("builder.companyKey")}</p> : null}
-      {server.authType !== "none" && !server.shared ? (
-        <TextField fullWidth isRequired value={server.secret} onChange={(secret) => onServer({ secret })} isDisabled={pending}>
-          <Label>{t("form.secret", { type: server.authType })}</Label>
-          <Input type="password" autoComplete="off" />
-          <Description>{t("form.secretHint", { type: server.authType })}</Description>
-        </TextField>
-      ) : null}
+          <Switch isSelected={server.internal} onChange={(internal) => onServer({ internal })} isDisabled={pending}>
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+              <Label>{t("form.internal")}</Label>
+            </Switch.Content>
+            <Description>{t("form.internalHint")}</Description>
+          </Switch>
+          <Switch isSelected={server.shared} onChange={(shared) => onServer({ shared })} isDisabled={pending}>
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+              <Label>{t("builder.share")}</Label>
+            </Switch.Content>
+            <Description>{t("builder.shareHint")}</Description>
+          </Switch>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select
+              fullWidth
+              selectedKey={server.authType}
+              onSelectionChange={(key) => {
+                const next = MCP_STATIC_AUTH_TYPES.find((item) => item === String(key));
+                if (next) onServer({ authType: next, loginFrom: null });
+              }}
+              isDisabled={pending}
+            >
+              <Label>{t("form.authType")}</Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  {MCP_STATIC_AUTH_TYPES.map((type) => (
+                    <ListBox.Item key={type} id={type} textValue={t("form.authOption", { type })}>
+                      {t("form.authOption", { type })}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+              {server.loginFrom !== null ? <Description>{t("builder.loginFromDocs", { index: server.loginFrom + 1 })}</Description> : null}
+            </Select>
+            {authUsesName(server.authType) ? (
+              <TextField
+                fullWidth
+                isRequired
+                value={server.authHeader}
+                onChange={(authHeader) => onServer({ authHeader })}
+                isDisabled={pending}
+                isInvalid={server.authHeader.trim() !== "" && !authNameValid(server.authType, server.authHeader)}
+              >
+                <Label>{t("form.authName", { type: server.authType })}</Label>
+                <Input autoComplete="off" spellCheck={false} placeholder={t("form.authNamePlaceholder", { type: server.authType })} />
+              </TextField>
+            ) : null}
+          </div>
+          {server.authType !== "none" && server.shared ? <p className="text-sm text-muted">{t("builder.companyKey")}</p> : null}
+          {server.authType !== "none" && !server.shared ? (
+            <TextField fullWidth isRequired value={server.secret} onChange={(secret) => onServer({ secret })} isDisabled={pending}>
+              <Label>{t("form.secret", { type: server.authType })}</Label>
+              <Input type="password" autoComplete="off" />
+              <Description>{t("form.secretHint", { type: server.authType })}</Description>
+            </TextField>
+          ) : null}
         </>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">{t("builder.tools")}</p>
-          <p className="text-sm text-muted">
-            {t("builder.included", { count: chosen.length, total: tools.length })}
-          </p>
+          <p className="text-sm text-muted">{t("builder.included", { count: chosen.length, total: tools.length })}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="tertiary" isDisabled={pending} onPress={() => onEnabled(tools.filter((tool) => tool.action === "read").map((tool) => tool.name))}>
+          <Button
+            size="sm"
+            variant="tertiary"
+            isDisabled={pending}
+            onPress={() => onEnabled(tools.filter((tool) => tool.action === "read").map((tool) => tool.name))}
+          >
             {t("builder.keepReads")}
           </Button>
-          <Button size="sm" variant="tertiary" isDisabled={pending} onPress={() => onEnabled(tools.filter((tool) => tool.action !== "delete").map((tool) => tool.name))}>
+          <Button
+            size="sm"
+            variant="tertiary"
+            isDisabled={pending}
+            onPress={() => onEnabled(tools.filter((tool) => tool.action !== "delete").map((tool) => tool.name))}
+          >
             {t("builder.dropDeletes")}
           </Button>
           <Button size="sm" variant="tertiary" isDisabled={pending} onPress={() => onEnabled(tools.map((tool) => tool.name))}>
@@ -275,9 +281,7 @@ export default function BuilderReview({
                     <Chip size="sm" variant="soft" color={methodColor(tool.method)}>
                       {tool.method}
                     </Chip>
-                    <span className="font-mono text-xs break-all text-muted">
-                      {baseValid ? toolUrl(server.baseUrl, tool.path) : tool.path}
-                    </span>
+                    <span className="font-mono text-xs break-all text-muted">{baseValid ? toolUrl(server.baseUrl, tool.path) : tool.path}</span>
                   </div>
                   <p className="font-mono text-xs break-all text-muted">{tool.name}</p>
                   {tool.description ? <p className="text-sm text-muted">{tool.description}</p> : null}
@@ -287,9 +291,7 @@ export default function BuilderReview({
                   isDisabled={pending}
                   aria-label={t("builder.includeTool", { name: tool.name })}
                   onChange={(next) => {
-                    onEnabled((current) =>
-                      next ? [...current, tool.name] : current.filter((item) => item !== tool.name),
-                    );
+                    onEnabled((current) => (next ? [...current, tool.name] : current.filter((item) => item !== tool.name)));
                   }}
                 >
                   <Switch.Content>

@@ -71,11 +71,16 @@ export const confluenceConnector: SyncConnector = {
   async test(ctx) {
     const user = jsonOf(await ctx.http.request(`${confluenceApi(ctx.connection.config)}/user/current`, { headers: await headers(ctx) }));
     if (textOf(user.type) === "anonymous") throw new SyncError("CONNECTION_REJECTED", 401);
-    return { account: textOf(user.email) || textOf(user.displayName) || textOf(user.publicName) || textOf(user.username), detail: cloud(ctx) ? "cloud" : "datacenter" };
+    return {
+      account: textOf(user.email) || textOf(user.displayName) || textOf(user.publicName) || textOf(user.username),
+      detail: cloud(ctx) ? "cloud" : "datacenter",
+    };
   },
 
   async browse(ctx) {
-    const spaces = jsonOf(await ctx.http.request(`${confluenceApi(ctx.connection.config)}/space?limit=${BROWSE_LIMIT}`, { headers: await headers(ctx) }));
+    const spaces = jsonOf(
+      await ctx.http.request(`${confluenceApi(ctx.connection.config)}/space?limit=${BROWSE_LIMIT}`, { headers: await headers(ctx) }),
+    );
     return listOf(spaces.results).map((space): BrowseEntry => ({
       id: textOf(space.key),
       name: textOf(space.name) || textOf(space.key),

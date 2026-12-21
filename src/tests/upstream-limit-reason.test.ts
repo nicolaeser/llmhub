@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 
 const GOOGLE_MESSAGE = "You exceeded your current quota, please check your plan and billing details.";
@@ -45,9 +45,7 @@ async function postChat(extra: JsonMap = {}): Promise<Response> {
 
 async function postMessages(): Promise<Response> {
   const { POST } = await import("@/app/api/v1/messages/route");
-  return POST(
-    gatewayRequest("/api/v1/messages", { model: alias, max_tokens: 16, messages: [{ role: "user", content: "hi" }] }),
-  );
+  return POST(gatewayRequest("/api/v1/messages", { model: alias, max_tokens: 16, messages: [{ role: "user", content: "hi" }] }));
 }
 
 async function openAIError(res: Response): Promise<{ message: string; type: string; code: string }> {
@@ -165,10 +163,7 @@ test("a fallback model that was already cooling never carries the first model's 
   gateway.groups.set(alias, groupRow(alias, { fallbackGroups: [fallback] }));
   gateway.reply = (call) =>
     call.body?.model === fallback
-      ? Response.json(
-          { error: { ...GOOGLE_LIMIT.error, details: [{ ...GOOGLE_LIMIT.error.details[0], retryDelay: "120s" }] } },
-          { status: 429 },
-        )
+      ? Response.json({ error: { ...GOOGLE_LIMIT.error, details: [{ ...GOOGLE_LIMIT.error.details[0], retryDelay: "120s" }] } }, { status: 429 })
       : Response.json({ error: { message: firstWords } }, { status: 429, headers: RETRY_AFTER });
   await postChat({ model: fallback });
   gateway.upstream.length = 0;
@@ -190,5 +185,8 @@ test("an account pool keeps its aggregate sentence while a mixed pool names the 
   const pooled = routerGateError(new RouterError("limited", "no_healthy", wait, words));
   assert.match(pooled!.message, /^all ChatGPT subscription \(Codex\) accounts have reached their usage limit; .* \(in 2h\)$/);
   const mixed = routerGateError(new RouterError("limited", "no_healthy", { ...wait, kinds: [] }, words));
-  assert.match(mixed!.message, /^all deployments for this model are rate limited; .* \(in 2h\); the provider answered: Usage limit reached until 18:00\.$/);
+  assert.match(
+    mixed!.message,
+    /^all deployments for this model are rate limited; .* \(in 2h\); the provider answered: Usage limit reached until 18:00\.$/,
+  );
 });

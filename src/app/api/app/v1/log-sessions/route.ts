@@ -7,6 +7,5 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute(
   { permission: PERMISSIONS.SPEND_READ, query: logSessionListQuerySchema },
-  ({ query: { page, pageSize, sort, direction, ...filters } }) =>
-    loadLogSessions({ page, pageSize, filters, sort: { by: sort, direction } }),
+  ({ query: { page, pageSize, sort, direction, ...filters } }) => loadLogSessions({ page, pageSize, filters, sort: { by: sort, direction } }),
 );

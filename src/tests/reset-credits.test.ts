@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import { test, afterEach } from "bun:test";
 import {
   claimClaudeReset,
   claudeOutcome,
@@ -63,7 +63,13 @@ test("a Claude cedar_ember block parses grants with their documented defaults", 
         weekly_resets_at: "2026-10-24T08:00:00+02:00",
         cooldown_until: null,
         exhausted: ["five_hour", "five_hour"],
-        event_props: { surface: "claude_code_cli", tier: "claude_max_20x", tenure_bucket: "365+", billing_path: "stripe", billing_period: "galactic" },
+        event_props: {
+          surface: "claude_code_cli",
+          tier: "claude_max_20x",
+          tenure_bucket: "365+",
+          billing_path: "stripe",
+          billing_period: "galactic",
+        },
       },
       [
         grant({ percent_used: { five_hour: 100 } }),
@@ -125,10 +131,7 @@ test("a Claude cedar_ember block parses grants with their documented defaults", 
   );
   assert.deepEqual([odd?.type, odd?.givesBackWeekly, odd?.unavailableReason], [null, false, "unavailable"]);
   const bare = parseClaudeResets({ cedar_ember: { eligible: true } });
-  assert.deepEqual(
-    [bare?.exhausted, bare?.account, bare?.windows, bare?.grants, bare?.atLimit],
-    [[], null, [], [], false],
-  );
+  assert.deepEqual([bare?.exhausted, bare?.account, bare?.windows, bare?.grants, bare?.atLimit], [[], null, [], [], false]);
   assert.equal(parseClaudeResets(block({ event_props: "broken" }))?.account, null);
   assert.deepEqual(
     { usableNow: parsed.grants[1]!.usableNow, useRequiresLimit: parsed.grants[1]!.useRequiresLimit, label: parsed.grants[1]!.label },
@@ -411,10 +414,7 @@ test("the account list shows banked resets, offers the button only when one can 
   assert.equal(showsResetSummary(null), false);
   assert.equal(showsResetSummary({ available: 0, applicable: 0 }), false);
   assert.equal(showsResetSummary(usable), true);
-  assert.equal(
-    showsResetSummary({ available: 0, applicable: 0, pending: { startedAt: "", retryUntil: "", retryable: true } }),
-    true,
-  );
+  assert.equal(showsResetSummary({ available: 0, applicable: 0, pending: { startedAt: "", retryUntil: "", retryable: true } }), true);
   assert.equal(canRedeemReset(active, usable, true), true);
   assert.equal(canRedeemReset(active, usable, false), false);
   assert.equal(canRedeemReset({ signIn: { status: "expired" } } as Parameters<typeof canRedeemReset>[0], usable, true), false);

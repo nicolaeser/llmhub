@@ -9,14 +9,7 @@ import IconTile from "@/components/console/icon-tile";
 import { LoadError, SectionLoading } from "@/components/console/page-status";
 import InstanceDialog from "@/components/mcp/instance-dialog";
 import InstanceList from "@/components/mcp/instance-list";
-import {
-  countOf,
-  editableScopes,
-  serverHasDefault,
-  sortedInstances,
-  withInstance,
-  withoutInstance,
-} from "@/components/mcp/instance-view";
+import { countOf, editableScopes, serverHasDefault, sortedInstances, withInstance, withoutInstance } from "@/components/mcp/instance-view";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { useSearchParam } from "@/lib/hooks/use-search-param";
 import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";

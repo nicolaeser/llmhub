@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { ZodError, z } from "zod";
 import { withAuditSource } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
@@ -16,7 +16,11 @@ import type { Row } from "@/lib/db/types";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { JsonMap } from "@/types/gateway";
 
-function session(permissions: readonly Permission[], orgId: string | null = null, secondFactor: AuthenticatedSession["secondFactor"] = "TOTP"): AuthenticatedSession {
+function session(
+  permissions: readonly Permission[],
+  orgId: string | null = null,
+  secondFactor: AuthenticatedSession["secondFactor"] = "TOTP",
+): AuthenticatedSession {
   return {
     error: false,
     sessionId: "s",
@@ -33,7 +37,14 @@ function session(permissions: readonly Permission[], orgId: string | null = null
 const failsWith = (code: string) => (err: unknown) => err instanceof Error && err.message === code;
 
 test("the system permission set excludes content, credentials, settings, and role administration", () => {
-  for (const permission of ["logs:content", "settings:read", "settings:manage", "roles:manage", "users:security", "integrations:credentials"] as Permission[]) {
+  for (const permission of [
+    "logs:content",
+    "settings:read",
+    "settings:manage",
+    "roles:manage",
+    "users:security",
+    "integrations:credentials",
+  ] as Permission[]) {
     assert.ok(!SYSTEM_MCP_PERMISSIONS.includes(permission), permission);
   }
   assert.equal(new Set(SYSTEM_MCP_PERMISSIONS).size, SYSTEM_MCP_CATALOG.length);
@@ -41,7 +52,9 @@ test("the system permission set excludes content, credentials, settings, and rol
 });
 
 test("effective permissions are the token subset intersected with the account's current role", () => {
-  assert.deepEqual(intersectSystemPermissions(["tenancy:read", "keys:manage", "logs:content", "bogus"], ["tenancy:read", "logs:content"]), ["tenancy:read"]);
+  assert.deepEqual(intersectSystemPermissions(["tenancy:read", "keys:manage", "logs:content", "bogus"], ["tenancy:read", "logs:content"]), [
+    "tenancy:read",
+  ]);
   assert.deepEqual(intersectSystemPermissions("tenancy:read", ["tenancy:read"]), []);
   assert.deepEqual(systemPermissionList(["users:read", "tenancy:read", "tenancy:read"]), ["tenancy:read", "users:read"]);
   const company = companyCapped(ALL_PERMISSIONS, "org-a");
@@ -52,15 +65,24 @@ test("effective permissions are the token subset intersected with the account's 
 
 test("the picker offers only what the account holds, and only to interactive console sessions", () => {
   const admin = session(["tenancy:read", "users:read", "logs:content", "settings:manage"]);
-  assert.deepEqual(systemPermissionChoices(admin).map((choice) => choice.permission), ["tenancy:read", "users:read"]);
-  assert.deepEqual(systemPermissionChoices(session(["tenancy:read", "users:read"], "org-a")).map((choice) => choice.permission), ["tenancy:read"]);
+  assert.deepEqual(
+    systemPermissionChoices(admin).map((choice) => choice.permission),
+    ["tenancy:read", "users:read"],
+  );
+  assert.deepEqual(
+    systemPermissionChoices(session(["tenancy:read", "users:read"], "org-a")).map((choice) => choice.permission),
+    ["tenancy:read"],
+  );
   assert.deepEqual(systemPermissionChoices(session(["tenancy:read"], null, "MANAGEMENT_KEY")), []);
   assert.deepEqual(systemPermissionChoices(session(["tenancy:read"], null, "MCP_TOKEN")), []);
 
   const self = { kind: "self" } as const;
   assert.deepEqual(checkSystemPermissions(admin, undefined, self), []);
   assert.deepEqual(checkSystemPermissions(admin, ["users:read", "tenancy:read"], self), ["tenancy:read", "users:read"]);
-  assert.throws(() => checkSystemPermissions(admin, ["keys:manage"], self), (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN");
+  assert.throws(
+    () => checkSystemPermissions(admin, ["keys:manage"], self),
+    (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN",
+  );
   assert.throws(() => checkSystemPermissions(admin, ["logs:content"], self), failsWith("VALIDATION"));
   assert.throws(() => checkSystemPermissions(admin, "tenancy:read", self), failsWith("VALIDATION"));
   assert.throws(() => checkSystemPermissions(admin, ["tenancy:read"], { kind: "member", id: "m" }), failsWith("VALIDATION"));
@@ -73,7 +95,10 @@ test("every tool has a unique area_verb_object name, a strict object schema, and
     assert.match(tool.name, /^[a-z]+_[a-z]+(_[a-z]+)*$/, tool.name);
     assert.ok(tool.name.startsWith(`${tool.area}_`), tool.name);
     assert.ok(tool.name.length <= 64);
-    assert.ok(tool.permissions.every((permission) => SYSTEM_MCP_PERMISSIONS.includes(permission)), tool.name);
+    assert.ok(
+      tool.permissions.every((permission) => SYSTEM_MCP_PERMISSIONS.includes(permission)),
+      tool.name,
+    );
     const card = systemToolCard(tool);
     const schema = card.inputSchema as JsonMap;
     assert.equal(schema.type, "object", tool.name);
@@ -119,7 +144,15 @@ test("tools/list shows only what the permissions allow right now, and platform t
   assert.ok(names(["mcp:manage"]).includes("manage_set_mcp_assignments"));
   assert.ok(!names(["mcp:install"]).includes("manage_set_mcp_assignments"));
   assert.ok(names(["mcp:install"], "org-a").includes("manage_set_mcp_assignments"));
-  const platformOnly = ["models:manage", "providers:manage", "pricing:read", "pricing:manage", "budgets:manage", "users:manage", "models:read"] as Permission[];
+  const platformOnly = [
+    "models:manage",
+    "providers:manage",
+    "pricing:read",
+    "pricing:manage",
+    "budgets:manage",
+    "users:manage",
+    "models:read",
+  ] as Permission[];
   const platform = names(platformOnly);
   for (const name of [
     "catalog_list_deployments",
@@ -206,7 +239,7 @@ test("read tools time out, write tools always report the real result, and nothin
   const read = { started: 0, finished: 0 };
   const timedOut = await runSystemTool(actor, slowTool(true, read), {}, live, "2025-06-18", 10);
   assert.equal(timedOut.isError, true);
-  assert.match(((timedOut.content as JsonMap[])[0].text as string), /^TIMEOUT: The read tool/);
+  assert.match((timedOut.content as JsonMap[])[0].text as string, /^TIMEOUT: The read tool/);
 
   const write = { started: 0, finished: 0 };
   const finished = await runSystemTool(actor, slowTool(false, write), {}, live, "2025-06-18", 10);
@@ -225,7 +258,7 @@ test("read tools time out, write tools always report the real result, and nothin
   ended.abort();
   const cancelled = await runSystemTool(actor, slowTool(false, write), {}, ended.signal, "2025-06-18", 10);
   assert.equal(cancelled.isError, true);
-  assert.match(((cancelled.content as JsonMap[])[0].text as string), /^CANCELLED: .*Nothing was changed/);
+  assert.match((cancelled.content as JsonMap[])[0].text as string, /^CANCELLED: .*Nothing was changed/);
   assert.deepEqual(write, { started: 2, finished: 2 });
 });
 

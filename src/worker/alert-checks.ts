@@ -188,22 +188,18 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
     state[key.id] = stamp;
     if (previous[key.id] === stamp) continue;
     const left = daysUntil(key.expiresAt, now);
-    await fireAlert(
-      "key_expiring",
-      `key ${key.keyAlias || key.prefix} expires at ${stamp} (in ${left} ${left === 1 ? "day" : "days"})`,
-      {
-        type: "key_expiring",
-        params: { alias: key.keyAlias || key.prefix, expiresAt: stamp, days: left },
-        target: { kind: "key", id: key.id },
-        audience: {
-          kind: "permission",
-          permission: PERMISSIONS.KEYS_READ_ALL,
-          orgId: key.orgId,
-          owners: key.userId ? [key.userId] : [],
-        },
-        dedupeKey: `key_expiring:${key.id}:${stamp}`,
+    await fireAlert("key_expiring", `key ${key.keyAlias || key.prefix} expires at ${stamp} (in ${left} ${left === 1 ? "day" : "days"})`, {
+      type: "key_expiring",
+      params: { alias: key.keyAlias || key.prefix, expiresAt: stamp, days: left },
+      target: { kind: "key", id: key.id },
+      audience: {
+        kind: "permission",
+        permission: PERMISSIONS.KEYS_READ_ALL,
+        orgId: key.orgId,
+        owners: key.userId ? [key.userId] : [],
       },
-    );
+      dedupeKey: `key_expiring:${key.id}:${stamp}`,
+    });
     await db.orm.public.GatewayAuditLog.create({
       actor: "worker",
       action: "key_expiry_alert",

@@ -110,7 +110,9 @@ export async function saveMarkup(raw: unknown) {
 export async function deleteMarkup(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PRICING_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await db.orm.public.PriceMarkup.select(...MARKUP_FIELDS).where({ id }).first();
+  const existing = await db.orm.public.PriceMarkup.select(...MARKUP_FIELDS)
+    .where({ id })
+    .first();
   if (!existing) throw new Error("NOT_FOUND");
   if (!(await db.orm.public.PriceMarkup.where({ id }).delete())) throw new Error("NOT_FOUND");
   await writeAudit({

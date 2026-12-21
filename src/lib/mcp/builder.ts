@@ -120,7 +120,10 @@ type CallMemo = { structured: boolean | null };
 function requestVariants(messages: JsonMap[], tools: JsonMap[] | null): JsonMap[] {
   const plain = [{ messages, max_tokens: DRAFT_MAX_TOKENS }, { messages }];
   if (!tools) return plain;
-  const withTools = [{ messages, tools, max_tokens: DRAFT_MAX_TOKENS }, { messages, tools }];
+  const withTools = [
+    { messages, tools, max_tokens: DRAFT_MAX_TOKENS },
+    { messages, tools },
+  ];
   return messages.some((message) => message.role === "tool") ? withTools : [...withTools, ...plain];
 }
 
@@ -149,7 +152,12 @@ async function complete(
           const body = variants[at]!;
           try {
             const json = await chatOnce(deployment, group, body, alias);
-            return { json, tools: "tools" in body, structured: "response_format" in body, formatRefused: at === 1 && "response_format" in variants[0]! };
+            return {
+              json,
+              tools: "tools" in body,
+              structured: "response_format" in body,
+              formatRefused: at === 1 && "response_format" in variants[0]!,
+            };
           } catch (err) {
             if (at === variants.length - 1 || !(err instanceof GateError) || err.status !== 400 || contextLimited(err)) throw err;
           }
@@ -326,10 +334,13 @@ export async function pickOperations(instruction: string, tools: HostedTool[], c
   const ask: McpBuilderComplete = completeWith ?? builderComplete(alias);
   const operations = tools.map((tool) => `${tool.name} ${tool.method} ${tool.path} ${tool.title}`).join("\n");
   try {
-    const answer = await ask([
-      { role: "system", content: PICK_SYSTEM },
-      { role: "user", content: `Request:\n${instruction}\n\nOperations:\n${operations}` },
-    ], null);
+    const answer = await ask(
+      [
+        { role: "system", content: PICK_SYSTEM },
+        { role: "user", content: `Request:\n${instruction}\n\nOperations:\n${operations}` },
+      ],
+      null,
+    );
     return readPick(answer.text, tools);
   } catch (err) {
     logger.warn("mcp.builder_pick_failed", errorFields(err));
@@ -355,7 +366,14 @@ export function builderComplete(alias: string): McpBuilderComplete {
   return (messages, tools, options) => complete(alias, messages, tools, options, memo);
 }
 
-export type SpecImport = { server: McpDraftServer; tools: HostedTool[]; picked: Set<string> | null; used: string[]; unused: string[]; extras?: McpSpecExtras };
+export type SpecImport = {
+  server: McpDraftServer;
+  tools: HostedTool[];
+  picked: Set<string> | null;
+  used: string[];
+  unused: string[];
+  extras?: McpSpecExtras;
+};
 
 export async function importSpecs(
   specs: { url: string; document: JsonMap }[],
@@ -406,7 +424,8 @@ export function applySpecImport(state: McpCoverageState, imported: SpecImport, t
   for (const operation of state.operations) {
     if (operation.status !== "pending" || !operation.sources.some((source) => source.origin === "spec")) continue;
     const named = specOperationName(operation.path);
-    const candidates = byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
+    const candidates =
+      byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
     const tool = (named ? candidates.find((entry) => entry.name === named) : undefined) ?? candidates.find((entry) => !taken.has(entry.name));
     if (tool) taken.add(tool.name);
     if (!tool) {
@@ -443,7 +462,9 @@ export function coverageOf(state: McpCoverageState, inventory: Pick<McpInventory
 }
 
 export function includedTools(state: McpCoverageState): string[] {
-  const off = new Set(state.operations.filter((operation) => operation.status === "skipped" && operation.tool).map((operation) => operation.tool));
+  const off = new Set(
+    state.operations.filter((operation) => operation.status === "skipped" && operation.tool).map((operation) => operation.tool),
+  );
   return state.tools.filter((tool) => !off.has(tool.name)).map((tool) => tool.name);
 }
 
@@ -573,7 +594,10 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
   );
   const pages = libraryPages(textSources);
   const sites = reads.flatMap((read) => (read.site && read.crawl ? [read.site] : []));
-  const library = memoryDocsLibrary(pages.map(({ url, title, text }) => ({ url, title, text })), sitePageFetcher(sites));
+  const library = memoryDocsLibrary(
+    pages.map(({ url, title, text }) => ({ url, title, text })),
+    sitePageFetcher(sites),
+  );
   const imported = specs.length ? await importSpecs(specs, input.template, input.instruction, address, MAX_HOSTED_TOOLS) : null;
   if (specs.length && !imported && !pages.length && !attachments.length) throw new Error("MCP_BUILDER_EMPTY");
   const collector = inventoryCollector();

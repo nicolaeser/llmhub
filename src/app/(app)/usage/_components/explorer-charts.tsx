@@ -2,23 +2,10 @@
 
 import { Card } from "@heroui/react";
 import { useFormatter, useTranslations } from "next-intl";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import ChartTooltip from "@/components/console/chart-tooltip";
 import { EXPLORER_OTHER_ID } from "@/lib/usage/usage-query";
-import type {
-  ExplorerMetric,
-  ExplorerSeriesKey,
-  ExplorerSeriesMode,
-  ExplorerSeriesPoint,
-} from "@/types/usage";
+import type { ExplorerMetric, ExplorerSeriesKey, ExplorerSeriesMode, ExplorerSeriesPoint } from "@/types/usage";
 
 const TICK = { fill: "var(--muted)", fontSize: 12 } as const;
 const GRID = { stroke: "var(--separator)", strokeDasharray: "3 4", vertical: false as const };
@@ -96,12 +83,7 @@ export default function ExplorerCharts({
     return format.number(value, "axis");
   }
 
-  const heightClass =
-    seriesMode === "breakdown"
-      ? series.length > 5
-        ? "h-80"
-        : "h-64"
-      : "h-64";
+  const heightClass = seriesMode === "breakdown" ? (series.length > 5 ? "h-80" : "h-64") : "h-64";
 
   return (
     <Card className="mt-5 gap-4">
@@ -124,11 +106,7 @@ export default function ExplorerCharts({
         <div className={heightClass}>
           <ResponsiveContainer width="100%" height="100%">
             {seriesMode === "breakdown" ? (
-              <BarChart
-                layout="vertical"
-                data={chartData}
-                margin={{ top: 8, right: 16, left: 8, bottom: 8 }}
-              >
+              <BarChart layout="vertical" data={chartData} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                 <CartesianGrid {...GRID} horizontal={false} vertical />
                 <XAxis
                   type="number"
@@ -138,15 +116,7 @@ export default function ExplorerCharts({
                   allowDecimals={isMoney}
                   tickFormatter={(value) => formatAxisTick(Number(value))}
                 />
-                <YAxis
-                  type="category"
-                  dataKey="label"
-                  tick={TICK}
-                  tickLine={false}
-                  axisLine={false}
-                  width={128}
-                  tickFormatter={shortName}
-                />
+                <YAxis type="category" dataKey="label" tick={TICK} tickLine={false} axisLine={false} width={128} tickFormatter={shortName} />
                 <Tooltip
                   cursor={HOVER}
                   content={(props) => (
@@ -173,20 +143,9 @@ export default function ExplorerCharts({
                 ))}
               </BarChart>
             ) : (
-              <BarChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: 4, bottom: 0 }}
-                barCategoryGap="18%"
-              >
+              <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barCategoryGap="18%">
                 <CartesianGrid {...GRID} />
-                <XAxis
-                  dataKey="key"
-                  tick={TICK}
-                  tickLine={false}
-                  axisLine={false}
-                  minTickGap={24}
-                  tickFormatter={formatDay}
-                />
+                <XAxis dataKey="key" tick={TICK} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={formatDay} />
                 <YAxis
                   tick={TICK}
                   tickLine={false}

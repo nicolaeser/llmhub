@@ -16,7 +16,6 @@ export const PATCH = appRoute(
   ({ params, body }) => renameConnectLink({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteConnectLink(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteConnectLink(params.id),
 );

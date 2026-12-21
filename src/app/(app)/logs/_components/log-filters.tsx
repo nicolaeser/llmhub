@@ -85,12 +85,12 @@ export default function LogFilters({
   const compact = useMediaQuery(BELOW_MD);
   const label = values.label.trim() ? parseLabelFilter(values.label) : null;
   const labelInvalid = values.label.trim() !== "" && !label;
-  const set = <K extends keyof LogFilterValues>(key: K) => (value: LogFilterValues[K]) =>
-    setValues((current) => ({ ...current, [key]: value }));
+  const set =
+    <K extends keyof LogFilterValues>(key: K) =>
+    (value: LogFilterValues[K]) =>
+      setValues((current) => ({ ...current, [key]: value }));
   const withSelected = (listed: LogOption[], id: string, kind: "key" | "user"): PickerItem[] =>
-    !id || listed.some((option) => option.id === id)
-      ? listed
-      : [...listed, { id, label: t("filters.selected", { kind }), detail: id }];
+    !id || listed.some((option) => option.id === id) ? listed : [...listed, { id, label: t("filters.selected", { kind }), detail: id }];
 
   const form = (
     <Form
@@ -187,8 +187,7 @@ export default function LogFilters({
             <Select
               selectedKey={values.guardrail || "all"}
               onSelectionChange={(key) => {
-                const next: GuardrailLogFilter =
-                  key === "any" || key === "blocked" || key === "flagged" ? key : "";
+                const next: GuardrailLogFilter = key === "any" || key === "blocked" || key === "flagged" ? key : "";
                 set("guardrail")(next);
               }}
               aria-label={t("filters.guardrail")}

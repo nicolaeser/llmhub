@@ -12,12 +12,7 @@ import {
   resolveProvider,
   storedLinkResolver,
 } from "@/lib/auth/identity-providers";
-import {
-  entraTenantIdIssuer,
-  refreshOidcGrant,
-  unverifiedIssuer,
-  verifyLogoutToken,
-} from "@/lib/auth/oidc";
+import { entraTenantIdIssuer, refreshOidcGrant, unverifiedIssuer, verifyLogoutToken } from "@/lib/auth/oidc";
 import { securityEvent } from "@/lib/auth/security-events";
 import { digest, open, seal } from "@/lib/crypto";
 import { errorFields } from "@/lib/logging/format";
@@ -129,12 +124,7 @@ export async function backchannelLogout(logoutToken: string, fetchFn: typeof fet
   return count;
 }
 
-async function accessRemoved(
-  provider: ProviderSettings,
-  user: AccessUser,
-  grant: StoredGrant,
-  fetchFn: typeof fetch,
-): Promise<boolean> {
+async function accessRemoved(provider: ProviderSettings, user: AccessUser, grant: StoredGrant, fetchFn: typeof fetch): Promise<boolean> {
   try {
     const refreshed = await refreshOidcGrant({
       resolved: resolveProvider(provider),
@@ -149,11 +139,7 @@ async function accessRemoved(
   }
 }
 
-async function refreshedRoleId(
-  provider: ProviderSettings,
-  userId: string,
-  refreshed: OidcRefresh,
-): Promise<string | null | undefined> {
+async function refreshedRoleId(provider: ProviderSettings, userId: string, refreshed: OidcRefresh): Promise<string | null | undefined> {
   if (refreshed.status !== "valid" || !provider.app_roles || !refreshed.groups) return undefined;
   const appRoles = refreshed.appRoles ?? [];
   const groups = await scimGroupValues(userId, { id: provider.id, orgId: provider.orgId });

@@ -13,17 +13,7 @@ import { accountState, partialLimits, recoveryAt } from "./account-status";
 
 export const ACCOUNT_SUMMARY_SIZE = 3;
 
-export type AccountMenuAction =
-  | "details"
-  | "refresh"
-  | "signIn"
-  | "edit"
-  | "relink"
-  | "access"
-  | "pause"
-  | "resume"
-  | "import"
-  | "disconnect";
+export type AccountMenuAction = "details" | "refresh" | "signIn" | "edit" | "relink" | "access" | "pause" | "resume" | "import" | "disconnect";
 
 export type AccountRow = {
   state: AccountState;
@@ -50,12 +40,7 @@ export type AccountRow = {
   ceiling: number;
 };
 
-export function accountRow(
-  row: ProviderView,
-  entry: LimitSnapshot | undefined,
-  reports: boolean,
-  now: number,
-): AccountRow {
+export function accountRow(row: ProviderView, entry: LimitSnapshot | undefined, reports: boolean, now: number): AccountRow {
   const state = accountState(row, entry, reports, now);
   const limits = entry?.limits ?? null;
   const groups = limitGroups(row.kind, limits, now);
@@ -111,7 +96,5 @@ export function accountMatches(row: ProviderView, query: string, labels: string[
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return true;
   const shown = [row.signIn?.account ?? "", row.name, row.signIn?.plan ?? "", row.sharedVia ?? "", row.connect?.label ?? ""];
-  return [...shown, ...labels].some((value) =>
-    value.toLocaleLowerCase().includes(needle),
-  );
+  return [...shown, ...labels].some((value) => value.toLocaleLowerCase().includes(needle));
 }

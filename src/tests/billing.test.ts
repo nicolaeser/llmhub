@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { costOf } from "@/lib/gateway/billing/cost";
-import {
-  catalogPricesOf,
-  parsePricing,
-  priceForUpstream,
-} from "@/lib/gateway/upstreams/provider-prices";
+import { catalogPricesOf, parsePricing, priceForUpstream } from "@/lib/gateway/upstreams/provider-prices";
 import type { Deployment } from "@/types/routing";
 
-function deployment(
-  over: Partial<Deployment> & Pick<Deployment, "id">,
-): Deployment {
+function deployment(over: Partial<Deployment> & Pick<Deployment, "id">): Deployment {
   return {
     kind: "openai",
     base_url: "https://example.invalid/v1",
@@ -31,10 +25,7 @@ test("routed bills the serving deployment rates", () => {
     cost_input_per_1k: 2,
     cost_output_per_1k: 4,
   });
-  const peers = [
-    serving,
-    deployment({ id: "other", cost_input_per_1k: 9, cost_output_per_1k: 9 }),
-  ];
+  const peers = [serving, deployment({ id: "other", cost_input_per_1k: 9, cost_output_per_1k: 9 })];
   assert.equal(costOf(serving, usage), 6);
   assert.equal(costOf(serving, usage, { mode: "routed", peers }), 6);
 });
@@ -45,10 +36,7 @@ test("average bills the unweighted mean of group rates", () => {
     cost_input_per_1k: 2,
     cost_output_per_1k: 4,
   });
-  const peers = [
-    serving,
-    deployment({ id: "mid", cost_input_per_1k: 6, cost_output_per_1k: 8 }),
-  ];
+  const peers = [serving, deployment({ id: "mid", cost_input_per_1k: 6, cost_output_per_1k: 8 })];
   assert.equal(costOf(serving, usage, { mode: "average", peers }), 10);
 });
 
@@ -58,10 +46,7 @@ test("average is a floor when the serving deployment is cheaper", () => {
     cost_input_per_1k: 1,
     cost_output_per_1k: 1,
   });
-  const peers = [
-    serving,
-    deployment({ id: "pricey", cost_input_per_1k: 5, cost_output_per_1k: 5 }),
-  ];
+  const peers = [serving, deployment({ id: "pricey", cost_input_per_1k: 5, cost_output_per_1k: 5 })];
   assert.equal(costOf(serving, usage, { mode: "average", peers }), 6);
 });
 
@@ -71,10 +56,7 @@ test("average floor uses the serving price when it is higher than the mean", () 
     cost_input_per_1k: 8,
     cost_output_per_1k: 8,
   });
-  const peers = [
-    serving,
-    deployment({ id: "cheap", cost_input_per_1k: 2, cost_output_per_1k: 2 }),
-  ];
+  const peers = [serving, deployment({ id: "cheap", cost_input_per_1k: 2, cost_output_per_1k: 2 })];
   assert.equal(costOf(serving, usage, { mode: "average", peers }), 16);
 });
 
@@ -88,10 +70,7 @@ test("zero rates apply the token fallback once, not twice", () => {
 
 test("average does not take the token fallback over a real mean", () => {
   const serving = deployment({ id: "free" });
-  const peers = [
-    serving,
-    deployment({ id: "priced", cost_input_per_1k: 1, cost_output_per_1k: 1 }),
-  ];
+  const peers = [serving, deployment({ id: "priced", cost_input_per_1k: 1, cost_output_per_1k: 1 })];
   assert.equal(costOf(serving, usage, { mode: "average", peers }), 1);
 });
 

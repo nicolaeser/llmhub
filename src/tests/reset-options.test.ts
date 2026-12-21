@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { claudeWindows } from "@/lib/gateway/upstreams/claude-usage";
 import { claudeResetCredits, codexResetCredits, parseClaudeResets, parseCodexCredits } from "@/lib/gateway/upstreams/reset-credits";
-import {
-  claudeResetOptions,
-  pendingOptions,
-  pickResetOption,
-  RESET_BLOCKER_CODES,
-} from "@/lib/gateway/upstreams/reset-options";
+import { claudeResetOptions, pendingOptions, pickResetOption, RESET_BLOCKER_CODES } from "@/lib/gateway/upstreams/reset-options";
 import { resetCreditsView } from "@/lib/gateway/upstreams/reset-state";
 import type { JsonMap } from "@/types/gateway";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
@@ -70,8 +65,7 @@ function grant(id: string, change: JsonMap = {}): JsonMap {
   };
 }
 
-const fableGrant = (change: JsonMap = {}) =>
-  grant("fable_1", { clears: ["seven_day_overage_included"], gives_back_weekly: true, ...change });
+const fableGrant = (change: JsonMap = {}) => grant("fable_1", { clears: ["seven_day_overage_included"], gives_back_weekly: true, ...change });
 const weeklyGrant = (change: JsonMap = {}) =>
   grant("weekly_1", { clears: ["seven_day", "seven_day_overage_included"], type: "weekly", ...change });
 const fullGrant = (change: JsonMap = {}) =>
@@ -275,7 +269,12 @@ test("an early-use grant can be spent by hand but never helps and is never recom
   assert.deepEqual(summary(early), { full_1: [null, false, false] });
   assert.equal(pickResetOption(early, "", "manual").id, "full_1");
   assert.throws(() => pickResetOption(early, "", "auto"), /^Error: RESET_NOT_AVAILABLE$/);
-  const lens = options(usage(96, 10, 5, 30), [fullGrant({ use_requires_limit: false }), sessionGrant({ use_requires_limit: false })], { at_limit: false }, 95);
+  const lens = options(
+    usage(96, 10, 5, 30),
+    [fullGrant({ use_requires_limit: false }), sessionGrant({ use_requires_limit: false })],
+    { at_limit: false },
+    95,
+  );
   assert.deepEqual(summary(lens), { full_1: [null, true, true], session_1: ["other_limit", false, false] });
   const bound = options(usage(96, 10, 5, 30), [fullGrant()], { at_limit: false }, 95);
   assert.deepEqual(summary(bound), { full_1: ["needs_limit", true, false] });
@@ -303,7 +302,9 @@ test("no upstream codename reaches a scope or a label, and unknown windows stay 
       eligible: true,
       at_limit: true,
       grants: [
-        fullGrant({ clears: ["five_hour", "seven_day", "seven_day_overage_included", "seven_day_opus", "seven_day_omelette", "brand_new_window"] }),
+        fullGrant({
+          clears: ["five_hour", "seven_day", "seven_day_overage_included", "seven_day_opus", "seven_day_omelette", "brand_new_window"],
+        }),
         fableGrant(),
         grant("opus_1", { clears: ["seven_day_opus", "seven_day_sonnet"] }),
         grant("typed_1", { type: "session" }),
@@ -341,7 +342,10 @@ test("no upstream codename reaches a scope or a label, and unknown windows stay 
   assert.equal(full?.family, "full");
   assert.deepEqual([opus?.family, opus?.scope, opus?.blocker], ["scoped", "Opus, Sonnet", "other_limit"]);
   assert.deepEqual([typed?.family, typed?.refills.length, typed?.blocker], ["five_hour", 0, "other_limit"]);
-  assert.equal(credits.options!.every((item) => item.movesWeeklyResetDay === false), true);
+  assert.equal(
+    credits.options!.every((item) => item.movesWeeklyResetDay === false),
+    true,
+  );
   assert.equal("claude" in credits, false);
   const pool = claudeResetCredits(
     parseClaudeResets({
@@ -474,22 +478,41 @@ test("Codex credits become full options and the soonest expiry is recommended wh
       ["seven_day", "weekly", 40, false],
     ],
   );
-  assert.deepEqual(credits.limits!.map((limit) => [limit.family, limit.scope]), [["five_hour", ""], ["weekly", ""], ["scoped", "Spark"]]);
+  assert.deepEqual(
+    credits.limits!.map((limit) => [limit.family, limit.scope]),
+    [
+      ["five_hour", ""],
+      ["weekly", ""],
+      ["scoped", "Spark"],
+    ],
+  );
   assert.throws(() => pickResetOption(credits.options!, "", "manual"), /^Error: RESET_CHOICE_REQUIRED$/);
   assert.equal(pickResetOption(credits.options!, "late", "manual").id, "late");
   assert.equal(pickResetOption(credits.options!, "", "auto").id, "soon");
   assert.throws(() => pickResetOption(credits.options!, "spent", "manual"), /^Error: RESET_NOT_AVAILABLE$/);
   const calm = [window(18_000, 96), window(604_800, 40)];
   const idle = codexResetCredits({ available: 2, applicable: 2 }, list, NOW, calm)!;
-  assert.deepEqual(idle.options!.map((item) => [item.blocker, item.helpsNow, item.recommended]), [[null, false, false], [null, false, false]]);
+  assert.deepEqual(
+    idle.options!.map((item) => [item.blocker, item.helpsNow, item.recommended]),
+    [
+      [null, false, false],
+      [null, false, false],
+    ],
+  );
   assert.throws(() => pickResetOption(idle.options!, "", "auto"), /^Error: RESET_NOT_AVAILABLE$/);
   const lens = codexResetCredits({ available: 2, applicable: 2 }, list, NOW, calm, { reachedPercent: 95 })!;
   assert.equal(pickResetOption(lens.options!, "", "auto").id, "soon");
   const unusable = codexResetCredits({ available: 2, applicable: 0 }, list, NOW, windows)!;
-  assert.deepEqual(unusable.options!.map((item) => item.blocker), ["not_usable", "not_usable"]);
+  assert.deepEqual(
+    unusable.options!.map((item) => item.blocker),
+    ["not_usable", "not_usable"],
+  );
   assert.throws(() => pickResetOption(unusable.options!, "soon", "manual"), /^Error: RESET_NOT_USABLE$/);
   const waiting = codexResetCredits({ available: 2, applicable: 0 }, list, NOW, calm)!;
-  assert.deepEqual(waiting.options!.map((item) => item.blocker), ["needs_limit", "needs_limit"]);
+  assert.deepEqual(
+    waiting.options!.map((item) => item.blocker),
+    ["needs_limit", "needs_limit"],
+  );
 });
 
 test("the console view rebuilds options from the newest limits, hides the raw grant block, and blocks while a claim is unresolved", () => {
@@ -508,7 +531,13 @@ test("the console view rebuilds options from the newest limits, hides the raw gr
     extraUsage: null,
     fetchedAt,
   });
-  const older = resetCreditsView("claude", limits(claudeWindows(usage(100, 0, 0)), new Date(NOW - 40 * 60_000).toISOString()), stored, null, NOW)!;
+  const older = resetCreditsView(
+    "claude",
+    limits(claudeWindows(usage(100, 0, 0)), new Date(NOW - 40 * 60_000).toISOString()),
+    stored,
+    null,
+    NOW,
+  )!;
   assert.deepEqual(summary(older.options!), { fable_1: ["needs_limit", false, false], weekly_1: ["needs_limit", false, false] });
   const newer = resetCreditsView("claude", limits(claudeWindows(usage(100, 0, 0)), new Date(NOW - 60_000).toISOString()), stored, null, NOW)!;
   assert.deepEqual(summary(newer.options!), { fable_1: ["nothing_to_give_back", false, false], weekly_1: [null, true, true] });
@@ -521,7 +550,13 @@ test("the console view rebuilds options from the newest limits, hides the raw gr
       ["weekly_1", true],
     ],
   );
-  assert.deepEqual(newer.limits?.map((limit) => [limit.key, limit.limitReached]), [["seven_day", true], ["seven_day_overage_included", false]]);
+  assert.deepEqual(
+    newer.limits?.map((limit) => [limit.key, limit.limitReached]),
+    [
+      ["seven_day", true],
+      ["seven_day_overage_included", false],
+    ],
+  );
   assert.equal("claude" in newer, false);
   assert.doesNotMatch(JSON.stringify(newer), /iguana|necktie|weekly_scoped/);
   const state: ResetState = {
@@ -531,17 +566,33 @@ test("the console view rebuilds options from the newest limits, hides the raw gr
   const held = resetCreditsView("claude", limits(claudeWindows(usage(100, 0, 0)), new Date(NOW - 60_000).toISOString()), stored, state, NOW)!;
   assert.deepEqual(summary(held.options!), { fable_1: ["pending", false, false], weekly_1: ["pending", true, false] });
   assert.equal(held.canRedeem, true);
-  assert.deepEqual(pendingOptions(stored.options!).map((item) => item.blocker), ["pending", "pending"]);
+  assert.deepEqual(
+    pendingOptions(stored.options!).map((item) => item.blocker),
+    ["pending", "pending"],
+  );
   const codex = resetCreditsView(
     "codex",
     {
       ...limits([{ scope: "", usedPercent: 100, windowSeconds: 18_000, resetsAt: SESSION_RESET, limitReached: true }], readAt),
       resetCredits: { available: 2, applicable: 2 },
     },
-    { available: 2, applicable: 2, credits: [{ id: "a", title: "A", expiresAt: "2026-11-20T00:00:00Z" }, { id: "gone", title: "", expiresAt: "2026-11-01T00:00:00Z" }] },
+    {
+      available: 2,
+      applicable: 2,
+      credits: [
+        { id: "a", title: "A", expiresAt: "2026-11-20T00:00:00Z" },
+        { id: "gone", title: "", expiresAt: "2026-11-01T00:00:00Z" },
+      ],
+    },
     null,
     NOW,
   )!;
-  assert.deepEqual(codex.options?.map((item) => [item.id, item.blocker, item.recommended]), [["a", null, true]]);
-  assert.deepEqual(codex.credits?.map((item) => item.id), ["a"]);
+  assert.deepEqual(
+    codex.options?.map((item) => [item.id, item.blocker, item.recommended]),
+    [["a", null, true]],
+  );
+  assert.deepEqual(
+    codex.credits?.map((item) => item.id),
+    ["a"],
+  );
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   COOLDOWN_MS,
   coolingDown,
@@ -49,7 +49,7 @@ test("latency percentiles interpolate inside the bucket that holds the rank", ()
 test("foldHealth sums minute hashes per deployment and ignores malformed fields", () => {
   const counts = foldHealth([
     { "dep-a|ok": "3", "dep-a|l2": "3", "dep-b|fail": "2", "dep-b|trip": "1" },
-    { "dep-a|ok": 1, "dep-a|fail": 1, "dep-a|l2": 1, "broken": "4", "dep-a|l999": "1", "dep-a|ok2": "x" },
+    { "dep-a|ok": 1, "dep-a|fail": 1, "dep-a|l2": 1, broken: "4", "dep-a|l999": "1", "dep-a|ok2": "x" },
   ]);
   const a = counts.get("dep-a")!;
   assert.equal(a.ok, 4);

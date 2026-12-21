@@ -53,18 +53,10 @@ export default function CheckDialog({
       onSubmit={save}
     >
       {section === "injection" ? (
-        <InjectionFields
-          value={draft.injection}
-          onChange={(injection) => setDraft({ ...draft, injection })}
-          isDisabled={pending}
-        />
+        <InjectionFields value={draft.injection} onChange={(injection) => setDraft({ ...draft, injection })} isDisabled={pending} />
       ) : (
         <>
-          <SecretsFields
-            value={draft.secrets}
-            onChange={(secrets) => setDraft({ ...draft, secrets })}
-            isDisabled={pending}
-          />
+          <SecretsFields value={draft.secrets} onChange={(secrets) => setDraft({ ...draft, secrets })} isDisabled={pending} />
           <Alert status="accent">
             <Alert.Indicator />
             <Alert.Content>

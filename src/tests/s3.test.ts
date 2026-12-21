@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { S3Error } from "@/lib/s3/client";
 import { s3FromParts } from "@/lib/s3/config";
 import { hasPlaceholder, presetEndpoint, S3_PRESETS, s3Preset } from "@/lib/s3/presets";
@@ -27,10 +27,7 @@ test("path-style, virtual-hosted, and custom domain URLs", () => {
   };
   assert.equal(objectUrl(base, "files/id/a.json").toString(), "https://minio.internal:9000/llmhub/prod/files/id/a.json");
 
-  const vhost = objectUrl(
-    { ...base, endpoint: "https://s3.eu-central-1.amazonaws.com", addressing: "virtual-hosted" },
-    "files/id/a.json",
-  );
+  const vhost = objectUrl({ ...base, endpoint: "https://s3.eu-central-1.amazonaws.com", addressing: "virtual-hosted" }, "files/id/a.json");
   assert.equal(vhost.hostname, "llmhub.s3.eu-central-1.amazonaws.com");
   assert.equal(vhost.pathname, "/prod/files/id/a.json");
 
@@ -118,10 +115,7 @@ test("storage probe failures map to stable codes without upstream text", () => {
   assert.equal(new S3Error(403, xml("AccessDenied")).message.includes("secret detail"), false);
 });
 
-async function withFetch<T>(
-  handler: (method: string, url: string, body: Buffer | null) => Response | Promise<Response>,
-  run: () => Promise<T>,
-) {
+async function withFetch<T>(handler: (method: string, url: string, body: Buffer | null) => Response | Promise<Response>, run: () => Promise<T>) {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
     handler(init?.method ?? "GET", String(input), init?.body ? Buffer.from(init.body as Buffer) : null)) as typeof fetch;
@@ -146,17 +140,11 @@ test("probeStorage writes, reads back, and deletes one object under the prefix",
     () => probeStorage(runtime),
   );
   assert.equal(ok.ok, true);
-  assert.deepEqual(seen, [
-    "PUT /hub/prod/llmhub-probe/ID.txt",
-    "GET /hub/prod/llmhub-probe/ID.txt",
-    "DELETE /hub/prod/llmhub-probe/ID.txt",
-  ]);
+  assert.deepEqual(seen, ["PUT /hub/prod/llmhub-probe/ID.txt", "GET /hub/prod/llmhub-probe/ID.txt", "DELETE /hub/prod/llmhub-probe/ID.txt"]);
 
   const denied = await withFetch(
     (method) =>
-      method === "PUT"
-        ? new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 })
-        : new Response(null, { status: 500 }),
+      method === "PUT" ? new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }) : new Response(null, { status: 500 }),
     () => probeStorage(runtime),
   );
   assert.deepEqual(denied, { ok: false, step: "put", code: "DENIED", status: 403 });

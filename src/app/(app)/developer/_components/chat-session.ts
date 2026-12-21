@@ -157,10 +157,7 @@ export async function readAssistantStream(
           onSources(sources);
           continue;
         }
-        assistant +=
-          json.choices?.[0]?.delta?.content ||
-          json.choices?.[0]?.message?.content ||
-          "";
+        assistant += json.choices?.[0]?.delta?.content || json.choices?.[0]?.message?.content || "";
         onUpdate(assistant);
       } catch {
         continue;

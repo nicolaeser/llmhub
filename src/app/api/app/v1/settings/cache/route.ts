@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.SETTINGS_READ, platformOnly: true }, () => loadCache());
 
-export const PUT = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: cacheSettingsBodySchema },
-  ({ body }) => saveCache(body),
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: cacheSettingsBodySchema }, ({ body }) =>
+  saveCache(body),
 );

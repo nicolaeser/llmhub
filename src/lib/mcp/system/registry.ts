@@ -14,16 +14,15 @@ export const contextTool = defineTool({
   name: "hub_get_context",
   area: "hub",
   title: "Get access context",
-  description: "Who this token acts as, whether the scope is the whole platform or one company, and which LLM Hub permissions the tools use right now.",
+  description:
+    "Who this token acts as, whether the scope is the whole platform or one company, and which LLM Hub permissions the tools use right now.",
   input: z.strictObject({}),
   permissions: [],
   readOnly: true,
   idempotent: true,
   async run(_args, session) {
     const companyId = companyOf(session);
-    const company = companyId
-      ? await db.orm.public.Organization.where({ id: companyId }).select("id", "alias").first()
-      : null;
+    const company = companyId ? await db.orm.public.Organization.where({ id: companyId }).select("id", "alias").first() : null;
     const scope = company ? { kind: "company", id: company.id, alias: company.alias } : { kind: "platform" };
     const tools = systemToolsFor(session).map((tool) => tool.name);
     return {

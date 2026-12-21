@@ -38,12 +38,7 @@ export function localDay(at: Date, timeZone: string): LocalDay {
   };
 }
 
-export function digestDue(
-  mode: string,
-  timeZone: string,
-  sentAt: Date | null,
-  now: Date,
-): { period: string; days: number } | null {
+export function digestDue(mode: string, timeZone: string, sentAt: Date | null, now: Date): { period: string; days: number } | null {
   if (mode !== "daily" && mode !== "weekly") return null;
   const today = localDay(now, timeZone);
   if (today.hour < DIGEST_HOUR) return null;

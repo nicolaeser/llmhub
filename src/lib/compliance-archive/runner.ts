@@ -34,14 +34,7 @@ import { s3UploadStream } from "@/lib/s3/upload";
 import { joinKey } from "@/lib/s3/url";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { currentBuild } from "@/lib/updates/build";
-import type {
-  ArchiveDataset,
-  ArchiveDayResult,
-  ArchiveManifest,
-  ArchiveRunRow,
-  ArchiveTick,
-  ComplianceArchiveSettings,
-} from "@/types/archive";
+import type { ArchiveDataset, ArchiveDayResult, ArchiveManifest, ArchiveRunRow, ArchiveTick, ComplianceArchiveSettings } from "@/types/archive";
 import type { RowInput } from "@/lib/db/types";
 import type { S3Runtime } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
@@ -183,12 +176,7 @@ async function exportDay(
   };
 }
 
-async function exportRun(
-  run: ArchiveRunRow,
-  settings: ComplianceArchiveSettings,
-  runtime: S3Runtime,
-  lease: ArchiveLease,
-): Promise<boolean> {
+async function exportRun(run: ArchiveRunRow, settings: ComplianceArchiveSettings, runtime: S3Runtime, lease: ArchiveLease): Promise<boolean> {
   const attempts = run.attempts + 1;
   const day = dayKey(run.day);
   await updateRun(run.id, { status: "running", attempts, startedAt: new Date(), error: "", format: settings.format, bucket: runtime.bucket });
@@ -267,11 +255,7 @@ export async function expireArchiveObjects(enterprise: Enterprise, now: Date): P
   const lastDay = lastExpiredDay(now, settings.retention_days);
   if (!lastDay) return 0;
   const runs = await db.orm.public.ComplianceArchiveRun.where((run, { fns }) =>
-    fns.and(
-      run.status.eq("done"),
-      run.day.lte(dayKey(lastDay)),
-      fns.or(run.retainUntil.isNull(), run.retainUntil.lte(now)),
-    ),
+    fns.and(run.status.eq("done"), run.day.lte(dayKey(lastDay)), fns.or(run.retainUntil.isNull(), run.retainUntil.lte(now))),
   )
     .orderBy((run) => run.day.asc())
     .limit(ARCHIVE_EXPIRE_BATCH)

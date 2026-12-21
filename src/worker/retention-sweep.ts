@@ -4,25 +4,14 @@ import db from "@/lib/db/prisma";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import {
-  DEFAULT_CONTENT_RETENTION_DAYS,
-  DEFAULT_LOG_RETENTION_DAYS,
-  DEFAULT_SECURITY_RETENTION_DAYS,
-} from "@/lib/settings/retention-defaults";
+import { DEFAULT_CONTENT_RETENTION_DAYS, DEFAULT_LOG_RETENTION_DAYS, DEFAULT_SECURITY_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
 import { contentMaxBytes, utcDayStart } from "@/lib/gateway/request-logs/content-size";
 import type { ContentStoragePolicy } from "@/types/logs";
 import type { Enterprise } from "@/types/settings";
 import { heldCutoff } from "@/lib/compliance-archive/plan";
 import type { RetentionHolds } from "@/types/archive";
 import { retentionCutoff, shorterRetention } from "./retention";
-import type {
-  RetentionOptions,
-  RetentionRun,
-  RetentionStep,
-  RetentionSweepOptions,
-  RetentionTable,
-  RetentionTask,
-} from "@/types/jobs";
+import type { RetentionOptions, RetentionRun, RetentionStep, RetentionSweepOptions, RetentionTable, RetentionTask } from "@/types/jobs";
 
 const RETENTION_CHUNK = 1_000;
 const RETENTION_BUDGET_MS = 20_000;
@@ -61,8 +50,10 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((log) => log.createdAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.RequestLog.where((log) => log.id.in(ids)).deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) => db.orm.public.RequestLog.where((log) => log.id.in(ids)).deleteAndCount(),
     );
   },
   toolExecutions: async (cutoff, take) => {
@@ -71,8 +62,10 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((execution) => execution.startedAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.ToolExecution.where((execution) => execution.id.in(ids)).deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) => db.orm.public.ToolExecution.where((execution) => execution.id.in(ids)).deleteAndCount(),
     );
   },
   securityEvents: async (cutoff, take) => {
@@ -81,8 +74,10 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((event) => event.createdAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.UserSecurityEvent.where((event) => event.id.in(ids)).deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) => db.orm.public.UserSecurityEvent.where((event) => event.id.in(ids)).deleteAndCount(),
     );
   },
   spendEvents: async (cutoff, take) => {
@@ -91,8 +86,10 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((event) => event.createdAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.SpendEvent.where((event) => event.id.in(ids)).deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) => db.orm.public.SpendEvent.where((event) => event.id.in(ids)).deleteAndCount(),
     );
   },
   usageRows: async (cutoff) => {
@@ -119,8 +116,10 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((audit) => audit.createdAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.GatewayAuditLog.where((audit) => audit.id.in(ids)).deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) => db.orm.public.GatewayAuditLog.where((audit) => audit.id.in(ids)).deleteAndCount(),
     );
   },
   approvalRequests: async (cutoff, take) => {
@@ -130,10 +129,13 @@ const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<Rete
       .orderBy((request) => request.decidedAt.asc())
       .limit(take)
       .all();
-    return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      db.orm.public.ApprovalRequest.where({ status: "rejected" })
-        .where((request) => request.id.in(ids))
-        .deleteAndCount(),
+    return deleteIds(
+      rows.map((row) => row.id),
+      take,
+      (ids) =>
+        db.orm.public.ApprovalRequest.where({ status: "rejected" })
+          .where((request) => request.id.in(ids))
+          .deleteAndCount(),
     );
   },
 };
@@ -200,11 +202,7 @@ export async function runRetention(tasks: RetentionTask[], options: RetentionOpt
   return { deleted, backlog: pending.map((task) => task.name) };
 }
 
-export async function runRetentionSweep(
-  enterprise: Enterprise,
-  now: Date,
-  options: RetentionSweepOptions = {},
-): Promise<RetentionRun | null> {
+export async function runRetentionSweep(enterprise: Enterprise, now: Date, options: RetentionSweepOptions = {}): Promise<RetentionRun | null> {
   const tasks = retentionTasks(enterprise, now, options.holds ?? {});
   if (!tasks.length) return { deleted: {}, backlog: [] };
   const leaseKey = options.leaseKey ?? RETENTION_LEASE;

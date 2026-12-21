@@ -114,7 +114,10 @@ export function cleanToolName(raw: string): string {
 }
 
 export function cleanParamName(raw: string): string {
-  const snake = raw.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  const snake = raw
+    .trim()
+    .replace(/[^A-Za-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   const named = /^[A-Za-z]/.test(snake) ? snake : `p_${snake}`;
   return named.slice(0, 64).replace(/_+$/, "");
 }
@@ -176,7 +179,9 @@ export function extractJson(answer: string): unknown {
 }
 
 function authOf(value: unknown): McpDraftServer["authType"] {
-  const kind = text(value).toLowerCase().replace(/[^a-z]/g, "");
+  const kind = text(value)
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
   if (kind === "bearer" || kind === "oauth" || kind === "oauth2" || kind === "token") return "bearer";
   if (kind === "basic" || kind === "httpbasic") return "basic";
   if (kind === "query" || kind === "apikeyquery" || kind === "queryparam" || kind === "queryparameter") return "query";
@@ -245,9 +250,7 @@ export function normalizeTool(item: unknown, baseUrl: string): HostedTool | null
   for (const name of [...pathNames, ...located.query]) {
     if (!asMap(properties[name])) properties[name] = { type: "string" };
   }
-  const query = [...new Set([...names(record.query), ...located.query])].filter(
-    (name) => QUERY_NAME.test(name) && name in properties,
-  );
+  const query = [...new Set([...names(record.query), ...located.query])].filter((name) => QUERY_NAME.test(name) && name in properties);
   const required = [...new Set([...names(schema.required).filter((name) => name in properties), ...pathNames])];
   const inputSchema: JsonMap = { ...schema, type: "object", properties };
   if (required.length) inputSchema.required = required;
@@ -345,7 +348,8 @@ const PROJECTION_SCHEMA: JsonMap = {
   type: "array",
   items: { type: "string" },
   maxItems: MAX_PROJECTION_PATHS,
-  description: "Optional. Return only these fields of the answer, as dotted paths such as id or owner.name. List answers apply them to each item.",
+  description:
+    "Optional. Return only these fields of the answer, as dotted paths such as id or owner.name. List answers apply them to each item.",
 };
 
 function answersJson(tool: HostedTool): boolean {
@@ -361,7 +365,18 @@ export function projectionArg(tool: HostedTool): string | null {
 }
 
 const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
-const SCHEMA_ONE = new Set(["items", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames", "unevaluatedItems", "unevaluatedProperties"]);
+const SCHEMA_ONE = new Set([
+  "items",
+  "additionalProperties",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "propertyNames",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+]);
 const SCHEMA_LISTS = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
 const RELAXED_KEYS = new Set(["required", "minItems", "minProperties"]);
 const UNSAFE_KEYS = new Set(["__proto__"]);
@@ -503,7 +518,8 @@ function deepPairs(prefix: string, value: unknown, depth: number): Pair[] {
   if (scalar !== null) return [{ name: prefix, value: clipValue(scalar) }];
   if (depth >= MAX_NESTING) return [{ name: prefix, value: clipValue(JSON.stringify(value)) }];
   if (Array.isArray(value)) {
-    if (value.every((item) => scalarText(item) !== null)) return value.map((item) => ({ name: `${prefix}[]`, value: clipValue(scalarText(item)!) }));
+    if (value.every((item) => scalarText(item) !== null))
+      return value.map((item) => ({ name: `${prefix}[]`, value: clipValue(scalarText(item)!) }));
     return value.flatMap((item, index) => deepPairs(`${prefix}[${index}]`, item, depth + 1));
   }
   return Object.entries(value as JsonMap).flatMap(([key, item]) => deepPairs(`${prefix}[${key}]`, item, depth + 1));
@@ -536,7 +552,9 @@ function simpleText(value: unknown, explode: boolean): string | null {
   if (scalar !== null) return scalar;
   if (Array.isArray(value)) return value.map(looseText).join(",");
   const entries = Object.entries(value as JsonMap);
-  return explode ? entries.map(([key, item]) => `${key}=${looseText(item)}`).join(",") : entries.flatMap(([key, item]) => [key, looseText(item)]).join(",");
+  return explode
+    ? entries.map(([key, item]) => `${key}=${looseText(item)}`).join(",")
+    : entries.flatMap(([key, item]) => [key, looseText(item)]).join(",");
 }
 
 function controlChar(char: string): boolean {
@@ -565,7 +583,11 @@ function hasHeader(headers: Record<string, string>, name: string): boolean {
 }
 
 function cleanFilename(raw: string, fallback: string): string {
-  const name = [...raw].map((char) => (controlChar(char) || char === '"' || char === "\\" || char === "/" ? "_" : char)).join("").trim().slice(0, 200);
+  const name = [...raw]
+    .map((char) => (controlChar(char) || char === '"' || char === "\\" || char === "/" ? "_" : char))
+    .join("")
+    .trim()
+    .slice(0, 200);
   return name || fallback;
 }
 
@@ -597,7 +619,9 @@ function fileRef(value: unknown, fallbackName: string): FileRef {
       return { kind: "inline", part: { filename: fallbackName, contentType: cleanPartType(data[1]), data: bytes } };
     }
     const bytes = decodedBase64(value);
-    return bytes ? { kind: "inline", part: { filename: fallbackName, contentType: "application/octet-stream", data: bytes } } : { kind: "bad", reason: "VALIDATION" };
+    return bytes
+      ? { kind: "inline", part: { filename: fallbackName, contentType: "application/octet-stream", data: bytes } }
+      : { kind: "bad", reason: "VALIDATION" };
   }
   const map = asMap(value);
   if (!map) return { kind: "bad", reason: "VALIDATION" };
@@ -655,7 +679,9 @@ function xmlOf(name: string, value: unknown, depth: number): string {
   if (scalar !== null) return `<${name}>${xmlEscape(scalar)}</${name}>`;
   if (depth >= MAX_NESTING) return `<${name}>${xmlEscape(JSON.stringify(value))}</${name}>`;
   if (Array.isArray(value)) return value.map((item) => xmlOf(name, item, depth + 1)).join("");
-  return `<${name}>${Object.entries(value as JsonMap).map(([key, item]) => xmlOf(key, item, depth + 1)).join("")}</${name}>`;
+  return `<${name}>${Object.entries(value as JsonMap)
+    .map(([key, item]) => xmlOf(key, item, depth + 1))
+    .join("")}</${name}>`;
 }
 
 function textBody(value: unknown): string {
@@ -670,7 +696,11 @@ function multipartBody(fields: [string, unknown][], files: [string, (HostedFileP
   const chunks: Uint8Array[] = [];
   const preview: string[] = [];
   const push = (head: string, body: Uint8Array | string, shown: string) => {
-    chunks.push(Buffer.from(`--${boundary}\r\n${head}\r\n\r\n`, "utf8"), typeof body === "string" ? Buffer.from(body, "utf8") : body, Buffer.from("\r\n", "utf8"));
+    chunks.push(
+      Buffer.from(`--${boundary}\r\n${head}\r\n\r\n`, "utf8"),
+      typeof body === "string" ? Buffer.from(body, "utf8") : body,
+      Buffer.from("\r\n", "utf8"),
+    );
     preview.push(`--${boundary}\r\n${head}\r\n\r\n${shown}\r\n`);
   };
   for (const [name, value] of fields) {
@@ -731,9 +761,19 @@ function bodyPlan(tool: HostedTool, rest: [string, unknown][], mode: ComposeMode
 
   if (spec.encoding === "multipart") {
     if (payload === undefined && !files.length) return undefined;
-    const fields = asMap(payload) ? Object.entries(payload as JsonMap) : payload === undefined ? [] : [[wire(rootArg ?? "body"), payload] as [string, unknown]];
+    const fields = asMap(payload)
+      ? Object.entries(payload as JsonMap)
+      : payload === undefined
+        ? []
+        : [[wire(rootArg ?? "body"), payload] as [string, unknown]];
     const parts = files.map(
-      ([key, value]) => [wire(key), (Array.isArray(value) ? value : [value]).filter((item) => item !== null && item !== undefined).map((item) => filePart(item, key, mode))] as [string, (HostedFilePart & { label?: string })[]],
+      ([key, value]) =>
+        [
+          wire(key),
+          (Array.isArray(value) ? value : [value])
+            .filter((item) => item !== null && item !== undefined)
+            .map((item) => filePart(item, key, mode)),
+        ] as [string, (HostedFilePart & { label?: string })[]],
     );
     const boundary = `llmhub-${randomUUID().replace(/-/g, "")}`;
     const plan = multipartBody(fields, parts, boundary);
@@ -747,7 +787,13 @@ function bodyPlan(tool: HostedTool, rest: [string, unknown][], mode: ComposeMode
       typeof payload === "string"
         ? payload
         : new URLSearchParams(
-            Object.entries(asMap(payload) ?? {}).flatMap(([key, value]) => (Array.isArray(value) && value.every((item) => scalarText(item) !== null) ? value.map((item) => ({ name: key, value: String(item) })) : deepPairs(key, value, 0))).map((pair) => [pair.name, pair.value]),
+            Object.entries(asMap(payload) ?? {})
+              .flatMap(([key, value]) =>
+                Array.isArray(value) && value.every((item) => scalarText(item) !== null)
+                  ? value.map((item) => ({ name: key, value: String(item) }))
+                  : deepPairs(key, value, 0),
+              )
+              .map((pair) => [pair.name, pair.value]),
           ).toString();
     return { contentType: spec.contentType ?? "application/x-www-form-urlencoded", text: content, preview: content };
   }
@@ -815,7 +861,8 @@ function compose(baseUrl: string, spec: Pick<HostedSpec, "headers">, tool: Hoste
     }
     if (param?.in === "header") {
       const content = simpleText(value, param.explode ?? false);
-      if (content !== null && !HOSTED_ARG_HEADER_BLOCKLIST.has(param.name.toLowerCase())) putHeader(headers, param.name, safeHeaderText(content));
+      if (content !== null && !HOSTED_ARG_HEADER_BLOCKLIST.has(param.name.toLowerCase()))
+        putHeader(headers, param.name, safeHeaderText(content));
       continue;
     }
     if (param?.in === "cookie") {
@@ -846,7 +893,13 @@ function compose(baseUrl: string, spec: Pick<HostedSpec, "headers">, tool: Hoste
   return { method: tool.method, url, headers, cookies, ...(body ? { body } : {}) };
 }
 
-function composed(baseUrl: string, spec: Pick<HostedSpec, "headers">, tool: HostedTool, args: JsonMap, mode: ComposeMode): Composed | { error: string } {
+function composed(
+  baseUrl: string,
+  spec: Pick<HostedSpec, "headers">,
+  tool: HostedTool,
+  args: JsonMap,
+  mode: ComposeMode,
+): Composed | { error: string } {
   try {
     return compose(baseUrl, spec, tool, args, mode);
   } catch (err) {
@@ -910,8 +963,7 @@ export function renderHostedRequest(
   else if (server?.authType === "basic") putHeader(headers, "Authorization", `Basic ${AUTH_MARKER}`);
   else if (server?.authType === "header" && server.authHeader) {
     for (const name of authHeaderNames(server.authHeader)) putHeader(headers, name, AUTH_MARKER);
-  }
-  else if (server?.authType === "query" && server.authHeader) extraQuery.push(`${encodeURIComponent(server.authHeader)}=${AUTH_MARKER}`);
+  } else if (server?.authType === "query" && server.authHeader) extraQuery.push(`${encodeURIComponent(server.authHeader)}=${AUTH_MARKER}`);
   if (cookies.length) putHeader(headers, "Cookie", cookies.join("; "));
   const url = built.url.toString();
   const joined = extraQuery.length ? `${url}${built.url.search ? "&" : "?"}${extraQuery.join("&")}` : url;
@@ -1006,7 +1058,8 @@ export function withoutSecrets(text: string, auth: McpHostedAuth, extra: readonl
 
 const BINARY_TYPE =
   /^(?:image\/(?!svg)|audio\/|video\/|font\/|application\/(?:pdf|octet-stream|zip|gzip|x-gzip|x-tar|x-7z-compressed|x-rar-compressed|vnd\.openxmlformats|vnd\.ms-|vnd\.oasis\.opendocument|msword|x-protobuf|protobuf|x-msdownload))/;
-const STORED_TYPE = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|tiff)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/(?:pdf|zip|gzip|octet-stream)|text\/csv)$/;
+const STORED_TYPE =
+  /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|tiff)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/(?:pdf|zip|gzip|octet-stream)|text\/csv)$/;
 const FILE_NOTE = "Links open without an API key and expire after 7 days.";
 const SKIPPED_RESPONSE_HEADERS = new Set(["set-cookie", "authorization", "proxy-authenticate", "www-authenticate"]);
 
@@ -1044,7 +1097,9 @@ function dispositionName(header: string | null): string {
 }
 
 function storedFilename(tool: HostedTool, response: Response, type: string): string {
-  const named = dispositionName(response.headers.get("content-disposition")).replace(/[^\w.-]/g, "_").slice(0, 120);
+  const named = dispositionName(response.headers.get("content-disposition"))
+    .replace(/[^\w.-]/g, "_")
+    .slice(0, 120);
   return named || `${tool.name}${extensionOf(type)}`;
 }
 
@@ -1157,7 +1212,10 @@ function picked(item: unknown, paths: string[][]): unknown {
 }
 
 function replacedAt(document: unknown, pointer: string, value: unknown): unknown {
-  const keys = pointer.split("/").slice(1).map((raw) => raw.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const keys = pointer
+    .split("/")
+    .slice(1)
+    .map((raw) => raw.replace(/~1/g, "/").replace(/~0/g, "~"));
   const write = (node: unknown, depth: number): unknown => {
     if (depth === keys.length) return value;
     const key = keys[depth]!;
@@ -1175,7 +1233,12 @@ export function projectAnswer(value: unknown, paths: string[][], itemsPointer?: 
     const top = picked(value, paths) as JsonMap;
     if (Object.keys(top).length) return top;
   }
-  if (list && pointer) return replacedAt(value, pointer, list.map((item) => picked(item, paths)));
+  if (list && pointer)
+    return replacedAt(
+      value,
+      pointer,
+      list.map((item) => picked(item, paths)),
+    );
   if (list) return list.map((item) => picked(item, paths));
   return picked(value, paths);
 }
@@ -1234,7 +1297,10 @@ async function binaryAnswer({ tool, response, redact, context }: AnswerInput, ty
   const contentType = type || "application/octet-stream";
   if (!context.files) {
     return {
-      text: joined([`The API answered with a file (${contentType}, ${bytes.byteLength} bytes). Files are kept only when a signed-in caller runs the tool.`, headerNote]),
+      text: joined([
+        `The API answered with a file (${contentType}, ${bytes.byteLength} bytes). Files are kept only when a signed-in caller runs the tool.`,
+        headerNote,
+      ]),
       isError: false,
       ...empty,
     };
@@ -1246,7 +1312,8 @@ async function binaryAnswer({ tool, response, redact, context }: AnswerInput, ty
       data: bytes,
     })
     .catch(() => null);
-  if (!stored) return { text: `The API answered with a file (${contentType}, ${bytes.byteLength} bytes), but it could not be stored.`, isError: true };
+  if (!stored)
+    return { text: `The API answered with a file (${contentType}, ${bytes.byteLength} bytes), but it could not be stored.`, isError: true };
   const file = { ...stored, bytes: bytes.byteLength, content_type: contentType };
   return {
     text: joined([JSON.stringify({ file, note: FILE_NOTE }), headerNote]),
@@ -1321,7 +1388,8 @@ async function sendOnce(
   if (cookies.length) putHeader(headers, "Cookie", cookies.join("; "));
   const body = built.body;
   if (body?.bytes) putHeader(headers, "Content-Length", String(body.bytes.byteLength));
-  else if (body?.text !== undefined && !hasHeader(headers, "Content-Length")) putHeader(headers, "Content-Length", String(Buffer.byteLength(body.text, "utf8")));
+  else if (body?.text !== undefined && !hasHeader(headers, "Content-Length"))
+    putHeader(headers, "Content-Length", String(Buffer.byteLength(body.text, "utf8")));
   return fetchImpl(target.toString(), {
     method: built.method,
     headers,

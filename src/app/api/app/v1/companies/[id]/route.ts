@@ -8,9 +8,7 @@ export const dynamic = "force-dynamic";
 
 const MANAGE = [PERMISSIONS.TENANCY_MANAGE, PERMISSIONS.TENANCY_READ];
 
-export const GET = appRoute({ permission: PERMISSIONS.TENANCY_READ, params: companyParamsSchema }, ({ params }) =>
-  loadCompany(params.id),
-);
+export const GET = appRoute({ permission: PERMISSIONS.TENANCY_READ, params: companyParamsSchema }, ({ params }) => loadCompany(params.id));
 
 export const PATCH = appRoute(
   { permission: MANAGE, platformOnly: true, params: companyParamsSchema, body: companyWriteSchema },

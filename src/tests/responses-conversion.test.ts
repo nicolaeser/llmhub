@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { anthropicCountBody } from "@/lib/gateway/protocols/anthropic";
 import {
   chatMessagesToItems,
@@ -32,9 +32,7 @@ function parse(body: JsonMap): ResponsesRequest {
 }
 
 function chatSse(chunks: (JsonMap | string)[]): Response {
-  const text = chunks
-    .map((chunk) => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}\n\n`)
-    .join("");
+  const text = chunks.map((chunk) => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}\n\n`).join("");
   return new Response(text, { headers: { "Content-Type": "text/event-stream" } });
 }
 
@@ -114,9 +112,7 @@ test("responses parameters map to chat parameters", () => {
     parse({
       model: "gpt-alias",
       input: "hi",
-      tools: [
-        { type: "function", name: "lookup", description: "Look up", parameters: { type: "object" }, strict: true },
-      ],
+      tools: [{ type: "function", name: "lookup", description: "Look up", parameters: { type: "object" }, strict: true }],
       tool_choice: { type: "function", name: "lookup" },
       parallel_tool_calls: false,
       temperature: 0.2,
@@ -219,22 +215,28 @@ test("chat completion converts to a response object", () => {
   const output = response.output as JsonMap[];
   assert.equal(output.length, 2);
   assert.match(String(output[0]!.id), /^msg_/);
-  assert.deepEqual({ ...output[0], id: "" }, {
-    id: "",
-    type: "message",
-    status: "completed",
-    role: "assistant",
-    content: [{ type: "output_text", text: "hello", annotations: [] }],
-  });
+  assert.deepEqual(
+    { ...output[0], id: "" },
+    {
+      id: "",
+      type: "message",
+      status: "completed",
+      role: "assistant",
+      content: [{ type: "output_text", text: "hello", annotations: [] }],
+    },
+  );
   assert.match(String(output[1]!.id), /^fc_/);
-  assert.deepEqual({ ...output[1], id: "" }, {
-    id: "",
-    type: "function_call",
-    status: "completed",
-    call_id: "call_1",
-    name: "lookup",
-    arguments: "{}",
-  });
+  assert.deepEqual(
+    { ...output[1], id: "" },
+    {
+      id: "",
+      type: "function_call",
+      status: "completed",
+      call_id: "call_1",
+      name: "lookup",
+      arguments: "{}",
+    },
+  );
   assert.deepEqual(response.usage, {
     input_tokens: 10,
     input_tokens_details: { cached_tokens: 2 },
@@ -242,10 +244,7 @@ test("chat completion converts to a response object", () => {
     output_tokens_details: { reasoning_tokens: 1 },
     total_tokens: 14,
   });
-  const truncated = chatToResponse(
-    { choices: [{ message: { content: "cut" }, finish_reason: "length" }] },
-    skeleton,
-  );
+  const truncated = chatToResponse({ choices: [{ message: { content: "cut" }, finish_reason: "length" }] }, skeleton);
   assert.equal(truncated.status, "incomplete");
   assert.deepEqual(truncated.incomplete_details, { reason: "max_output_tokens" });
   assert.equal((truncated.output as JsonMap[])[0]!.status, "incomplete");
@@ -503,9 +502,7 @@ test("streamed reasoning emits reasoning summary events before the message", asy
   assert.equal(list[11]!.output_index, 1);
   const stored = encoder.result();
   const storedReasoning = (stored.output as JsonMap[])[0]!;
-  assert.deepEqual(decodeThinking(storedReasoning.encrypted_content), [
-    { type: "thinking", thinking: "thinking", signature: "s" },
-  ]);
+  assert.deepEqual(decodeThinking(storedReasoning.encrypted_content), [{ type: "thinking", thinking: "thinking", signature: "s" }]);
   const completed = list[15]!.response as JsonMap;
   assert.equal("encrypted_content" in (completed.output as JsonMap[])[0]!, false);
 });
@@ -547,14 +544,14 @@ test("input token count bodies keep only countable fields and inline stored hist
     { type: "function_call_output", call_id: "c1", output: "out" },
     { type: "message", role: "user", content: "next" },
   ]);
-  assert.deepEqual(
-    anthropicCountBody({ model: "c", messages: [], max_tokens: 10, temperature: 1, system: "s" }),
-    { model: "c", messages: [], system: "s" },
-  );
-  assert.deepEqual(
-    chatMessagesToItems([{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/y.png" } }] }]),
-    [{ type: "message", role: "user", content: [{ type: "input_image", image_url: "https://x/y.png", detail: "auto" }] }],
-  );
+  assert.deepEqual(anthropicCountBody({ model: "c", messages: [], max_tokens: 10, temperature: 1, system: "s" }), {
+    model: "c",
+    messages: [],
+    system: "s",
+  });
+  assert.deepEqual(chatMessagesToItems([{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/y.png" } }] }]), [
+    { type: "message", role: "user", content: [{ type: "input_image", image_url: "https://x/y.png", detail: "auto" }] },
+  ]);
 });
 
 test("chat bodies convert to a Responses input_tokens body for OpenAI token counting", () => {

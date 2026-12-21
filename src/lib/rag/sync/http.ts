@@ -112,7 +112,9 @@ function sameOrigin(a: string, b: string): boolean {
 
 function withoutCredentials(headers: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(headers).filter(([name]) => !["authorization", "cookie", "x-api-key", "private-token", "notion-version"].includes(name.toLowerCase())),
+    Object.entries(headers).filter(
+      ([name]) => !["authorization", "cookie", "x-api-key", "private-token", "notion-version"].includes(name.toLowerCase()),
+    ),
   );
 }
 
@@ -153,7 +155,12 @@ export function createSyncHttp(input: {
     lastAt = now();
   };
 
-  const send = async (url: string, method: string, headers: Record<string, string>, body: string | undefined): Promise<{ response: Response; url: string }> => {
+  const send = async (
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+  ): Promise<{ response: Response; url: string }> => {
     let target = guard(url);
     let currentMethod = method;
     let currentHeaders = headers;

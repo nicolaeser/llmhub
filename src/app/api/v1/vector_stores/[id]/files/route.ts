@@ -12,9 +12,7 @@ export async function GET(req: Request, ctx: Context) {
     const { id } = await ctx.params;
     const store = await readableStore(principal, id);
     const url = new URL(req.url);
-    return NextResponse.json(
-      await listStoreFiles(store.id, { ...listQuery(url), status: url.searchParams.get("filter") || null }),
-    );
+    return NextResponse.json(await listStoreFiles(store.id, { ...listQuery(url), status: url.searchParams.get("filter") || null }));
   } catch (err) {
     return gateResponse(err, req);
   }

@@ -28,14 +28,7 @@ import { columnSort, descriptorOf, sortByColumn, type ColumnSort, type SortValue
 import { PlanBadge } from "@/components/console/subscription-badge";
 import { kindIcon } from "@/components/providers/kind-icons";
 import { limitsFromTraffic, reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
-import type {
-  AccountStrategy,
-  LimitSnapshot,
-  ProviderConnectView,
-  ProviderView,
-  SignInKind,
-  SubscriptionKeyUsage,
-} from "@/types/providers";
+import type { AccountStrategy, LimitSnapshot, ProviderConnectView, ProviderView, SignInKind, SubscriptionKeyUsage } from "@/types/providers";
 import type { AutoResetPolicy } from "@/types/resets";
 import { STRATEGY_ICONS } from "./account-routing-picker";
 import { accountMenuActions, accountRow, type AccountMenuAction, type AccountRow } from "./account-rows";
@@ -80,9 +73,7 @@ function subscriptionSortValue(account: AccountRow, column: string): SortValue {
 function sortableColumn(id: string, label: string, rowHeader = false) {
   return (
     <Table.Column allowsSorting id={id} isRowHeader={rowHeader}>
-      {({ sortDirection }) => (
-        <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>
-      )}
+      {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>}
     </Table.Column>
   );
 }
@@ -307,12 +298,7 @@ export default function SubscriptionGroup({
           <LimitMeter key={group.id} account={account} group={group} compact keys={keys(group.id)} />
         ))}
         {showsResetSummary(account.limits?.resetCredits) ? (
-          <ResetSummary
-            row={row}
-            credits={account.limits.resetCredits}
-            canManage={canManage}
-            onItem={onItem}
-          />
+          <ResetSummary row={row} credits={account.limits.resetCredits} canManage={canManage} onItem={onItem} />
         ) : null}
         {account.detailed ? (
           <Button
@@ -372,12 +358,7 @@ export default function SubscriptionGroup({
                     {t("settings.routingSummary", { method: tRouting("method", { strategy }) })}
                   </Chip>
                   {autoReset ? (
-                    <Chip
-                      size="sm"
-                      variant="soft"
-                      color={autoReset.enabled ? "success" : "default"}
-                      className="whitespace-nowrap"
-                    >
+                    <Chip size="sm" variant="soft" color={autoReset.enabled ? "success" : "default"} className="whitespace-nowrap">
                       <TimerReset size={12} aria-hidden />
                       {t("settings.autoResetSummary", {
                         enabled: String(autoReset.enabled),

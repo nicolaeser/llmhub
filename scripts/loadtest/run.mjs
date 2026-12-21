@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -115,10 +115,25 @@ async function stop(child) {
 async function startDatabase() {
   const name = `${id}-pg`;
   await docker(
-    "run", "-d", "--name", name, "--memory", "2g",
-    "-e", "POSTGRES_USER=llmhub", "-e", `POSTGRES_PASSWORD=${pgPassword}`, "-e", "POSTGRES_DB=llmhub",
-    "-p", "127.0.0.1::5432", "postgres:18-alpine",
-    "-c", "shared_preload_libraries=pg_stat_statements", "-c", "max_connections=200",
+    "run",
+    "-d",
+    "--name",
+    name,
+    "--memory",
+    "2g",
+    "-e",
+    "POSTGRES_USER=llmhub",
+    "-e",
+    `POSTGRES_PASSWORD=${pgPassword}`,
+    "-e",
+    "POSTGRES_DB=llmhub",
+    "-p",
+    "127.0.0.1::5432",
+    "postgres:18-alpine",
+    "-c",
+    "shared_preload_libraries=pg_stat_statements",
+    "-c",
+    "max_connections=200",
   );
   containers.push(name);
   await until("Postgres", () => docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "llmhub", "-d", "llmhub").then(() => true), 90);
@@ -128,21 +143,57 @@ async function startDatabase() {
 
 async function startRedis() {
   const name = `${id}-redis`;
-  await docker("run", "-d", "--name", name, "--memory", "512m", "-p", "127.0.0.1::6379", "redis:8-alpine", "redis-server", "--requirepass", redisPassword, "--save", "");
+  await docker(
+    "run",
+    "-d",
+    "--name",
+    name,
+    "--memory",
+    "512m",
+    "-p",
+    "127.0.0.1::6379",
+    "redis:8-alpine",
+    "redis-server",
+    "--requirepass",
+    redisPassword,
+    "--save",
+    "",
+  );
   containers.push(name);
-  await until("Redis", () => docker("exec", "-e", `REDISCLI_AUTH=${redisPassword}`, name, "redis-cli", "ping").then((out) => out === "PONG"), 60);
+  await until(
+    "Redis",
+    () => docker("exec", "-e", `REDISCLI_AUTH=${redisPassword}`, name, "redis-cli", "ping").then((out) => out === "PONG"),
+    60,
+  );
   const port = await hostPort(name, 6379);
   return `redis://:${redisPassword}@127.0.0.1:${port}`;
 }
 
 async function startMock() {
-  const child = start("mock", process.execPath, [
-    join(here, "mock-upstream.mjs"),
-    "--ttfb-ms", args["ttfb-ms"], "--tokens-per-sec", args["tokens-per-sec"],
-    "--error-429", args["error-429"], "--error-529", args["error-529"],
-    "--stream-error", args["stream-error"], "--disconnect", args.disconnect,
-    "--retry-after", args["retry-after"], "--long-rate", args["long-rate"],
-  ], { cwd: root });
+  const child = start(
+    "mock",
+    process.execPath,
+    [
+      join(here, "mock-upstream.mjs"),
+      "--ttfb-ms",
+      args["ttfb-ms"],
+      "--tokens-per-sec",
+      args["tokens-per-sec"],
+      "--error-429",
+      args["error-429"],
+      "--error-529",
+      args["error-529"],
+      "--stream-error",
+      args["stream-error"],
+      "--disconnect",
+      args.disconnect,
+      "--retry-after",
+      args["retry-after"],
+      "--long-rate",
+      args["long-rate"],
+    ],
+    { cwd: root },
+  );
   const url = await new Promise((resolveUrl, reject) => {
     let buffer = "";
     child.stdout.on("data", (chunk) => {
@@ -156,17 +207,39 @@ async function startMock() {
 }
 
 async function migrate(databaseUrl) {
-  await run(process.execPath, ["node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy", "--config", "prisma7.config.ts"], { cwd: root, env: { ...baseEnv(), DATABASE_URL: databaseUrl }, maxBuffer: 16 * 1024 * 1024 });
+  await run(process.execPath, ["scripts/migrate-deploy.mjs"], {
+    cwd: root,
+    env: { ...baseEnv(), NODE_ENV: "development", DATABASE_URL: databaseUrl, APP_SECRET: secret },
+    maxBuffer: 16 * 1024 * 1024,
+  });
 }
 
 async function seed(databaseUrl, mockUrl) {
   const state = join(outDir, "state.json");
-  const child = start("seed", process.execPath, [
-    "--import", "tsx", "--import", "./src/tests/register-server-only.mjs", "--import", "./src/tests/integration/support/register.mjs",
-    "--import", "./scripts/loadtest/server-preload.mjs",
-    "scripts/loadtest/seed.ts", "--mock", mockUrl, "--out", state,
-    "--accounts", args.accounts, "--api-keys", args["api-keys"], "--members", args.members,
-  ], { cwd: root, env: { ...baseEnv(), NODE_ENV: "development", DATABASE_URL: databaseUrl, APP_SECRET: secret, LOADTEST_MOCK_URL: mockUrl } });
+  const child = start(
+    "seed",
+    process.execPath,
+    [
+      "--preload",
+      "./src/tests/register-server-only.mjs",
+      "--preload",
+      "./src/tests/integration/support/register.mjs",
+      "--preload",
+      "./scripts/loadtest/server-preload.mjs",
+      "scripts/loadtest/seed.ts",
+      "--mock",
+      mockUrl,
+      "--out",
+      state,
+      "--accounts",
+      args.accounts,
+      "--api-keys",
+      args["api-keys"],
+      "--members",
+      args.members,
+    ],
+    { cwd: root, env: { ...baseEnv(), NODE_ENV: "development", DATABASE_URL: databaseUrl, APP_SECRET: secret, LOADTEST_MOCK_URL: mockUrl } },
+  );
   if ((await finished(child)) !== 0) throw new Error(`seeding failed, see ${join(outDir, "seed.log")}`);
   return state;
 }
@@ -175,7 +248,7 @@ async function startServer(databaseUrl, redisUrl, mockUrl) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const metrics = join(outDir, "metrics.jsonl");
-  const child = start("server", process.execPath, ["server.js"], {
+  const child = start("server", process.execPath, ["--preload", join(here, "server-preload.mjs"), "server.js"], {
     cwd: build,
     env: {
       ...baseEnv(),
@@ -189,7 +262,6 @@ async function startServer(databaseUrl, redisUrl, mockUrl) {
       NEXT_PUBLIC_APP_URL: base,
       LOADTEST_MOCK_URL: mockUrl,
       LOADTEST_METRICS_FILE: metrics,
-      NODE_OPTIONS: `--import ${pathToFileURL(join(here, "server-preload.mjs")).href}`,
     },
   });
   await until("the app", async () => (await globalThis.fetch(`${base}/internal-api/ready`)).ok, 120);
@@ -198,13 +270,35 @@ async function startServer(databaseUrl, redisUrl, mockUrl) {
 
 async function load(mount, context) {
   const out = join(outDir, `${args.label}-${mount}.json`);
-  const child = spawn(process.execPath, [
-    join(here, "load.mjs"),
-    "--state", context.state, "--base", context.base, "--mount", mount, "--stages", args.stages,
-    "--mock", context.mockUrl, "--metrics", context.metrics, "--pg-container", context.pg,
-    "--abort-rate", args["abort-rate"], "--count-tokens", args["count-tokens"],
-    "--label", `${args.label}-${mount}`, "--out", out,
-  ], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+  const child = spawn(
+    process.execPath,
+    [
+      join(here, "load.mjs"),
+      "--state",
+      context.state,
+      "--base",
+      context.base,
+      "--mount",
+      mount,
+      "--stages",
+      args.stages,
+      "--mock",
+      context.mockUrl,
+      "--metrics",
+      context.metrics,
+      "--pg-container",
+      context.pg,
+      "--abort-rate",
+      args["abort-rate"],
+      "--count-tokens",
+      args["count-tokens"],
+      "--label",
+      `${args.label}-${mount}`,
+      "--out",
+      out,
+    ],
+    { cwd: root, stdio: ["ignore", "inherit", "inherit"] },
+  );
   children.add(child);
   const code = await finished(child);
   children.delete(child);
@@ -218,8 +312,11 @@ async function cleanup() {
 }
 
 async function main() {
-  if (!existsSync(join(build, "server.js"))) throw new Error(`no standalone build at ${build}; run npm run build first`);
-  const mounts = args.mounts.split(",").map((mount) => mount.trim()).filter(Boolean);
+  if (!existsSync(join(build, "server.js"))) throw new Error(`no standalone build at ${build}; run bun run build first`);
+  const mounts = args.mounts
+    .split(",")
+    .map((mount) => mount.trim())
+    .filter(Boolean);
   for (const mount of mounts) if (mount !== "subscription" && mount !== "api") throw new Error(`unknown mount ${mount}`);
   log(`results in ${outDir}`);
   const [database, redisUrl, mock] = await Promise.all([startDatabase(), useRedis ? startRedis() : Promise.resolve(""), startMock()]);

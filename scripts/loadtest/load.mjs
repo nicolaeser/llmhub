@@ -56,13 +56,31 @@ const earlyAbortShare = Number(args["early-abort-share"]);
 const maxHistory = Number(args["max-history-kb"]) * 1024;
 const stages = args.stages.split(",").map((item, index) => {
   const [sessions, seconds] = item.split(":").map(Number);
-  if (!(Number.isInteger(sessions) && sessions > 0 && sessions <= MAX_SESSIONS)) throw new Error(`stage ${index}: sessions must be 1 to ${MAX_SESSIONS}`);
+  if (!(Number.isInteger(sessions) && sessions > 0 && sessions <= MAX_SESSIONS))
+    throw new Error(`stage ${index}: sessions must be 1 to ${MAX_SESSIONS}`);
   if (!(seconds > 0)) throw new Error(`stage ${index}: seconds must be positive`);
   return { index, sessions, seconds };
 });
 if (stages.reduce((sum, stage) => sum + stage.seconds, 0) > MAX_SECONDS) throw new Error(`the stages may run at most ${MAX_SECONDS} s in total`);
 
-const TOOL_NAMES = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "WebFetch", "Task", "NotebookEdit", "MultiEdit", "LS", "ExitPlanMode", "WebSearch", "BashOutput", "KillShell"];
+const TOOL_NAMES = [
+  "Bash",
+  "Read",
+  "Edit",
+  "Write",
+  "Glob",
+  "Grep",
+  "TodoWrite",
+  "WebFetch",
+  "Task",
+  "NotebookEdit",
+  "MultiEdit",
+  "LS",
+  "ExitPlanMode",
+  "WebSearch",
+  "BashOutput",
+  "KillShell",
+];
 const FILLER = "Follow the repository conventions, keep changes small, verify with the real checks, and report what changed. ";
 const SYSTEM_PROMPT = FILLER.repeat(110);
 const TOOLS = TOOL_NAMES.map((name, i) => ({
@@ -92,7 +110,8 @@ function between(min, max) {
 function fileText(seed) {
   const lines = [];
   const count = 40 + (seed % 60);
-  for (let i = 0; i < count; i++) lines.push(`${String(i + 1).padStart(4)}  export const value${seed}_${i} = compute(${i}, "${randomBytes(6).toString("hex")}");`);
+  for (let i = 0; i < count; i++)
+    lines.push(`${String(i + 1).padStart(4)}  export const value${seed}_${i} = compute(${i}, "${randomBytes(6).toString("hex")}");`);
   return lines.join("\n");
 }
 
@@ -276,7 +295,15 @@ function send(path, body, session, onData, abortMs = 0) {
     const sentAt = now();
     const result = { path, sentAt, status: 0, headersAt: 0, endAt: 0, bytes: 0, reqBytes: payload.length, error: "", text: "" };
     const req = httpRequest(
-      { protocol: base.protocol, hostname: base.hostname, port: base.port, path: `${prefix}${path}`, method: "POST", agent, headers: headersFor(session, payload) },
+      {
+        protocol: base.protocol,
+        hostname: base.hostname,
+        port: base.port,
+        path: `${prefix}${path}`,
+        method: "POST",
+        agent,
+        headers: headersFor(session, payload),
+      },
       (res) => {
         result.status = res.statusCode ?? 0;
         result.headersAt = now();
@@ -335,23 +362,43 @@ async function streamTurn(session, stageIndex, records) {
   const abortAfter = aborting && !early ? 2 + Math.floor(Math.random() * 20) : -1;
   const abortMs = early ? between(60, 240) : 0;
   let events = 0;
-  const result = await send("/messages", messagesBody(session, true), session, (chunk) => {
-    buffer += chunk.replace(/\r\n/g, "\n");
-    const blocks = buffer.split("\n\n");
-    buffer = blocks.pop() ?? "";
-    for (const block of blocks) {
-      if (!block.trim() || block.startsWith(":")) continue;
-      const { event, data } = parseBlock(block);
-      if (!data) continue;
-      check.push(event, data);
-      events += 1;
-      if (events === abortAfter) return false;
-    }
-    return true;
-  }, abortMs);
+  const result = await send(
+    "/messages",
+    messagesBody(session, true),
+    session,
+    (chunk) => {
+      buffer += chunk.replace(/\r\n/g, "\n");
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) {
+        if (!block.trim() || block.startsWith(":")) continue;
+        const { event, data } = parseBlock(block);
+        if (!data) continue;
+        check.push(event, data);
+        events += 1;
+        if (events === abortAfter) return false;
+      }
+      return true;
+    },
+    abortMs,
+  );
   const abortedEarly = early && result.error === "client_abort";
   const aborted = abortedEarly || (abortAfter > 0 && events >= abortAfter);
-  const record = { kind: "messages", stage: stageIndex, session: session.id, status: result.status, sentAt: result.sentAt, headersAt: result.headersAt, firstEventAt: check.firstEventAt, endAt: result.endAt, reqBytes: result.reqBytes, bytes: result.bytes, id: check.id, aborted, abortPhase: aborted ? (abortedEarly ? "before_headers" : "mid_stream") : "" };
+  const record = {
+    kind: "messages",
+    stage: stageIndex,
+    session: session.id,
+    status: result.status,
+    sentAt: result.sentAt,
+    headersAt: result.headersAt,
+    firstEventAt: check.firstEventAt,
+    endAt: result.endAt,
+    reqBytes: result.reqBytes,
+    bytes: result.bytes,
+    id: check.id,
+    aborted,
+    abortPhase: aborted ? (abortedEarly ? "before_headers" : "mid_stream") : "",
+  };
   if (abortedEarly) {
     record.problem = "client_abort_before_headers";
     records.push(record);
@@ -375,7 +422,18 @@ async function streamTurn(session, stageIndex, records) {
 
 async function countTurn(session, stageIndex, records) {
   const result = await send("/messages/count_tokens", countBody(session), session, null);
-  const record = { kind: "count", stage: stageIndex, session: session.id, status: result.status, sentAt: result.sentAt, headersAt: result.headersAt, firstEventAt: result.headersAt, endAt: result.endAt, reqBytes: result.reqBytes, bytes: result.bytes };
+  const record = {
+    kind: "count",
+    stage: stageIndex,
+    session: session.id,
+    status: result.status,
+    sentAt: result.sentAt,
+    headersAt: result.headersAt,
+    firstEventAt: result.headersAt,
+    endAt: result.endAt,
+    reqBytes: result.reqBytes,
+    bytes: result.bytes,
+  };
   if (result.status !== 200) record.error = errorTypeOf(result);
   else {
     try {
@@ -408,7 +466,12 @@ function grow(session, blocks) {
       : [{ type: "text", text: `Next step ${session.turns}: keep going with the refactor.` }],
   });
   if (JSON.stringify(session.messages).length > maxHistory) {
-    session.messages = [{ role: "user", content: [{ type: "text", text: `Summary of the earlier conversation for session ${session.index}. ${FILLER.repeat(20)}` }] }];
+    session.messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: `Summary of the earlier conversation for session ${session.index}. ${FILLER.repeat(20)}` }],
+      },
+    ];
   }
 }
 
@@ -469,7 +532,11 @@ async function postJson(url, payload) {
 async function psql(sql) {
   if (!args["pg-container"]) return "";
   try {
-    const { stdout } = await run("docker", ["exec", args["pg-container"], "psql", "-U", "llmhub", "-d", args["pg-database"], "-At", "-F", "\t", "-c", sql], { maxBuffer: 16 * 1024 * 1024 });
+    const { stdout } = await run(
+      "docker",
+      ["exec", args["pg-container"], "psql", "-U", "llmhub", "-d", args["pg-database"], "-At", "-F", "\t", "-c", sql],
+      { maxBuffer: 16 * 1024 * 1024 },
+    );
     return stdout;
   } catch {
     return "";
@@ -520,12 +587,17 @@ function serverMetrics(from, to, requests) {
     rssMaxMb: mb(Math.max(...lines.map((line) => line.rss))),
     rssEndMb: mb(lines[lines.length - 1].rss),
     heapUsedMaxMb: mb(Math.max(...lines.map((line) => line.heapUsed))),
-    loopDelayP99Ms: percentile(lines.map((line) => line.loopDelayP99), 50),
+    loopDelayP99Ms: percentile(
+      lines.map((line) => line.loopDelayP99),
+      50,
+    ),
     loopDelayMaxMs: Math.round(Math.max(...lines.map((line) => line.loopDelayMax))),
     loopUtilization: Math.round((lines.reduce((sum, line) => sum + line.loopUtilization, 0) / lines.length) * 100) / 100,
     cpuMsPerRequest: requests ? Math.round((lines.reduce((sum, line) => sum + (line.cpuMs ?? 0), 0) / requests) * 10) / 10 : null,
     poolWaitMsPerRequest: requests ? Math.round((lines.reduce((sum, line) => sum + (line.pool?.waitMs ?? 0), 0) / requests) * 10) / 10 : null,
-    poolAcquisitionsPerRequest: requests ? Math.round((lines.reduce((sum, line) => sum + (line.pool?.acquisitions ?? 0), 0) / requests) * 10) / 10 : null,
+    poolAcquisitionsPerRequest: requests
+      ? Math.round((lines.reduce((sum, line) => sum + (line.pool?.acquisitions ?? 0), 0) / requests) * 10) / 10
+      : null,
     poolWaitMaxMs: Math.round(Math.max(0, ...lines.map((line) => line.pool?.waitMaxMs ?? 0))),
     poolWaitingMax: Math.max(0, ...lines.map((line) => line.pool?.waitingMax ?? 0)),
     poolTotalMax: Math.max(0, ...lines.map((line) => line.pool?.totalMax ?? 0)),
@@ -560,7 +632,15 @@ function accountSwitches(timings, sessionIds, from) {
     list.push(item);
     bySession.set(item.session, list);
   }
-  const totals = { sessions: 0, sessionsOffHome: 0, offHomeTurns: 0, offHomeAfterFailure: 0, offHomeUnexplained: 0, pinMoves: 0, unexplainedPinMoves: 0 };
+  const totals = {
+    sessions: 0,
+    sessionsOffHome: 0,
+    offHomeTurns: 0,
+    offHomeAfterFailure: 0,
+    offHomeUnexplained: 0,
+    pinMoves: 0,
+    unexplainedPinMoves: 0,
+  };
   const examples = [];
   for (const list of bySession.values()) {
     if (list.some((item) => item.receivedAt >= from)) totals.sessions += 1;
@@ -600,7 +680,11 @@ function accountSwitches(timings, sessionIds, from) {
     totals.offHomeUnexplained += unexplained;
     if (off) totals.sessionsOffHome += 1;
     if (unexplained && examples.length < 5) {
-      examples.push(list.filter((item) => item.receivedAt >= from - PIN_HOLD_WINDOW_MS).map((item) => [Math.round(item.receivedAt), item.account, item.status, item.injected ?? item.outcome ?? ""].join(":")));
+      examples.push(
+        list
+          .filter((item) => item.receivedAt >= from - PIN_HOLD_WINDOW_MS)
+          .map((item) => [Math.round(item.receivedAt), item.account, item.status, item.injected ?? item.outcome ?? ""].join(":")),
+      );
     }
   }
   return { ...totals, unexplainedExamples: examples };
@@ -611,7 +695,12 @@ const TIMELINE_LIMIT = 300;
 function failureTimeline(records, timings, from) {
   const upstream = timings
     .filter((item) => item.path === "/v1/messages" && failedUpstream(item))
-    .map((item) => ({ at: Math.round(item.receivedAt - from), source: "upstream", account: item.account, what: item.injected ?? String(item.status) }));
+    .map((item) => ({
+      at: Math.round(item.receivedAt - from),
+      source: "upstream",
+      account: item.account,
+      what: item.injected ?? String(item.status),
+    }));
   const client = records
     .filter((record) => record.error)
     .map((record) => ({ at: Math.round(record.sentAt - from), source: "client", what: record.error }));
@@ -622,8 +711,14 @@ function upstreamOutcomes(timings) {
   const messages = timings.filter((item) => item.path === "/v1/messages");
   return {
     byStatus: tally(messages, "status"),
-    injected: tally(messages.filter((item) => item.injected), "injected"),
-    outcomes: tally(messages.filter((item) => item.outcome), "outcome"),
+    injected: tally(
+      messages.filter((item) => item.injected),
+      "injected",
+    ),
+    outcomes: tally(
+      messages.filter((item) => item.outcome),
+      "outcome",
+    ),
     long: messages.filter((item) => item.long).length,
   };
 }
@@ -669,17 +764,35 @@ function summarize(stage, records, timings, extra, from) {
     messages: messages.length,
     throughputRps: Math.round((records.length / seconds) * 10) / 10,
     okMessages: ok.length,
-    errors: tally(records.filter((record) => record.error), "error"),
-    problems: tally(records.filter((record) => record.problem), "problem"),
-    countTokens: { requests: counts.length, failed: counts.filter((record) => record.status !== 200 || record.problem).length, totalMs: spread(counts.map((record) => record.endAt - record.sentAt)) },
+    errors: tally(
+      records.filter((record) => record.error),
+      "error",
+    ),
+    problems: tally(
+      records.filter((record) => record.problem),
+      "problem",
+    ),
+    countTokens: {
+      requests: counts.length,
+      failed: counts.filter((record) => record.status !== 200 || record.problem).length,
+      totalMs: spread(counts.map((record) => record.endAt - record.sentAt)),
+    },
     requestKb: spread(messages.map((record) => record.reqBytes / 1024)),
     ttfbMs: spread(ok.map((record) => record.firstEventAt - record.sentAt)),
     headersMs: spread(ok.map((record) => record.headersAt - record.sentAt)),
     totalMs: spread(ok.map((record) => record.endAt - record.sentAt)),
     overheadMs: { beforeUpstream: spread(pre), firstByte: spread(firstByte), afterUpstreamEnd: spread(tail) },
-    aborts: tally(messages.filter((record) => record.aborted), "abortPhase"),
+    aborts: tally(
+      messages.filter((record) => record.aborted),
+      "abortPhase",
+    ),
     failures: failureTimeline(records, timings, from),
-    upstream: { messages: upstream.length, byAccount: tally(upstream, "account"), ...upstreamOutcomes(timings), cacheReadShare: cacheRead + cacheWrite ? Math.round((cacheRead / (cacheRead + cacheWrite)) * 1000) / 1000 : null },
+    upstream: {
+      messages: upstream.length,
+      byAccount: tally(upstream, "account"),
+      ...upstreamOutcomes(timings),
+      cacheReadShare: cacheRead + cacheWrite ? Math.round((cacheRead / (cacheRead + cacheWrite)) * 1000) / 1000 : null,
+    },
     ...extra,
   };
 }
@@ -697,7 +810,9 @@ function printStage(summary) {
     `errors=${JSON.stringify(summary.errors)}`,
     `problems=${JSON.stringify(summary.problems)}`,
     `offhome=${summary.stickiness.offHomeTurns} (after failure ${summary.stickiness.offHomeAfterFailure}, unexplained ${summary.stickiness.offHomeUnexplained}) pinmoves=${summary.stickiness.pinMoves}`,
-    summary.server ? `cpu/req=${summary.server.cpuMsPerRequest}ms poolwait/req=${summary.server.poolWaitMsPerRequest}ms elu=${summary.server.loopUtilization}` : "",
+    summary.server
+      ? `cpu/req=${summary.server.cpuMsPerRequest}ms poolwait/req=${summary.server.poolWaitMsPerRequest}ms elu=${summary.server.loopUtilization}`
+      : "",
   ].filter(Boolean);
   console.log(row.join(" "));
 }
@@ -707,9 +822,12 @@ function scheduleControls(started) {
     const split = entry.indexOf(":");
     const at = Number(entry.slice(0, split));
     const payload = JSON.parse(entry.slice(split + 1));
-    setTimeout(() => {
-      void postJson(new URL("/__control", args.mock), payload).then(() => console.log(`control at ${at}s: ${JSON.stringify(payload)}`));
-    }, Math.max(0, started + at * 1000 - Date.now()));
+    setTimeout(
+      () => {
+        void postJson(new URL("/__control", args.mock), payload).then(() => console.log(`control at ${at}s: ${JSON.stringify(payload)}`));
+      },
+      Math.max(0, started + at * 1000 - Date.now()),
+    );
   }
 }
 
@@ -747,21 +865,27 @@ async function main() {
     const sessionIds = new Set(sessions.map((session) => session.id));
     const calls = statements.reduce((sum, item) => sum + item.calls, 0);
     const writes = statements.filter((item) => /^\s*(insert|update|delete)/i.test(item.query)).reduce((sum, item) => sum + item.calls, 0);
-    const summary = summarize(stage, stageRecords, timings, {
-      stickiness: accountSwitches(runTimings, sessionIds, timingStart),
-      server: serverMetrics(stageStart, Date.now(), stageRecords.length),
-      postgres: args["pg-container"]
-        ? {
-            connectionsMax: Math.max(0, ...samples.map((row) => row.total)),
-            activeMax: Math.max(0, ...samples.map((row) => row.active ?? 0)),
-            idleInTransactionMax: Math.max(0, ...samples.map((row) => row["idle in transaction"] ?? 0)),
-            statementsPerRequest: stageRecords.length ? Math.round((calls / stageRecords.length) * 10) / 10 : null,
-            writesPerRequest: stageRecords.length ? Math.round((writes / stageRecords.length) * 10) / 10 : null,
-            topByCalls: statements.slice(0, 12),
-            topByTime: [...statements].sort((a, b) => b.totalMs - a.totalMs).slice(0, 8),
-          }
-        : null,
-    }, timingStart);
+    const summary = summarize(
+      stage,
+      stageRecords,
+      timings,
+      {
+        stickiness: accountSwitches(runTimings, sessionIds, timingStart),
+        server: serverMetrics(stageStart, Date.now(), stageRecords.length),
+        postgres: args["pg-container"]
+          ? {
+              connectionsMax: Math.max(0, ...samples.map((row) => row.total)),
+              activeMax: Math.max(0, ...samples.map((row) => row.active ?? 0)),
+              idleInTransactionMax: Math.max(0, ...samples.map((row) => row["idle in transaction"] ?? 0)),
+              statementsPerRequest: stageRecords.length ? Math.round((calls / stageRecords.length) * 10) / 10 : null,
+              writesPerRequest: stageRecords.length ? Math.round((writes / stageRecords.length) * 10) / 10 : null,
+              topByCalls: statements.slice(0, 12),
+              topByTime: [...statements].sort((a, b) => b.totalMs - a.totalMs).slice(0, 8),
+            }
+          : null,
+      },
+      timingStart,
+    );
     summaries.push(summary);
     printStage(summary);
   }
@@ -778,8 +902,16 @@ async function main() {
     bookedCancelled: cancelled,
     bookings: booked,
   };
-  if (args["pg-container"]) console.log(`aborts=${JSON.stringify(totals.clientAborts)} booked cancelled=${cancelled} bookings=${JSON.stringify(booked)}`);
-  const report = { label: args.label, mount: args.mount, base: args.base, stages: summaries, totals, startedAt: new Date(started).toISOString() };
+  if (args["pg-container"])
+    console.log(`aborts=${JSON.stringify(totals.clientAborts)} booked cancelled=${cancelled} bookings=${JSON.stringify(booked)}`);
+  const report = {
+    label: args.label,
+    mount: args.mount,
+    base: args.base,
+    stages: summaries,
+    totals,
+    startedAt: new Date(started).toISOString(),
+  };
   if (args.out) writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);
   process.exit(0);
 }

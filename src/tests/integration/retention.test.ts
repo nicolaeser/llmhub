@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { Client } from "pg";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -14,7 +14,7 @@ import type { LoggingSettingsView } from "@/types/settings";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2000-03-01T12:00:00.000Z");
@@ -101,7 +101,12 @@ async function adoptOnce(value: string, loggingSaved: boolean, adoptedBefore = f
     .transaction(async (tx) => {
       await tx.orm.public.GatewayAuditLog.where({ action: "settings.logging" }).deleteAndCount();
       if (loggingSaved) {
-        await tx.orm.public.GatewayAuditLog.create({ actor: "it", action: "settings.logging", objectType: "enterprise", objectId: "enterprise" });
+        await tx.orm.public.GatewayAuditLog.create({
+          actor: "it",
+          action: "settings.logging",
+          objectType: "enterprise",
+          objectId: "enterprise",
+        });
       }
       await tx.orm.public.Setting.where({ key: RETENTION_DEFAULTS_ADOPTED }).deleteAndCount();
       if (adoptedBefore) await tx.orm.public.Setting.create({ key: RETENTION_DEFAULTS_ADOPTED, value: "1" });
@@ -183,10 +188,7 @@ test("saving the logging settings keeps an explicit 0 and unsaved values use the
 
     await runAsPrincipal(admin, () => saveGeneralSettings({ registration_enabled: false, update_check: true }));
     const enterprise = await getEnterprise();
-    assert.deepEqual(
-      [enterprise.log_retention_days, enterprise.content_retention_days, enterprise.security_retention_days],
-      [0, 0, 0],
-    );
+    assert.deepEqual([enterprise.log_retention_days, enterprise.content_retention_days, enterprise.security_retention_days], [0, 0, 0]);
   } finally {
     await restore();
     await data.cleanup();
@@ -264,9 +266,7 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
       [400, 10].map((days) => ({ actor: "it", action: "it.retention", objectType: "it", objectId: tag, createdAt: ago(days) })),
     );
     await db.orm.public.SpendEvent.createAndCount([400, 10].map((days) => ({ tag, createdAt: ago(days) })));
-    await db.orm.public.UsageDaily.createAndCount(
-      [800, 731, 10].map((days) => ({ day: dayAgo(days), keyId: tag })),
-    );
+    await db.orm.public.UsageDaily.createAndCount([800, 731, 10].map((days) => ({ day: dayAgo(days), keyId: tag })));
 
     const settings = normalizeEnterprise({
       log_retention_days: 30,
@@ -289,9 +289,17 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
       ].sort(),
     );
     const events = await db.orm.public.UserSecurityEvent.where({ userId: user.id }).all();
-    assert.deepEqual(events.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
-    const executions = await db.orm.public.ToolExecution.where({ correlationId: tag }).orderBy((row) => row.startedAt.asc()).all();
-    assert.deepEqual(executions.map((row) => row.startedAt.toISOString()), [ago(1).toISOString()]);
+    assert.deepEqual(
+      events.map((row) => row.createdAt.toISOString()),
+      [ago(10).toISOString()],
+    );
+    const executions = await db.orm.public.ToolExecution.where({ correlationId: tag })
+      .orderBy((row) => row.startedAt.asc())
+      .all();
+    assert.deepEqual(
+      executions.map((row) => row.startedAt.toISOString()),
+      [ago(1).toISOString()],
+    );
     const approvals = await db.orm.public.ApprovalRequest.where({ subjectId: tag }).all();
     assert.deepEqual(approvals.map((row) => `${row.status}:${row.decidedAt?.toISOString() ?? ""}`).sort(), [
       `approved:${ago(400).toISOString()}`,
@@ -299,9 +307,15 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
       `rejected:${ago(10).toISOString()}`,
     ]);
     const audits = await db.orm.public.GatewayAuditLog.where({ objectId: tag }).all();
-    assert.deepEqual(audits.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
+    assert.deepEqual(
+      audits.map((row) => row.createdAt.toISOString()),
+      [ago(10).toISOString()],
+    );
     const spend = await db.orm.public.SpendEvent.where({ tag }).all();
-    assert.deepEqual(spend.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
+    assert.deepEqual(
+      spend.map((row) => row.createdAt.toISOString()),
+      [ago(10).toISOString()],
+    );
     assert.equal((await db.orm.public.UsageDaily.where({ keyId: tag }).aggregate((a) => ({ rows: a.count() }))).rows, 1);
   } finally {
     await removeFixtures(tag);

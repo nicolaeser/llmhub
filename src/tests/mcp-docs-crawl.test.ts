@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import {
   CRAWL_PAGE_BYTES,
   crawlBudget,
@@ -111,9 +111,16 @@ test("the crawl follows sub pages of the start folder breadth first and stops at
   assert.equal(result.site.pages[1]!.title, "Tickets");
   assert.match(result.site.pages[1]!.text, /GET \/api\/v1\/tickets lists tickets/);
   const requested = site.paths();
-  assert.equal(requested.every((url) => new URL(url).origin === ROOT), true);
+  assert.equal(
+    requested.every((url) => new URL(url).origin === ROOT),
+    true,
+  );
   for (const blocked of ["/blog/", "style.css", "logo.png", "manual.pdf", "deep/9"]) {
-    assert.equal(requested.some((url) => new URL(url).pathname.includes(blocked)), false, blocked);
+    assert.equal(
+      requested.some((url) => new URL(url).pathname.includes(blocked)),
+      false,
+      blocked,
+    );
   }
   assert.equal(requested.filter((url) => url.endsWith("/tickets.html")).length, 1);
   assert.deepEqual(result.site.stats, { pages: urls.length, skipped: 0, failed: 0, truncated: "depth" });
@@ -151,12 +158,7 @@ test("page, byte, and time budgets stop the crawl and report which one was hit",
 
   const small = fakeSite(routes);
   const start = routes[`${ROOT}/docs/index.html`] as Answer;
-  const tight = await crawlDocs(
-    link(`${ROOT}/docs/index.html`),
-    0,
-    small.fetchImpl,
-    budget({ bytes: Buffer.byteLength(start.body!) + 10 }),
-  );
+  const tight = await crawlDocs(link(`${ROOT}/docs/index.html`), 0, small.fetchImpl, budget({ bytes: Buffer.byteLength(start.body!) + 10 }));
   assert.equal(tight.site!.pages.length, 1);
   assert.equal(tight.site!.stats.truncated, "bytes");
   assert.ok(CRAWL_PAGE_BYTES > 10);
@@ -170,7 +172,10 @@ test("page, byte, and time budgets stop the crawl and report which one was hit",
 
 test("credentials go to every page of the docs site and never to another site", async () => {
   const basic = `Basic ${Buffer.from("agent:pw-SECRET").toString("base64")}`;
-  const guarded = (answer: Answer): Route => (seen) => (header(seen, "authorization") === basic ? answer : { status: 401, body: "sign in" });
+  const guarded =
+    (answer: Answer): Route =>
+    (seen) =>
+      header(seen, "authorization") === basic ? answer : { status: 401, body: "sign in" };
   const site = fakeSite({
     [`${ROOT}/docs/index.html`]: guarded(page("Index", `<p>Overview.</p>${links("tickets.html", "moved.html", "mirror.html")}`)),
     [`${ROOT}/docs/tickets.html`]: guarded(page("Tickets", "<p>GET /tickets.</p>")),
@@ -179,7 +184,12 @@ test("credentials go to every page of the docs site and never to another site", 
     [`${ROOT}/docs/tickets-v2.html`]: guarded(page("Tickets v2", "<p>GET /v2/tickets.</p>")),
     "https://cdn.example.net/docs/moved.html": page("Moved", "<p>Public copy.</p>"),
   });
-  const result = await crawlDocs(link(`${ROOT}/docs/index.html`, { auth: "basic", name: "agent", secret: "pw-SECRET" }), 0, site.fetchImpl, budget());
+  const result = await crawlDocs(
+    link(`${ROOT}/docs/index.html`, { auth: "basic", name: "agent", secret: "pw-SECRET" }),
+    0,
+    site.fetchImpl,
+    budget(),
+  );
   for (const call of site.seen) {
     const trusted = new URL(call.url).origin === ROOT;
     assert.equal(header(call, "authorization") === basic, trusted, call.url);
@@ -190,20 +200,36 @@ test("credentials go to every page of the docs site and never to another site", 
 });
 
 test("a query key is re-added on the docs site but stripped from discovered addresses and results", async () => {
-  const keyed = (answer: Answer): Route => (seen) => (new URL(seen.url).searchParams.get("key") === "q-SECRET" ? answer : { status: 403 });
+  const keyed =
+    (answer: Answer): Route =>
+    (seen) =>
+      new URL(seen.url).searchParams.get("key") === "q-SECRET" ? answer : { status: 403 };
   const site = fakeSite({
-    [`${ROOT}/docs/index.html`]: keyed(page("Index", `<p>Overview.</p>${links("tickets.html?key=q-SECRET&amp;lang=en", "https://other.example.com/x?key=q-SECRET")}`)),
+    [`${ROOT}/docs/index.html`]: keyed(
+      page("Index", `<p>Overview.</p>${links("tickets.html?key=q-SECRET&amp;lang=en", "https://other.example.com/x?key=q-SECRET")}`),
+    ),
     [`${ROOT}/docs/tickets.html`]: keyed(page("Tickets", "<p>Ticket endpoints.</p>")),
   });
-  const result = await crawlDocs(link(`${ROOT}/docs/index.html`, { auth: "query", name: "key", secret: "q-SECRET" }), 0, site.fetchImpl, budget());
+  const result = await crawlDocs(
+    link(`${ROOT}/docs/index.html`, { auth: "query", name: "key", secret: "q-SECRET" }),
+    0,
+    site.fetchImpl,
+    budget(),
+  );
   assert.deepEqual(
     result.site!.pages.map((entry) => entry.url),
     [`${ROOT}/docs/index.html`, `${ROOT}/docs/tickets.html?lang=en`],
   );
   assert.equal(JSON.stringify(result.site!.pages).includes("q-SECRET"), false);
   assert.match(result.site!.pages[0]!.text, /tickets\.html\?key=\[credential\]&lang=en/);
-  assert.equal(site.seen.every((call) => new URL(call.url).origin === ROOT), true);
-  assert.equal(site.seen.every((call) => new URL(call.url).searchParams.get("key") === "q-SECRET"), true);
+  assert.equal(
+    site.seen.every((call) => new URL(call.url).origin === ROOT),
+    true,
+  );
+  assert.equal(
+    site.seen.every((call) => new URL(call.url).searchParams.get("key") === "q-SECRET"),
+    true,
+  );
 });
 
 test("session cookies from the docs site are replayed on later requests of that site only", async () => {
@@ -217,8 +243,7 @@ test("session cookies from the docs site are replayed on later requests of that 
             ["set-cookie", "theme=dark; Path=/"],
           ])
         : { status: 401 },
-    [`${ROOT}/docs/a.html`]: (seen) =>
-      cookie(seen).includes("sid=abc") ? page("A", `<p>Page A.</p>${links("b.html")}`) : redirect("/login"),
+    [`${ROOT}/docs/a.html`]: (seen) => (cookie(seen).includes("sid=abc") ? page("A", `<p>Page A.</p>${links("b.html")}`) : redirect("/login")),
     [`${ROOT}/docs/b.html`]: redirect("/docs/c.html", [
       ["set-cookie", "sid=def; Path=/docs"],
       ["set-cookie", "theme=; Max-Age=0; Path=/"],
@@ -234,7 +259,10 @@ test("session cookies from the docs site are replayed on later requests of that 
   );
   assert.equal(cookie(site.seen[0]!), "");
   assert.equal(cookie(site.seen[1]!), "sid=abc; theme=dark");
-  assert.equal(site.seen.some((call) => cookie(call).includes("tracker")), false);
+  assert.equal(
+    site.seen.some((call) => cookie(call).includes("tracker")),
+    false,
+  );
 
   const portal = fakeSite({
     [`${ROOT}/kb/index.html`]: (seen) =>
@@ -242,7 +270,12 @@ test("session cookies from the docs site are replayed on later requests of that 
     [`${ROOT}/kb/moved.html`]: redirect("https://cdn.example.net/kb/moved.html"),
     "https://cdn.example.net/kb/moved.html": page("Copy", "<p>Public copy.</p>"),
   });
-  const viaCookie = await crawlDocs(link(`${ROOT}/kb/index.html`, { auth: "cookie", secret: "portal=xyz; lang=de" }), 0, portal.fetchImpl, budget());
+  const viaCookie = await crawlDocs(
+    link(`${ROOT}/kb/index.html`, { auth: "cookie", secret: "portal=xyz; lang=de" }),
+    0,
+    portal.fetchImpl,
+    budget(),
+  );
   assert.equal(viaCookie.site!.pages[0]!.title, "Portal");
   const foreign = portal.seen.find((call) => new URL(call.url).origin === "https://cdn.example.net");
   assert.ok(foreign);
@@ -298,7 +331,13 @@ test("frames, iframes, area maps, next links, and base href are followed", async
   );
   assert.deepEqual(
     found.links.map((url) => url.pathname),
-    ["/javadoc/api/page2.html", "/javadoc/api/overview.html", "/javadoc/api/classes.html", "/javadoc/api/embed.html", "/javadoc/api/tickets.html"],
+    [
+      "/javadoc/api/page2.html",
+      "/javadoc/api/overview.html",
+      "/javadoc/api/classes.html",
+      "/javadoc/api/embed.html",
+      "/javadoc/api/tickets.html",
+    ],
   );
   const site = fakeSite({
     [`${ROOT}/javadoc/index.html`]: { body: '<html><frameset><frame src="overview.html"><frame src="classes.html"></frameset></html>' },
@@ -327,7 +366,10 @@ test("a sign-in page instead of docs fails the start link and is skipped for sub
     [`${ROOT}/docs/index.html`]: page("Index", `<p>Overview.</p>${links("private.html", "auth/index.html")}`),
     [`${ROOT}/docs/private.html`]: redirect("https://sso.example.com/auth/realms/main/protocol/openid-connect/auth?client=docs"),
     "https://sso.example.com/auth/realms/main/protocol/openid-connect/auth": page("Single sign-on", "<p>Loading…</p>"),
-    [`${ROOT}/docs/auth/index.html`]: page("Authentication", `<p>${"Send the API token in the Authorization header. ".repeat(80)}</p><input type="password" placeholder="Try it">`),
+    [`${ROOT}/docs/auth/index.html`]: page(
+      "Authentication",
+      `<p>${"Send the API token in the Authorization header. ".repeat(80)}</p><input type="password" placeholder="Try it">`,
+    ),
   });
   const result = await crawlDocs(link(`${ROOT}/docs/index.html`), 0, sso.fetchImpl, budget());
   assert.deepEqual(
@@ -342,7 +384,14 @@ test("a sign-in page instead of docs fails the start link and is skipped for sub
 test("navigation and footer lines repeated on most pages are kept once", () => {
   const nav = ["Home", "API reference", "Tickets", "Users", "Sign out"];
   const footer = ["Imprint", "© 2026 Example Helpdesk"];
-  const body = (name: string) => [`${name} endpoint`, `GET /api/v1/${name}`, `Returns the ${name}.`, "Parameters", "id integer required", `More about ${name}.`];
+  const body = (name: string) => [
+    `${name} endpoint`,
+    `GET /api/v1/${name}`,
+    `Returns the ${name}.`,
+    "Parameters",
+    "id integer required",
+    `More about ${name}.`,
+  ];
   const pages = ["tickets", "users", "groups", "tags"].map((name) => ({
     url: `${ROOT}/docs/${name}.html`,
     title: name,
@@ -372,7 +421,10 @@ test("an OpenAPI document found while crawling is reported and ends the crawl", 
 });
 
 test("fetchSitePage loads more pages of the docs site with its login and the same skip rules", async () => {
-  const bearer = (answer: Answer): Route => (seen) => (header(seen, "authorization") === "Bearer tok" ? answer : { status: 401 });
+  const bearer =
+    (answer: Answer): Route =>
+    (seen) =>
+      header(seen, "authorization") === "Bearer tok" ? answer : { status: 401 };
   const site = fakeSite({
     [`${ROOT}/docs/index.html`]: bearer(page("Index", "<p>Overview.</p>")),
     [`${ROOT}/reference/tickets.html`]: bearer(page("Tickets reference", "<p>PATCH /tickets/{id} updates a ticket.</p>")),
@@ -392,7 +444,10 @@ test("fetchSitePage loads more pages of the docs site with its login and the sam
   }
   assert.ok("error" in (await fetchSitePage(docs, `${ROOT}/reference/login.html`)));
   assert.match(String(Object.values(await fetchSitePage(docs, `${ROOT}/reference/more.html`))[0]), /limit/);
-  assert.equal(site.seen.every((call) => new URL(call.url).origin === ROOT && !new URL(call.url).pathname.includes("logout")), true);
+  assert.equal(
+    site.seen.every((call) => new URL(call.url).origin === ROOT && !new URL(call.url).pathname.includes("logout")),
+    true,
+  );
 });
 
 test("builder links default to following sub pages and accept a copied browser cookie", () => {
@@ -420,11 +475,14 @@ test("docsLoginFor maps a docs sign-in to the server login only on the same site
   assert.equal(docsLoginFor("https://docs.example.com/v1", rows), null);
   assert.equal(docsLoginFor("https://elsewhere.example.com", rows), null);
   assert.equal(docsLoginFor("not a url", rows), null);
-  assert.deepEqual(docsLoginFor("https://bearer.example.com/api", [link("http://bearer.example.com/docs", { internal: true, auth: "bearer", secret: "t" })]), {
-    link: 0,
-    authType: "bearer",
-    authHeader: "",
-    secret: "t",
-  });
+  assert.deepEqual(
+    docsLoginFor("https://bearer.example.com/api", [link("http://bearer.example.com/docs", { internal: true, auth: "bearer", secret: "t" })]),
+    {
+      link: 0,
+      authType: "bearer",
+      authHeader: "",
+      secret: "t",
+    },
+  );
   assert.equal(docsLoginFor("https://x.example.com", [link("https://x.example.com/d", { auth: "header", name: "X_Key", secret: "v" })]), null);
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach, onTestFinished } from "bun:test";
 import { recordedDb, type DbCall, type DbHandler } from "./support/recorded-db";
 import { applyIncrement, matchesCondition, matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot } from "./support/limit-snapshot-fake";
@@ -128,10 +128,7 @@ test("OpenAI sessions read the account, plan, residency, and token expiry from t
 
 test("xAI sessions use the id token email and expires_in", async () => {
   const { xaiSession } = await import("@/lib/gateway/upstreams/subscription-sign-in");
-  const session = xaiSession(
-    { access_token: "opaque", refresh_token: "r2", expires_in: 1800, id_token: jwt({ email: "grok@example.com" }) },
-    0,
-  );
+  const session = xaiSession({ access_token: "opaque", refresh_token: "r2", expires_in: 1800, id_token: jwt({ email: "grok@example.com" }) }, 0);
   assert.equal(session.account, "grok@example.com");
   assert.equal(session.expiresAt, 1_800_000);
   assert.deepEqual(session.tokens, { access: "opaque", refresh: "r2", accountId: "", residency: "" });
@@ -379,7 +376,9 @@ test("an unsaved session that runs out is refreshed from its own rotated token, 
   };
   respondWith((_url, body) => {
     const next = tokensFor[JSON.parse(body).refresh_token as string];
-    return next ? Response.json({ access_token: next.access, refresh_token: next.refresh }) : Response.json({ error: "invalid_grant" }, { status: 400 });
+    return next
+      ? Response.json({ access_token: next.access, refresh_token: next.refresh })
+      : Response.json({ error: "invalid_grant" }, { status: 400 });
   });
   const increment = loginHandlers.increment!;
   let databaseFull = true;
@@ -896,14 +895,20 @@ test("Claude plan limits in the list fill missing legacy windows and keep scoped
     weekly_scoped_shares: [{ limit_index: 1, used_percent_of_weekly: 5 }],
   };
   const { windows } = claudeLimits(payload, "pro", 0);
-  assert.deepEqual(windows.map((row) => [row.key, row.usedPercent, row.resetsAt, row.windowSeconds, row.limitReached]), [
-    ["five_hour", 12.5, "2026-10-12T15:00:00.000Z", 18_000, false],
-    ["seven_day", 100, "2026-10-15T09:00:00.000Z", 604_800, true],
-    ["weekly_scoped", 25, null, 604_800, false],
-  ]);
+  assert.deepEqual(
+    windows.map((row) => [row.key, row.usedPercent, row.resetsAt, row.windowSeconds, row.limitReached]),
+    [
+      ["five_hour", 12.5, "2026-10-12T15:00:00.000Z", 18_000, false],
+      ["seven_day", 100, "2026-10-15T09:00:00.000Z", 604_800, true],
+      ["weekly_scoped", 25, null, 604_800, false],
+    ],
+  );
   assert.equal(windows[2]?.usedPercentOfWeekly, 5);
   const mixed = claudeLimits({ ...payload, seven_day: { utilization: 30, resets_at: week.resets_at } }, "pro", 0);
-  assert.deepEqual(mixed.windows.map((row) => row.usedPercent), [12.5, 30, 25]);
+  assert.deepEqual(
+    mixed.windows.map((row) => row.usedPercent),
+    [12.5, 30, 25],
+  );
 });
 
 test("inactive, scoped and malformed Claude plan entries cannot create an idle session", async () => {
@@ -917,7 +922,10 @@ test("inactive, scoped and malformed Claude plan entries cannot create an idle s
     { ...session, resets_at: "unknown" },
     { kind: "weekly_all", percent: 100, resets_at: null },
   ];
-  assert.deepEqual(claudeLimits({ limits }, "pro", 0).windows.map((row) => [row.key, row.limitReached]), [["seven_day", true]]);
+  assert.deepEqual(
+    claudeLimits({ limits }, "pro", 0).windows.map((row) => [row.key, row.limitReached]),
+    [["seven_day", true]],
+  );
 });
 
 test("a Claude five hour window reported as null is unstarted only for a plan known to have one", async () => {
@@ -926,7 +934,10 @@ test("a Claude five hour window reported as null is unstarted only for a plan kn
   const week = { utilization: 12, resets_at: "2026-10-15T09:00:00Z" };
   const session = { utilization: 40, resets_at: "2026-10-12T15:00:00Z" };
   const idle = claudeLimits({ five_hour: null, seven_day: week }, "pro", 0);
-  assert.deepEqual(idle.windows.map((window) => window.key), ["seven_day"]);
+  assert.deepEqual(
+    idle.windows.map((window) => window.key),
+    ["seven_day"],
+  );
   assert.equal(sessionMayBeIdle(idle), true);
   assert.equal(withKnownSession(idle, null), idle);
   const running = claudeLimits({ five_hour: session, seven_day: week }, "pro", 0);
@@ -946,13 +957,19 @@ test("a Claude five hour window reported as null is unstarted only for a plan kn
     resetsAt: null,
     limitReached: false,
   });
-  assert.deepEqual(withKnownSession(idle, carried).windows.map((window) => window.key), ["five_hour", "seven_day"]);
+  assert.deepEqual(
+    withKnownSession(idle, carried).windows.map((window) => window.key),
+    ["five_hour", "seven_day"],
+  );
   const invented = { ...idle, windows: carried.windows };
   assert.equal(withKnownSession(idle, invented), idle);
   const without = withKnownSession(idle, { ...idle, sessionWindow: false });
   assert.equal(sessionMayBeIdle(without), false);
   assert.equal(without.sessionWindow, false);
-  assert.deepEqual(without.windows.map((window) => window.key), ["seven_day"]);
+  assert.deepEqual(
+    without.windows.map((window) => window.key),
+    ["seven_day"],
+  );
   const reported = withKnownSession(running, { ...idle, sessionWindow: false });
   assert.deepEqual([reported.sessionWindow, reported.windows.map((window) => window.key)], [false, ["five_hour", "seven_day"]]);
   const weekless = withKnownSession(claudeLimits({ five_hour: null }, "", 0), known);
@@ -980,10 +997,16 @@ test("Claude response headers say whether the plan has a five hour window, and a
   assert.equal(withSessionEvidence(running, false, now), running);
   const expired = withSessionEvidence(running, false, Date.parse("2026-10-12T15:00:01Z"));
   assert.equal(expired.sessionWindow, false);
-  assert.deepEqual(expired.windows.map((window) => window.key), ["seven_day"]);
+  assert.deepEqual(
+    expired.windows.map((window) => window.key),
+    ["seven_day"],
+  );
   assert.equal(withSessionEvidence(expired, false, now), expired);
   const idle = withKnownSession(claudeLimits({ five_hour: null, seven_day: week }, "pro", 0), running);
-  assert.deepEqual(withSessionEvidence(idle, false, now).windows.map((window) => window.key), ["seven_day"]);
+  assert.deepEqual(
+    withSessionEvidence(idle, false, now).windows.map((window) => window.key),
+    ["seven_day"],
+  );
   assert.equal(withSessionEvidence(expired, true, now).sessionWindow, true);
 });
 
@@ -1023,7 +1046,13 @@ function poolDeployment(id: string, weight: number) {
       enabled: true,
       restricted: false,
       internal: false,
-      assignments: [] as { orgId: string | null; teamId: string | null; projectId: string | null; memberId: string | null; keyId: string | null }[],
+      assignments: [] as {
+        orgId: string | null;
+        teamId: string | null;
+        projectId: string | null;
+        memberId: string | null;
+        keyId: string | null;
+      }[],
       login: { status: "active" } as { status: string } | null,
     },
   };
@@ -1084,13 +1113,13 @@ async function claudePool(): Promise<{ group: ResolvedModelGroup; mapped: PoolDe
   return { group, mapped };
 }
 
-test("routing skips subscription accounts at a limit and follows the quota strategies", async (t) => {
+test("routing skips subscription accounts at a limit and follows the quota strategies", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group, mapped } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const pickFor = async (strategy: string) => {
     const acquired = await acquireGroup({ ...group, strategy }, undefined, undefined, "");
     acquired.release();
@@ -1143,14 +1172,14 @@ test("a per provider account policy decides between accounts of that provider be
   forgetAccountPolicies();
 });
 
-test("restricted accounts only serve the keys, people, projects, departments, and companies assigned to them", async (t) => {
+test("restricted accounts only serve the keys, people, projects, departments, and companies assigned to them", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { ERR_NOT_ASSIGNED } = await import("@/lib/gateway/core");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group, mapped } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const none = { orgId: null, teamId: null, projectId: null, memberId: null, keyId: null };
   const caller = {
     orgId: "org-1",
@@ -1189,14 +1218,14 @@ test("restricted accounts only serve the keys, people, projects, departments, an
   assert.equal(await pickFor(caller), "dep-q2");
 });
 
-test("a key limited to chosen subscription accounts only routes to those accounts", async (t) => {
+test("a key limited to chosen subscription accounts only routes to those accounts", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { ERR_NOT_ASSIGNED } = await import("@/lib/gateway/core");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const caller = { orgId: "org-1", teamId: "", projectId: "", memberId: "", keyId: "key-1", accountIds: [] as string[] };
   const pickFor = async (accountIds: string[]) => {
     const acquired = await acquireGroup(group, undefined, undefined, "priority", undefined, { ...caller, accountIds });

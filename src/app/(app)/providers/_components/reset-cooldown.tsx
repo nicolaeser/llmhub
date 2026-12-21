@@ -10,13 +10,7 @@ import { isActionFail, settleAction } from "@/lib/http/action-result";
 import type { DeploymentHealthView } from "@/types/provider-health";
 import { resetCooldownAction } from "../_action";
 
-export default function ResetCooldown({
-  row,
-  onReset,
-}: {
-  row: DeploymentHealthView;
-  onReset: (cleared: string[]) => void;
-}) {
+export default function ResetCooldown({ row, onReset }: { row: DeploymentHealthView; onReset: (cleared: string[]) => void }) {
   const t = useTranslations("ProviderHealth.reset");
   const showError = useErrorToast();
   const [pending, setPending] = useState(false);

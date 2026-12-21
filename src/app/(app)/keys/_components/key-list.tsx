@@ -111,9 +111,7 @@ export default function KeyList({
     if (kind !== ALL && bindingKind(row) !== kind) return false;
     if (company !== ALL && row.org_id !== company) return false;
     if (!q) return true;
-    return [row.key_alias, row.key_name, row.token_id, ownerOf(row).name].some((value) =>
-      value.toLowerCase().includes(q),
-    );
+    return [row.key_alias, row.key_name, row.token_id, ownerOf(row).name].some((value) => value.toLowerCase().includes(q));
   });
   const filtering = Boolean(query.trim()) || status !== ALL || kind !== ALL || company !== ALL;
 
@@ -183,9 +181,7 @@ export default function KeyList({
   function lastUsedValue(row: VirtualKeyView) {
     const at = lastUsed[row.token_id];
     return (
-      <span className="text-sm whitespace-nowrap text-foreground">
-        {at ? format.relativeTime(new Date(at), now) : t("detail.neverUsed")}
-      </span>
+      <span className="text-sm whitespace-nowrap text-foreground">{at ? format.relativeTime(new Date(at), now) : t("detail.neverUsed")}</span>
     );
   }
 
@@ -247,18 +243,12 @@ export default function KeyList({
     return null;
   });
 
-  const stateOptions = [
-    { id: ALL, label: t("filters.allStates") },
-    ...STATES.map((state) => ({ id: state, label: t("state", { state }) })),
-  ];
+  const stateOptions = [{ id: ALL, label: t("filters.allStates") }, ...STATES.map((state) => ({ id: state, label: t("state", { state }) }))];
   const kindOptions = [
     { id: ALL, label: t("filters.allOwners") },
     ...KINDS.map((item) => ({ id: item, label: t("binding.kind", { kind: item }) })),
   ];
-  const companyOptions = [
-    { id: ALL, label: t("filters.allCompanies") },
-    ...options.orgs.map((org) => ({ id: org.id, label: org.alias })),
-  ];
+  const companyOptions = [{ id: ALL, label: t("filters.allCompanies") }, ...options.orgs.map((org) => ({ id: org.id, label: org.alias }))];
 
   return (
     <div className="space-y-4">
@@ -274,19 +264,11 @@ export default function KeyList({
           <FilterSelect label={t("filters.status")} value={status} options={stateOptions} onChange={setStatus} />
           <FilterSelect label={t("filters.owner")} value={kind} options={kindOptions} onChange={setKind} />
           {showCompany ? (
-            <FilterSelect
-              wide
-              label={t("filters.company")}
-              value={company}
-              options={companyOptions}
-              onChange={setCompany}
-            />
+            <FilterSelect wide label={t("filters.company")} value={company} options={companyOptions} onChange={setCompany} />
           ) : null}
         </div>
         {filtering ? (
-          <p className="text-sm text-muted tabular-nums sm:ml-auto">
-            {t("filters.shown", { count: filtered.length, total: keys.length })}
-          </p>
+          <p className="text-sm text-muted tabular-nums sm:ml-auto">{t("filters.shown", { count: filtered.length, total: keys.length })}</p>
         ) : null}
       </div>
       {filtered.length === 0 ? (
@@ -323,44 +305,32 @@ export default function KeyList({
                 <Table.Header>
                   <Table.Column isRowHeader allowsSorting id="name">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.name")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.name")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="binding">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.binding")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.binding")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="access">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.access")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.access")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="spend">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.spend")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.spend")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="lastUsed">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.lastUsed")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.lastUsed")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="status">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.status")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.status")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   {hasActions ? <Table.Column>{tCommon("actions")}</Table.Column> : null}

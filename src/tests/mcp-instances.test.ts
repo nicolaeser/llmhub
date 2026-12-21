@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   instanceSlugFrom,
   instanceSlugValid,
@@ -126,15 +126,34 @@ test("shared servers offer their own URL plus enabled platform instances, never 
   });
   assert.deepEqual(await visible(row, "org-a"), [
     { slug: "default", scope: "default", credential: "server", url: "https://pve.example.com/api", installationId: null, credentialId: null },
-    { slug: "pve-01", scope: "platform", credential: "instance", url: "https://pve-01.example.com/api", installationId: "pve-01", credentialId: null },
-    { slug: "pve-02", scope: "platform", credential: "instance", url: "https://pve-02.example.com/api", installationId: "pve-02", credentialId: null },
+    {
+      slug: "pve-01",
+      scope: "platform",
+      credential: "instance",
+      url: "https://pve-01.example.com/api",
+      installationId: "pve-01",
+      credentialId: null,
+    },
+    {
+      slug: "pve-02",
+      scope: "platform",
+      credential: "instance",
+      url: "https://pve-02.example.com/api",
+      installationId: "pve-02",
+      credentialId: null,
+    },
   ]);
 });
 
 test("company servers show the caller's company instances and platform instances only", async () => {
   const row = serverRow({
     credentialMode: "company",
-    installations: [instance("acme", "org-a"), instance("acme-2", "org-a", { baseUrl: "" }), instance("other", "org-b"), instance("pve-01", null)],
+    installations: [
+      instance("acme", "org-a"),
+      instance("acme-2", "org-a", { baseUrl: "" }),
+      instance("other", "org-b"),
+      instance("pve-01", null),
+    ],
   });
   const forA = await visible(row, "org-a");
   assert.deepEqual(
@@ -146,8 +165,14 @@ test("company servers show the caller's company instances and platform instances
     ],
   );
   const forB = await visible(row, "org-b");
-  assert.deepEqual(forB.map((item) => item.slug), ["pve-01", "other"]);
-  assert.deepEqual((await visible(row, "")).map((item) => item.slug), ["pve-01"]);
+  assert.deepEqual(
+    forB.map((item) => item.slug),
+    ["pve-01", "other"],
+  );
+  assert.deepEqual(
+    (await visible(row, "")).map((item) => item.slug),
+    ["pve-01"],
+  );
 });
 
 test("company instances without a usable credential are not offered", async () => {
@@ -183,8 +208,22 @@ test("personal mode uses each instance's own personal credential", async () => {
     userCredentials: [personal("cred-default", ""), personal("cred-1", "pve-01")],
   });
   assert.deepEqual(await visible(row, "org-a"), [
-    { slug: "default", scope: "default", credential: "personal", url: "https://pve.example.com/api", installationId: null, credentialId: "cred-default" },
-    { slug: "pve-01", scope: "platform", credential: "personal", url: "https://pve-01.example.com/api", installationId: null, credentialId: "cred-1" },
+    {
+      slug: "default",
+      scope: "default",
+      credential: "personal",
+      url: "https://pve.example.com/api",
+      installationId: null,
+      credentialId: "cred-default",
+    },
+    {
+      slug: "pve-01",
+      scope: "platform",
+      credential: "personal",
+      url: "https://pve-01.example.com/api",
+      installationId: null,
+      credentialId: "cred-1",
+    },
   ]);
 });
 
@@ -207,7 +246,14 @@ test("personal mode with company fallback keeps the personal credential on the c
     userCredentials: [personal("cred-default", "")],
   });
   assert.deepEqual(await visible(row, "org-a"), [
-    { slug: "acme", scope: "company", credential: "personal", url: "https://pve.example.com/api", installationId: null, credentialId: "cred-default" },
+    {
+      slug: "acme",
+      scope: "company",
+      credential: "personal",
+      url: "https://pve.example.com/api",
+      installationId: null,
+      credentialId: "cred-default",
+    },
   ]);
   const withoutPersonal = serverRow({ ...row, userCredentials: [] });
   assert.deepEqual(

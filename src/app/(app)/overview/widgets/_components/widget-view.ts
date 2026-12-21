@@ -48,8 +48,7 @@ export function draftOf(widget: EmbedWidgetView): WidgetDraft {
 export function draftInput(draft: WidgetDraft, scope: ScopeKind, now: number): EmbedWidgetInput {
   const config = normalizeConfig(draft, scope);
   const days = Number(draft.expiry);
-  const expiresAt =
-    draft.expiry === KEEP_EXPIRY ? draft.expiresAt : days > 0 ? new Date(now + days * DAY_MS).toISOString() : null;
+  const expiresAt = draft.expiry === KEEP_EXPIRY ? draft.expiresAt : days > 0 ? new Date(now + days * DAY_MS).toISOString() : null;
   return {
     metric: config.metric,
     period: config.period,

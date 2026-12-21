@@ -40,17 +40,8 @@ export function subscriptionDirectModel(model: Pick<PublicModel, "pools" | "subs
   return Boolean(model.subscriptionDirect) && !model.pools.includes("subscription") && model.pools.includes("api");
 }
 
-export function effectivePool(
-  pool: RoutePool,
-  routes: readonly PooledRoute[],
-  subscriptionDirect = false,
-): RoutePool {
-  if (
-    pool === "subscription" &&
-    subscriptionDirect &&
-    !routes.some(routable("subscription")) &&
-    routes.some(routable("api"))
-  ) {
+export function effectivePool(pool: RoutePool, routes: readonly PooledRoute[], subscriptionDirect = false): RoutePool {
+  if (pool === "subscription" && subscriptionDirect && !routes.some(routable("subscription")) && routes.some(routable("api"))) {
     return "api";
   }
   return pool;
@@ -67,10 +58,7 @@ export function routeOf(model: string, surface: RoutePool): { alias: string; poo
     requested = requested.slice(ANTHROPIC_ROUTE_PREFIX.length).trim();
   }
   const lower = requested.toLowerCase();
-  const usesApiPool =
-    surface === "subscription" &&
-    lower.startsWith(API_ROUTE_PREFIX) &&
-    lower.length > API_ROUTE_PREFIX.length;
+  const usesApiPool = surface === "subscription" && lower.startsWith(API_ROUTE_PREFIX) && lower.length > API_ROUTE_PREFIX.length;
   if (!usesApiPool) return { alias: requested, pool: surface };
   return { alias: plainModel(requested.slice(API_ROUTE_PREFIX.length).trim()), pool: "api" };
 }
@@ -78,8 +66,7 @@ export function routeOf(model: string, surface: RoutePool): { alias: string; poo
 function callableName(alias: string | undefined, requested?: string): string {
   const raw = cleanModelName(requested);
   const canonical = cleanModelName(alias);
-  const usable = (name: string) =>
-    Boolean(name) && !name.startsWith(API_ROUTE_PREFIX) && !name.startsWith(ANTHROPIC_ROUTE_PREFIX);
+  const usable = (name: string) => Boolean(name) && !name.startsWith(API_ROUTE_PREFIX) && !name.startsWith(ANTHROPIC_ROUTE_PREFIX);
   if (usable(raw)) return raw;
   return usable(canonical) ? canonical : "";
 }
@@ -105,10 +92,7 @@ export function outsidePool(pool: RoutePool, surface: RoutePool = pool, hint?: P
         : `${subject} has no API route`;
     return new GateError(404, "model_not_found", message, { param: "model" });
   }
-  return new GateError(
-    404,
-    "model_not_found",
-    `${subject} is only served by subscriptions; call it through ${SUBSCRIPTION_PREFIX}/v1`,
-    { param: "model" },
-  );
+  return new GateError(404, "model_not_found", `${subject} is only served by subscriptions; call it through ${SUBSCRIPTION_PREFIX}/v1`, {
+    param: "model",
+  });
 }

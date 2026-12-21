@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { conditionOn, equalities } from "./support/recorded-conditions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 
@@ -51,7 +51,12 @@ const usageRows = [
 
 const lookups = {
   UsageDaily: { all: () => usageRows },
-  Organization: { all: () => [{ id: "o1", alias: "Acme" }, { id: "o2", alias: "Globex" }] },
+  Organization: {
+    all: () => [
+      { id: "o1", alias: "Acme" },
+      { id: "o2", alias: "Globex" },
+    ],
+  },
   Team: { all: () => [{ id: "t1", alias: "Research" }] },
   Project: { all: () => [{ id: "p1", alias: "Search" }] },
   Member: { all: () => [{ id: "m1", name: "Ada" }] },

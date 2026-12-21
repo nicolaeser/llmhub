@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -91,10 +91,14 @@ export function packageProblems(base, head) {
     }
     for (const [file, content] of files) {
       const now = current.get(file);
-      if (now === undefined || !packageFileUnchanged(file, content, now)) problems.push(`${name}/${file} exists on the base branch and must not change`);
+      if (now === undefined || !packageFileUnchanged(file, content, now))
+        problems.push(`${name}/${file} exists on the base branch and must not change`);
     }
   }
-  const newest = [...base.keys()].filter((name) => PACKAGE.test(name)).sort().at(-1);
+  const newest = [...base.keys()]
+    .filter((name) => PACKAGE.test(name))
+    .sort()
+    .at(-1);
   for (const name of [...head.keys()].filter((name) => !base.has(name)).sort()) {
     if (!PACKAGE.test(name)) problems.push(`${name} is not a Prisma 8 migration package name`);
     else if (newest && name <= newest) problems.push(`${name} must sort after ${newest}, the newest migration package on the base branch`);
@@ -116,7 +120,10 @@ function workingFolders() {
 
 function listingAt(ref) {
   try {
-    return execFileSync("git", ["ls-tree", "-r", "--name-only", `${ref}:${PACKAGES}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["ls-tree", "-r", "--name-only", `${ref}:${PACKAGES}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
   } catch {
     return null;
   }
@@ -154,14 +161,12 @@ function workingPackages() {
 
 function main() {
   const ref = process.argv[2] || DEFAULT_BASE;
-  const base = new Map(foldersAt(ref).filter((folder) => timestampOf(folder)).map((folder) => [
-    folder,
-    execFileSync("git", ["show", `${ref}:${MIGRATIONS}/${folder}/migration.sql`], { encoding: "utf8" }),
-  ]));
-  const head = new Map(workingFolders().map((folder) => [
-    folder,
-    readFileSync(path.join(MIGRATIONS, folder, "migration.sql"), "utf8"),
-  ]));
+  const base = new Map(
+    foldersAt(ref)
+      .filter((folder) => timestampOf(folder))
+      .map((folder) => [folder, execFileSync("git", ["show", `${ref}:${MIGRATIONS}/${folder}/migration.sql`], { encoding: "utf8" })]),
+  );
+  const head = new Map(workingFolders().map((folder) => [folder, readFileSync(path.join(MIGRATIONS, folder, "migration.sql"), "utf8")]));
   const problems = [
     ...migrationHistoryProblems(base, head),
     ...legacyFreezeProblems([...head.keys()]),

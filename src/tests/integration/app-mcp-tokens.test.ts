@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS as P } from "@/lib/auth/permissions";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
 import { MCP_TOKEN_PREFIX } from "@/lib/keys/kind";
-import {
-  GET as tokensGet,
-  POST as tokensPost,
-} from "@/app/api/app/v1/mcp-tokens/route";
+import { GET as tokensGet, POST as tokensPost } from "@/app/api/app/v1/mcp-tokens/route";
 import { GET as tokenServers } from "@/app/api/app/v1/mcp-tokens/servers/route";
 import { GET as tokenStores } from "@/app/api/app/v1/mcp-tokens/knowledge-bases/route";
 import { DELETE as tokenRevoke } from "@/app/api/app/v1/mcp-tokens/[id]/route";
 import { POST as tokenRotate } from "@/app/api/app/v1/mcp-tokens/[id]/rotate/route";
-import {
-  GET as accessGet,
-  PUT as accessPut,
-} from "@/app/api/app/v1/mcp-tokens/[id]/mcp-access/route";
+import { GET as accessGet, PUT as accessPut } from "@/app/api/app/v1/mcp-tokens/[id]/mcp-access/route";
 import { GET as appsGet } from "@/app/api/app/v1/connected-apps/route";
 import { DELETE as appRevoke } from "@/app/api/app/v1/connected-apps/[id]/route";
 import { appCall as call, appSignIn } from "./support/app-api";
@@ -24,7 +18,7 @@ import { enrollTotp, givePassword } from "./support/factors";
 import { TestData } from "./support/fixtures";
 import type { Permission } from "@/types/auth";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = ["search", "save"].map((name) => ({
   name,
@@ -44,12 +38,7 @@ function serverRow(label: string) {
   });
 }
 
-async function companySignedIn(
-  data: TestData,
-  orgId: string,
-  permissions: readonly Permission[],
-  roleIds: string[],
-) {
+async function companySignedIn(data: TestData, orgId: string, permissions: readonly Permission[], roleIds: string[]) {
   const role = await db.orm.public.Role.create({
     name: uniqueName("role"),
     permissions: [...permissions],
@@ -73,35 +62,22 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
       orgId: org.id,
       access: "read",
     });
-    const connector = await companySignedIn(
-      data,
-      org.id,
-      [P.MCP_CONNECT, P.TENANCY_MANAGE],
-      roleIds,
-    );
+    const connector = await companySignedIn(data, org.id, [P.MCP_CONNECT, P.TENANCY_MANAGE], roleIds);
     const reader = await companySignedIn(data, org.id, [P.KEYS_READ], roleIds);
     const nobody = await companySignedIn(data, org.id, [P.SPEND_READ], roleIds);
 
     const page = await call(tokensGet, { token: connector.token });
     assert.equal(page.status, 200);
-    assert.deepEqual(
-      [page.data?.canManage, page.data?.canManageOthers],
-      [true, false],
-    );
+    assert.deepEqual([page.data?.canManage, page.data?.canManageOthers], [true, false]);
     assert.equal((await call(tokensGet, { token: reader.token })).status, 200);
-    assert.equal(
-      (await call(tokensGet, { token: nobody.token })).code,
-      "FORBIDDEN",
-    );
+    assert.equal((await call(tokensGet, { token: nobody.token })).code, "FORBIDDEN");
 
     const offered = await call(tokenServers, {
       token: connector.token,
       search: "?kind=self",
     });
     assert.deepEqual(
-      (offered.data as unknown as { serverId: string; level: string }[]).map(
-        (entry) => [entry.serverId, entry.level],
-      ),
+      (offered.data as unknown as { serverId: string; level: string }[]).map((entry) => [entry.serverId, entry.level]),
       [[server.id, "read"]],
     );
     assert.equal(
@@ -113,11 +89,7 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
       ).status,
       400,
     );
-    assert.equal(
-      (await call(tokenServers, { token: reader.token, search: "?kind=self" }))
-        .code,
-      "FORBIDDEN",
-    );
+    assert.equal((await call(tokenServers, { token: reader.token, search: "?kind=self" })).code, "FORBIDDEN");
     assert.equal(
       (
         await call(tokenStores, {
@@ -154,18 +126,12 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
       },
     });
     assert.equal(created.status, 200, JSON.stringify(created));
-    const secret = String(
-      (created.data as Record<string, unknown> | null)?.["secret"] ?? "",
-    );
-    const id = (created.data?.token as { id: string }).id;
+    const secret = String((created.data as Record<string, unknown> | null)?.["secret"] ?? "");
+    const id = (created.data!.token as { id: string }).id;
     assert.ok(secret.startsWith(MCP_TOKEN_PREFIX));
     assert.equal((await authenticateBearer(secret)).key?.token_id, id);
     const listed = await call(tokensGet, { token: connector.token });
-    assert.equal(
-      JSON.stringify(listed.data).includes(secret),
-      false,
-      "the list never carries the secret",
-    );
+    assert.equal(JSON.stringify(listed.data).includes(secret), false, "the list never carries the secret");
 
     const rotated = await call(tokenRotate, {
       method: "POST",
@@ -173,11 +139,8 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
       params: { id },
       body: {},
     });
-    assert.ok((rotated.data?.secret as string).startsWith(MCP_TOKEN_PREFIX));
-    assert.equal(
-      (await call(accessGet, { token: connector.token, params: { id } })).code,
-      "FORBIDDEN",
-    );
+    assert.ok((rotated.data!.secret as string).startsWith(MCP_TOKEN_PREFIX));
+    assert.equal((await call(accessGet, { token: connector.token, params: { id } })).code, "FORBIDDEN");
 
     assert.equal(
       (
@@ -220,14 +183,7 @@ test("a keys manager sees MCP access of a token, and connected apps list and ref
     const manager = await companySignedIn(
       data,
       org.id,
-      [
-        P.KEYS_READ,
-        P.KEYS_MANAGE,
-        P.TENANCY_READ,
-        P.TENANCY_MANAGE,
-        P.MCP_INSTALL,
-        P.MCP_CONNECT,
-      ],
+      [P.KEYS_READ, P.KEYS_MANAGE, P.TENANCY_READ, P.TENANCY_MANAGE, P.MCP_INSTALL, P.MCP_CONNECT],
       roleIds,
     );
     const created = await call(tokensPost, {
@@ -240,7 +196,7 @@ test("a keys manager sees MCP access of a token, and connected apps list and ref
       },
     });
     assert.equal(created.status, 200, JSON.stringify(created));
-    const id = (created.data?.token as { id: string }).id;
+    const id = (created.data!.token as { id: string }).id;
     const access = await call(accessGet, {
       token: manager.token,
       params: { id },

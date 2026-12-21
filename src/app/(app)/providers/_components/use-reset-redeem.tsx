@@ -53,9 +53,7 @@ export function useResetRedeem({
   const options = flow.mode === "choose" ? flow.options : flow.mode === "review" ? [flow.option] : [];
   const preferred = flow.mode === "choose" ? flow.initial : null;
   const selected =
-    options.find((option) => option.id === picked && isSpendable(option)) ??
-    options.find((option) => option.id === preferred) ??
-    null;
+    options.find((option) => option.id === picked && isSpendable(option)) ?? options.find((option) => option.id === preferred) ?? null;
   const reviewing = options.find((option) => option.id === reviewId) ?? null;
   const confirmState = useOverlayState({
     isOpen: open === "confirm" && dialog === "confirm",

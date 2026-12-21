@@ -19,13 +19,7 @@ import { canReadObject, getObject, putObject } from "@/lib/gateway/storage/objec
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { McpError } from "@/lib/mcp/errors";
-import {
-  GENERATE_IMAGE_TOOL,
-  GENERATE_VIDEO_TOOL,
-  GET_VIDEO_TOOL,
-  TEXT_TO_SPEECH_TOOL,
-  TRANSCRIBE_AUDIO_TOOL,
-} from "@/lib/mcp/media-tools";
+import { GENERATE_IMAGE_TOOL, GENERATE_VIDEO_TOOL, GET_VIDEO_TOOL, TEXT_TO_SPEECH_TOOL, TRANSCRIBE_AUDIO_TOOL } from "@/lib/mcp/media-tools";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { cancelQuietly } from "@/lib/utils/streams";
@@ -191,8 +185,7 @@ const TRANSCRIBE_TOOL: McpToolSpec = {
 };
 
 const KIND_PATTERNS: Record<McpMediaKind, RegExp> = {
-  image:
-    /dall-e|gpt-image|stable-diffusion|sdxl|seedream|ideogram|recraft|(?:^|[^a-z])(?:imagen|imagine|image|flux)(?:[^a-z]|$)/,
+  image: /dall-e|gpt-image|stable-diffusion|sdxl|seedream|ideogram|recraft|(?:^|[^a-z])(?:imagen|imagine|image|flux)(?:[^a-z]|$)/,
   speech: /text-to-speech|(?:^|[^a-z])tts(?:[^a-z]|$)/,
   video: /(?:^|[^a-z])(?:sora|veo|kling|video)(?:[^a-z]|$)/,
   transcription: /whisper|transcri|speech-to-text|(?:^|[^a-z])stt(?:[^a-z]|$)/,
@@ -563,7 +556,11 @@ async function audioSource(ctx: MediaContext): Promise<{ payload: Uint8Array; fi
     throw new ToolInputError(`Fetching the audio failed with status ${res.status}.`);
   }
   const name = new URL(url).pathname.split("/").pop() || "audio";
-  return { payload: await readLimited(res, "audio"), filename: name, contentType: res.headers.get("content-type") ?? "application/octet-stream" };
+  return {
+    payload: await readLimited(res, "audio"),
+    filename: name,
+    contentType: res.headers.get("content-type") ?? "application/octet-stream",
+  };
 }
 
 export function audioFilename(name: string, contentType: string): string {
@@ -639,7 +636,8 @@ export async function callMedia(
     return await handler.run({ spec, args, principal: await mediaPrincipal(principal, handler.endpoint), fetchRemote, signal });
   } catch (err) {
     if (err instanceof ToolInputError) return failure(err.message);
-    if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError))) return failure(`${tool} stopped because the request ended or ran out of time.`);
+    if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError)))
+      return failure(`${tool} stopped because the request ended or ran out of time.`);
     if (err instanceof GateError) return { ...failure(gateFailure(tool, handler.kind, spec[handler.kind].model, err)), cause: err };
     logger.warn("mcp.media_failed", { tool, ...errorFields(err) });
     return failure(`${tool} failed.`);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { Pool } from "pg";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
@@ -52,7 +52,7 @@ Object.assign(globalThis, {
   db: new Proxy(db, { get: (target, prop) => (prop === "orm" ? orm : bound(target, prop)) }),
 });
 
-after(async () => {
+afterAll(async () => {
   const { closeDatabase } = await import("./support/database");
   await closeDatabase();
 });

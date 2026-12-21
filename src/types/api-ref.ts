@@ -32,9 +32,7 @@ export type OpenApiPath = {
   headers?: readonly OpenApiHeader[];
 };
 
-export type TryTarget =
-  | { ok: true; method: OpenApiMethod; path: string }
-  | { ok: false; error: "UNKNOWN_ENDPOINT" | "MISSING_PARAM" };
+export type TryTarget = { ok: true; method: OpenApiMethod; path: string } | { ok: false; error: "UNKNOWN_ENDPOINT" | "MISSING_PARAM" };
 
 export type ConnectRoute = "api" | "subscription";
 

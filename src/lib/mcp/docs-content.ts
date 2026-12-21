@@ -25,34 +25,158 @@ const JS_SHELL_TEXT = 250;
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscript"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const SKIPPED = new Set([
-  "script", "style", "noscript", "template", "svg", "math", "iframe", "frame", "object", "canvas", "head",
-  "nav", "aside", "form", "dialog", "button", "select", "textarea", "title", "xmp", "input",
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "svg",
+  "math",
+  "iframe",
+  "frame",
+  "object",
+  "canvas",
+  "head",
+  "nav",
+  "aside",
+  "form",
+  "dialog",
+  "button",
+  "select",
+  "textarea",
+  "title",
+  "xmp",
+  "input",
 ]);
 const SKIPPED_ROLES = new Set(["navigation", "contentinfo", "complementary", "search", "menu", "menubar", "dialog", "alertdialog"]);
 const NAV_ROLES = new Set(["navigation", "menu", "menubar", "tree"]);
 const BLOCKS = new Set([
-  "p", "div", "section", "article", "main", "ul", "ol", "dl", "figure", "figcaption", "blockquote", "address",
-  "details", "fieldset", "header", "footer", "center", "table",
+  "p",
+  "div",
+  "section",
+  "article",
+  "main",
+  "ul",
+  "ol",
+  "dl",
+  "figure",
+  "figcaption",
+  "blockquote",
+  "address",
+  "details",
+  "fieldset",
+  "header",
+  "footer",
+  "center",
+  "table",
 ]);
 const CHROME_TOKENS = new Set([
-  "navbar", "sidebar", "sidenav", "side-nav", "toc", "table-of-contents", "breadcrumb", "breadcrumbs", "site-header",
-  "site-footer", "footer", "md-sidebar", "md-header", "md-footer", "md-tabs", "md-search", "theme-doc-sidebar-container",
-  "theme-doc-toc-desktop", "theme-doc-toc-mobile", "theme-doc-footer", "theme-edit-this-page", "pagination-nav", "wy-nav-side",
-  "wy-nav-top", "sphinxsidebar", "sphinxsidebarwrapper", "related", "rst-footer-buttons", "rst-versions", "toc-wrapper",
-  "tocify", "skip-link", "skip-to-content", "edit-this-page", "page-feedback", "feedback", "announcement", "announcement-bar",
-  "cookie", "cookies", "cookie-banner", "cookie-consent", "cookie-notice", "consent", "consent-banner", "gdpr", "onetrust",
-  "headerlink", "hash-link", "anchorjs-link", "heading-anchor-icon", "header-anchor", "zola-anchor", "permalink", "copy-button",
-  "clipboard", "rm-Sidebar", "rm-Header", "rm-Footer", "hub-sidebar", "reference-sidebar", "lang-selector", "search",
-  "searchbox", "search-box", "docsearch", "version-switcher", "language-switcher", "menu-content",
+  "navbar",
+  "sidebar",
+  "sidenav",
+  "side-nav",
+  "toc",
+  "table-of-contents",
+  "breadcrumb",
+  "breadcrumbs",
+  "site-header",
+  "site-footer",
+  "footer",
+  "md-sidebar",
+  "md-header",
+  "md-footer",
+  "md-tabs",
+  "md-search",
+  "theme-doc-sidebar-container",
+  "theme-doc-toc-desktop",
+  "theme-doc-toc-mobile",
+  "theme-doc-footer",
+  "theme-edit-this-page",
+  "pagination-nav",
+  "wy-nav-side",
+  "wy-nav-top",
+  "sphinxsidebar",
+  "sphinxsidebarwrapper",
+  "related",
+  "rst-footer-buttons",
+  "rst-versions",
+  "toc-wrapper",
+  "tocify",
+  "skip-link",
+  "skip-to-content",
+  "edit-this-page",
+  "page-feedback",
+  "feedback",
+  "announcement",
+  "announcement-bar",
+  "cookie",
+  "cookies",
+  "cookie-banner",
+  "cookie-consent",
+  "cookie-notice",
+  "consent",
+  "consent-banner",
+  "gdpr",
+  "onetrust",
+  "headerlink",
+  "hash-link",
+  "anchorjs-link",
+  "heading-anchor-icon",
+  "header-anchor",
+  "zola-anchor",
+  "permalink",
+  "copy-button",
+  "clipboard",
+  "rm-Sidebar",
+  "rm-Header",
+  "rm-Footer",
+  "hub-sidebar",
+  "reference-sidebar",
+  "lang-selector",
+  "search",
+  "searchbox",
+  "search-box",
+  "docsearch",
+  "version-switcher",
+  "language-switcher",
+  "menu-content",
 ]);
 const CHROME_PREFIX = /^(?:cookie|consent|gdpr|onetrust|ot-sdk)/i;
 const GENERIC_IDS = new Set([
-  "content", "main", "main-content", "maincontent", "root", "app", "__next", "__nuxt", "___gatsby", "page", "wrapper",
-  "container", "docs", "doc", "body", "article", "document", "top", "layout",
+  "content",
+  "main",
+  "main-content",
+  "maincontent",
+  "root",
+  "app",
+  "__next",
+  "__nuxt",
+  "___gatsby",
+  "page",
+  "wrapper",
+  "container",
+  "docs",
+  "doc",
+  "body",
+  "article",
+  "document",
+  "top",
+  "layout",
 ]);
 const CONTENT_TOKENS = [
-  "md-content", "theme-doc-markdown", "rst-content", "markdown-body", "markdown", "docs-content", "doc-content",
-  "page-content", "main-content", "api-content", "documentation", "document", "body", "content",
+  "md-content",
+  "theme-doc-markdown",
+  "rst-content",
+  "markdown-body",
+  "markdown",
+  "docs-content",
+  "doc-content",
+  "page-content",
+  "main-content",
+  "api-content",
+  "documentation",
+  "document",
+  "body",
+  "content",
 ];
 const APP_ROOTS = new Set(["root", "app", "__next", "__nuxt", "___gatsby", "svelte", "q-app", "application"]);
 const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -60,12 +184,25 @@ const LANGUAGE = /(?:^|\s)(?:language|lang|highlight|brush|sourceCode)-([A-Za-z0
 const SPEC_ATTRIBUTES = ["spec-url", "specurl", "apidescriptionurl", "data-url", "data-spec-url", "openapi-url", "spec"];
 const METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
 const METHOD_PATH = new RegExp(`(?:^|[\\s\`"'(|*>:])(${METHODS})\\s+(https?:\\/\\/[^\\s\`"'|]+|\\/[^\\s\`"'|]*)`, "gi");
-const GENERIC_SECTION = /^(?:http request|https? request|request|requests?|endpoint|url|route|definition|examples?|example request|usage|parameters|path parameters|query parameters|url parameters|body parameters|request body|headers?|responses?|returns|response body|curl|shell|code samples?|try it|sample request)$/i;
+const GENERIC_SECTION =
+  /^(?:http request|https? request|request|requests?|endpoint|url|route|definition|examples?|example request|usage|parameters|path parameters|query parameters|url parameters|body parameters|request body|headers?|responses?|returns|response body|curl|shell|code samples?|try it|sample request)$/i;
 const LANGUAGE_NAME = /^[a-z][a-z0-9+#-]{0,14}$/;
-const GENERIC_CLASSES = new Set(["highlight", "prism-code", "code", "sourcecode", "notranslate", "hljs", "codeblock", "code-block", "chroma", "src"]);
+const GENERIC_CLASSES = new Set([
+  "highlight",
+  "prism-code",
+  "code",
+  "sourcecode",
+  "notranslate",
+  "hljs",
+  "codeblock",
+  "code-block",
+  "chroma",
+  "src",
+]);
 const HTTP_LINE = new RegExp(`^\\s*(${METHODS})\\s+(\\S+)(?:\\s+HTTP\\/\\d(?:\\.\\d)?)?\\s*$`);
 const HEADING = /^(#{1,6}) (.*?)(?: \{#([^}\s]+)\})?\s*$/;
-const NAME_COLUMN = /^(?:name|names|parameter|parameters|param|params|field|fields|attribute|attributes|property|properties|argument|arguments|key|option|options)$/i;
+const NAME_COLUMN =
+  /^(?:name|names|parameter|parameters|param|params|field|fields|attribute|attributes|property|properties|argument|arguments|key|option|options)$/i;
 const TYPE_COLUMN = /^(?:type|types|format|schema|data type|datatype|value)$/i;
 const REQUIRED_COLUMN = /^(?:required|optional|mandatory|req\.?|required\?)$/i;
 const DESCRIPTION_COLUMN = /desc|details|explanation|meaning|notes?|comment|summary|purpose/i;
@@ -190,9 +327,7 @@ function regionStart(tokens: Token[]): { start: number; body: boolean } {
   const articles = opens.filter((token) => token.name === "article");
   if (articles.length === 1) return { start: articles[0]!.at, body: false };
   for (const name of CONTENT_TOKENS) {
-    const found = opens.find(
-      (token) => !SKIPPED.has(token.name) && (classTokens(token).includes(name) || token.attributes.get("id") === name),
-    );
+    const found = opens.find((token) => !SKIPPED.has(token.name) && (classTokens(token).includes(name) || token.attributes.get("id") === name));
     if (found) return { start: found.at, body: false };
   }
   const body = opens.find((token) => token.name === "body");
@@ -349,7 +484,12 @@ class MarkdownWriter {
     }
     const level = /^h([1-6])$/.exec(name);
     if (level && this.heading) {
-      const title = this.out.slice(this.heading.start).replace(/[¶§#]\s*$/, "").replace(/\s+/g, " ").replace(/`/g, "").trim();
+      const title = this.out
+        .slice(this.heading.start)
+        .replace(/[¶§#]\s*$/, "")
+        .replace(/\s+/g, " ")
+        .replace(/`/g, "")
+        .trim();
       const anchor = title ? this.uniqueAnchor(this.heading.anchor || slugOf(title)) : "";
       this.out = this.out.slice(0, this.heading.start - 2);
       if (title) this.out += `\n\n${"#".repeat(this.heading.level)} ${title}${anchor ? ` {#${anchor}}` : ""}\n\n`;
@@ -427,7 +567,9 @@ function tidy(text: string): string {
       continue;
     }
     if (fence) fenced = fence[1]!;
-    const line = /^\s*(?:[-*]|\d+\.) /.test(raw) ? raw.replace(/[ \t\f\v\r\u00a0]+$/, "").replace(/(\S)[ \t\u00a0]{2,}/g, "$1 ") : raw.replace(/[ \t\f\v\r\u00a0]+/g, " ").trim();
+    const line = /^\s*(?:[-*]|\d+\.) /.test(raw)
+      ? raw.replace(/[ \t\f\v\r\u00a0]+$/, "").replace(/(\S)[ \t\u00a0]{2,}/g, "$1 ")
+      : raw.replace(/[ \t\f\v\r\u00a0]+/g, " ").trim();
     if (/^(?:-|\d+\.|#{1,6}|\*\*\*\*|:)$/.test(line.trim())) continue;
     lines.push(line);
   }
@@ -468,7 +610,11 @@ function renderTokens(tokens: Token[], region: { start: number; body: boolean })
 }
 
 function plainLength(markdown: string): number {
-  return markdown.replace(/\{#[^}]*\}/g, "").replace(/[#`|*>:-]/g, " ").replace(/\s+/g, " ").trim().length;
+  return markdown
+    .replace(/\{#[^}]*\}/g, "")
+    .replace(/[#`|*>:-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim().length;
 }
 
 export function parseDocsHtml(html: string, pageUrl: URL): McpDocsHtml {
@@ -529,7 +675,10 @@ export function parseDocsHtml(html: string, pageUrl: URL): McpDocsHtml {
         if (inner.kind === "close" && inner.name === "h1") break;
         if (inner.kind === "text") text += inner.text;
       }
-      firstHeading = cleanText(text).replace(/[¶§#]$/, "").trim().slice(0, MAX_TITLE);
+      firstHeading = cleanText(text)
+        .replace(/[¶§#]$/, "")
+        .trim()
+        .slice(0, MAX_TITLE);
       continue;
     }
     if (name === "base" && !baseSet) {
@@ -578,7 +727,8 @@ export function parseDocsHtml(html: string, pageUrl: URL): McpDocsHtml {
   }
   const markdown = renderTokens(tokens, regionStart(tokens));
   const textLength = plainLength(markdown);
-  const jsShell = textLength < JS_SHELL_TEXT && (scripts.length > 0 || inline.some((body) => body.trim().length > 200)) && (appRoot || textLength < 80);
+  const jsShell =
+    textLength < JS_SHELL_TEXT && (scripts.length > 0 || inline.some((body) => body.trim().length > 200)) && (appRoot || textLength < 80);
   return {
     title: title || firstHeading,
     markdown,
@@ -697,8 +847,7 @@ function normalizedPath(raw: string): { host: string; path: string } | null {
 
 function curlHint(command: string): { method: string; target: string } | null {
   const explicit = /(?:^|\s)(?:-X|--request)\s*['"]?([A-Za-z]+)/.exec(command)?.[1]?.toUpperCase();
-  const target =
-    /(?:^|\s)['"]?(https?:\/\/[^\s'"]+)/.exec(command)?.[1] ?? /(?:--url)\s+['"]?([^\s'"]+)/.exec(command)?.[1] ?? "";
+  const target = /(?:^|\s)['"]?(https?:\/\/[^\s'"]+)/.exec(command)?.[1] ?? /(?:--url)\s+['"]?([^\s'"]+)/.exec(command)?.[1] ?? "";
   if (!target) return null;
   const body = /(?:^|\s)(?:-d|--data(?:-raw|-binary|-urlencode)?|-F|--form|--json)\b/.test(command);
   const method = explicit ?? (body ? "POST" : "GET");
@@ -833,7 +982,12 @@ export function endpointHints(markdown: string, pageUrl: string): McpDocsEndpoin
       }
       const http = HTTP_LINE.exec(line);
       if (http) {
-        raw.push({ method: http[1]!, target: http[2]!, offset: start, source: fence.language === "http" || /HTTP\/\d/.test(line) ? "http" : "code" });
+        raw.push({
+          method: http[1]!,
+          target: http[2]!,
+          offset: start,
+          source: fence.language === "http" || /HTTP\/\d/.test(line) ? "http" : "code",
+        });
         continue;
       }
       const joined = fence.command ? `${fence.command} ${line.trim()}` : line.trim();
@@ -850,7 +1004,8 @@ export function endpointHints(markdown: string, pageUrl: string): McpDocsEndpoin
         fence.commandAt = 0;
         continue;
       }
-      for (const match of line.matchAll(METHOD_PATH)) raw.push({ method: match[1]!.toUpperCase(), target: match[2]!, offset: start, source: "code" });
+      for (const match of line.matchAll(METHOD_PATH))
+        raw.push({ method: match[1]!.toUpperCase(), target: match[2]!, offset: start, source: "code" });
       continue;
     }
     if (marker) {

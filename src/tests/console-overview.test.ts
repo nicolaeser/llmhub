@@ -1,6 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { conditionOn, equalities } from "./support/recorded-conditions";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { canOpenSection } from "@/lib/console/nav-access";
@@ -34,9 +35,9 @@ async function overviewFor(permissions: Permission[], orgId: string | null = "co
   return runAsPrincipal(session, () => loadOverview(canOpenSection));
 }
 
-test("the overview uses one scoped weekly aggregate and fills missing UTC days in order", async (t) => {
+test("the overview uses one scoped weekly aggregate and fills missing UTC days in order", async () => {
   const now = Date.parse("2027-01-01T00:00:00Z");
-  t.mock.method(Date, "now", () => now);
+  spyDuringTest(Date, "now").mockImplementation(() => now);
   recordedDb.reset({
     UsageDaily: {
       first: () => ({ day: "2026-12-26" }),
@@ -49,7 +50,10 @@ test("the overview uses one scoped weekly aggregate and fills missing UTC days i
   const page = await overviewFor(["spend:read", "keys:read"]);
   const [query] = recordedDb.called("UsageDaily", "groupBy");
   assert.ok(query);
-  assert.deepEqual(equalities(query.where), [["orgId", "company"], ["userId", "reader"]]);
+  assert.deepEqual(equalities(query.where), [
+    ["orgId", "company"],
+    ["userId", "reader"],
+  ]);
   assert.equal(conditionOn(query.where, "day", "gte")?.value, "2026-12-26");
   assert.equal(conditionOn(query.where, "day", "lte")?.value, "2027-01-01");
   assert.equal(recordedDb.called("UsageDaily", "aggregate").length, 0);
@@ -158,7 +162,10 @@ test("attention lists exhausted budgets and paused providers first and stays sho
   const near: OverviewAttention = { kind: "budget", id: "near", target: "key", name: "a", ratio: 0.9, href: null };
   const over: OverviewAttention = { kind: "budget", id: "over", target: "company", name: "b", ratio: 1.2, href: null };
   const paused: OverviewAttention = { kind: "provider", id: "paused", name: "p", failures: 0, cooling: true, href: null };
-  assert.deepEqual(rankAttention([errors, near, over, paused]).map((item) => item.id), ["over", "paused", "near", "errors"]);
+  assert.deepEqual(
+    rankAttention([errors, near, over, paused]).map((item) => item.id),
+    ["over", "paused", "near", "errors"],
+  );
   const many = Array.from({ length: ATTENTION_LIMIT + 3 }, (_, index) => ({ ...near, id: `n${index}` }));
   assert.equal(rankAttention(many).length, ATTENTION_LIMIT);
 });
@@ -169,7 +176,10 @@ test("setup steps keep the product order and point at the first open step", () =
     { id: "provider", done: true, href: "/providers" },
     { id: "request", done: false, href: null },
   ]);
-  assert.deepEqual(steps.map((step) => step.id), ["provider", "key", "request"]);
+  assert.deepEqual(
+    steps.map((step) => step.id),
+    ["provider", "key", "request"],
+  );
   assert.equal(nextStep(steps)?.id, "key");
   assert.equal(nextStep(steps.map((step) => ({ ...step, done: true }))), null);
 });

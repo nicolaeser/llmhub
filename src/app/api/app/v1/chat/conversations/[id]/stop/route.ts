@@ -5,7 +5,4 @@ import { chatParamsSchema } from "@/schemas/app/chat";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.CHAT_USE, params: chatParamsSchema, status: 204 },
-  ({ params }) => stopChat(params.id),
-);
+export const POST = appRoute({ permission: PERMISSIONS.CHAT_USE, params: chatParamsSchema, status: 204 }, ({ params }) => stopChat(params.id));

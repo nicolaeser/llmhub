@@ -10,10 +10,7 @@ import type { PlaygroundReplay } from "@/types/playground";
 
 export async function loadReplay(id: string): Promise<PlaygroundReplay> {
   const session = await requirePermission(PERMISSIONS.PLAYGROUND_USE);
-  if (
-    !hasPerm(session.permissions, PERMISSIONS.SPEND_READ) ||
-    !hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT)
-  ) {
+  if (!hasPerm(session.permissions, PERMISSIONS.SPEND_READ) || !hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT)) {
     throw new Error("FORBIDDEN");
   }
   if (typeof id !== "string" || !id) throw new Error("MISSING_ID");

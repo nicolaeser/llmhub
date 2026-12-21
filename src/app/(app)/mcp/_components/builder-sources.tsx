@@ -99,10 +99,7 @@ export default function BuilderSources({
   }
 
   function addLink() {
-    onLinks((current) => [
-      ...current,
-      { key: rowKey("link"), url: "", internal: false, crawl: true, auth: "none", name: "", secret: "" },
-    ]);
+    onLinks((current) => [...current, { key: rowKey("link"), url: "", internal: false, crawl: true, auth: "none", name: "", secret: "" }]);
   }
 
   function patchLink(key: string, change: Partial<McpDocsLink>) {
@@ -241,11 +238,7 @@ export default function BuilderSources({
                           isInvalid={Boolean(nameIssue)}
                         >
                           <Label>{t("builder.linkName", { type: row.auth })}</Label>
-                          <Input
-                            autoComplete="off"
-                            spellCheck={false}
-                            placeholder={t("builder.linkNamePlaceholder", { type: row.auth })}
-                          />
+                          <Input autoComplete="off" spellCheck={false} placeholder={t("builder.linkNamePlaceholder", { type: row.auth })} />
                           {nameIssue ? <FieldError>{t("builder.linkNameIssue", { type: row.auth })}</FieldError> : null}
                         </TextField>
                       ) : null}
@@ -369,11 +362,7 @@ export default function BuilderSources({
               event.currentTarget.value = "";
             }}
           />
-          <Button
-            variant="secondary"
-            onPress={() => picker.current?.click()}
-            isDisabled={pending || files.length >= MAX_BUILDER_FILES}
-          >
+          <Button variant="secondary" onPress={() => picker.current?.click()} isDisabled={pending || files.length >= MAX_BUILDER_FILES}>
             <Upload size={16} aria-hidden />
             {t("builder.chooseFiles")}
           </Button>

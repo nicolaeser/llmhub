@@ -55,11 +55,7 @@ async function checkIdentity(
 
 type CheckInput = { code: string; nonce: string; verifier: string; idpError: string; providerId: string };
 
-async function checkOutcome(
-  provider: ProviderSettings | null,
-  userId: string,
-  input: CheckInput,
-): Promise<Omit<AppRolesCheck, "at">> {
+async function checkOutcome(provider: ProviderSettings | null, userId: string, input: CheckInput): Promise<Omit<AppRolesCheck, "at">> {
   if (input.idpError) return { result: input.idpError === "access_denied" ? "no_admin" : "failed", email: "" };
   if (!input.code || !provider || !providerReady(provider)) return { result: "failed", email: "" };
   try {

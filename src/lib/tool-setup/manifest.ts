@@ -79,13 +79,7 @@ export const setupMcpAuthSchema = z.enum(SETUP_MCP_AUTH);
 
 export const setupLlmSchema = z.object({
   route: setupRouteSchema,
-  origin: z
-    .string()
-    .trim()
-    .min(1)
-    .max(ORIGIN_MAX)
-    .refine(validHttpUrl, "Invalid origin")
-    .transform(normalizeOrigin),
+  origin: z.string().trim().min(1).max(ORIGIN_MAX).refine(validHttpUrl, "Invalid origin").transform(normalizeOrigin),
   apiKey: z.string().trim().max(SECRET_MAX).optional(),
   model: z.string().trim().max(MODEL_MAX).optional(),
   models: z.array(z.string().trim().min(1).max(MODEL_MAX)).max(MAX_MODELS).optional(),
@@ -100,12 +94,7 @@ export const setupMcpEntrySchema = z.object({
     .max(64)
     .regex(/^[a-zA-Z0-9._-]+$/),
   title: z.string().trim().min(1).max(120),
-  url: z
-    .string()
-    .trim()
-    .min(1)
-    .max(512)
-    .refine(validHttpUrl, "Invalid MCP URL"),
+  url: z.string().trim().min(1).max(512).refine(validHttpUrl, "Invalid MCP URL"),
 });
 
 export const setupMcpSchema = z.object({

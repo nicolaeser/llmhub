@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { signSessionToken, verifySessionCookie } from "@/lib/auth/cookie";
 import { randomToken } from "@/lib/crypto";
 

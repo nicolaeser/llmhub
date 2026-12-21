@@ -7,9 +7,8 @@ export const dynamic = "force-dynamic";
 
 const REPORTS = [PERMISSIONS.BUDGETS_MANAGE, PERMISSIONS.SPEND_READ_ALL];
 
-export const PATCH = appRoute(
-  { permission: REPORTS, params: reportParamsSchema, body: usageReportBodySchema },
-  ({ params, body }) => updateCompanyReport(params.id, params.reportId, body),
+export const PATCH = appRoute({ permission: REPORTS, params: reportParamsSchema, body: usageReportBodySchema }, ({ params, body }) =>
+  updateCompanyReport(params.id, params.reportId, body),
 );
 
 export const DELETE = appRoute({ permission: REPORTS, params: reportParamsSchema }, ({ params }) =>

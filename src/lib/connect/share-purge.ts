@@ -5,10 +5,7 @@ const PURGE_CHUNK = 1_000;
 export const CONNECT_LATE_WRITES_MS = 60 * 60_000;
 export const SHARE_DELETE_ACTION = "connect_share.delete";
 
-async function deleteInChunks(
-  load: () => Promise<{ id: string }[]>,
-  remove: (ids: string[]) => Promise<number>,
-): Promise<number> {
+async function deleteInChunks(load: () => Promise<{ id: string }[]>, remove: (ids: string[]) => Promise<number>): Promise<number> {
   let removed = 0;
   for (;;) {
     const ids = (await load()).map((row) => row.id);
@@ -69,8 +66,12 @@ export async function purgeLateShareActivity(now = Date.now()): Promise<number> 
   const keyIds = [...new Set(deleted.map((row) => deletedKeyId(row.beforeJson)).filter(Boolean))];
   if (!keyIds.length) return 0;
   const [log, usage] = await Promise.all([
-    db.orm.public.RequestLog.where((entry) => entry.keyId.in(keyIds)).select("id").first(),
-    db.orm.public.SpendEvent.where((event) => event.keyId.in(keyIds)).select("id").first(),
+    db.orm.public.RequestLog.where((entry) => entry.keyId.in(keyIds))
+      .select("id")
+      .first(),
+    db.orm.public.SpendEvent.where((event) => event.keyId.in(keyIds))
+      .select("id")
+      .first(),
   ]);
 
   return log || usage ? purgeShareActivity(keyIds) : 0;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
@@ -96,9 +96,7 @@ recordedDb.base = {
   },
   Deployment: {
     all: (call: DbCall) =>
-      deployments
-        .filter((row) => row.providerId === (call.where[0] as { providerId: string }).providerId)
-        .map((row) => ({ id: row.id })),
+      deployments.filter((row) => row.providerId === (call.where[0] as { providerId: string }).providerId).map((row) => ({ id: row.id })),
   },
   GatewayAuditLog: {
     create: (call: DbCall) => {
@@ -459,7 +457,10 @@ test("a manual Codex redeem needs a choice between credits, audits it, refreshes
   assert.equal((await coolingDown([`${account.id}-route`])).size, 0);
   const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
   assert.equal(limitsSnapshot(account.id)?.windows[0]?.usedPercent, 0);
-  assert.equal([...settings.keys()].some((key) => key.startsWith("provider_reset_lock:")), false);
+  assert.equal(
+    [...settings.keys()].some((key) => key.startsWith("provider_reset_lock:")),
+    false,
+  );
 });
 
 test("a manual redeem spends the chosen credit and refuses one that is not available", async () => {
@@ -527,22 +528,13 @@ test("an unknown Claude claim blocks new claims until fresh limits settle it aft
   respond(routeClaude(() => answers.shift()!()));
   const start = Date.now();
   await assert.rejects(redeemReset(account, { actor: "user-1", trigger: "manual", now: start }), /RESET_CHOICE_REQUIRED/);
-  assert.equal(
-    (await redeemReset(account, { actor: "user-1", trigger: "manual", now: start, choice: "bonus_2" })).result,
-    "unknown",
-  );
+  assert.equal((await redeemReset(account, { actor: "user-1", trigger: "manual", now: start, choice: "bonus_2" })).result, "unknown");
   const pending = (await loadResetState(account.id)).pending;
   assert.equal(pending?.grantId, "bonus_2");
   assert.equal(pending?.orgUuid, ORG);
   await assert.rejects(redeemReset(account, { actor: "worker", trigger: "auto", now: start + 60_000 }), /RESET_PENDING/);
-  await assert.rejects(
-    redeemReset(account, { actor: "user-1", trigger: "manual", now: start + 90_000, choice: "launch_1" }),
-    /RESET_PENDING/,
-  );
-  assert.equal(
-    (await redeemReset(account, { actor: "user-1", trigger: "manual", now: start + 5 * 60_000 })).result,
-    "unknown",
-  );
+  await assert.rejects(redeemReset(account, { actor: "user-1", trigger: "manual", now: start + 90_000, choice: "launch_1" }), /RESET_PENDING/);
+  assert.equal((await redeemReset(account, { actor: "user-1", trigger: "manual", now: start + 5 * 60_000 })).result, "unknown");
   const [first, retry] = consumes();
   assert.equal(first?.url, `https://api.anthropic.com/api/organizations/${ORG}/reset_rate_limits`);
   assert.deepEqual(retry?.body, first?.body);
@@ -584,7 +576,12 @@ test("auto resets redeem a due account once and the 15-minute guard holds the ne
   const due = await addAccount("codex");
   const calm = await addAccount("codex");
   setPolicy("codex", { scope: "account", percent: 95 });
-  respond(routeCodex(() => Response.json({ code: "nothing_to_reset" }), (id) => codexUsage(id === due.id ? 96 : 20)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "nothing_to_reset" }),
+      (id) => codexUsage(id === due.id ? 96 : 20),
+    ),
+  );
   const now = Date.now();
   assert.equal(await runAutoResets(now), 0);
   const [consume] = consumes();
@@ -594,7 +591,12 @@ test("auto resets redeem a due account once and the 15-minute guard holds the ne
   assert.equal(audits.find((row) => row.objectId === due.id)?.actor, "worker");
   await runAutoResets(now + 60_000);
   assert.equal(consumes().length, 1);
-  respond(routeCodex(() => Response.json({ code: "reset" }), (id) => codexUsage(id === due.id ? 96 : 20)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      (id) => codexUsage(id === due.id ? 96 : 20),
+    ),
+  );
   assert.equal(await runAutoResets(now + 16 * 60_000), 1);
   assert.equal(consumes().length, 2);
   assert.equal(owner(consumes()[1]!), due.id);
@@ -606,7 +608,12 @@ test("auto resets skip accounts below the threshold, without an applicable reset
   const { runAutoResets } = await import("@/lib/gateway/upstreams/reset-redeem");
   const account = await addAccount("codex");
   setPolicy("codex", { scope: "account", percent: 99 });
-  respond(routeCodex(() => Response.json({ code: "reset" }), () => codexUsage(98)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      () => codexUsage(98),
+    ),
+  );
   await runAutoResets(Date.now());
   respond(
     routeCodex(
@@ -621,7 +628,12 @@ test("auto resets skip accounts below the threshold, without an applicable reset
   setPolicy("codex", { enabled: false });
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   forgetAccountPolicies();
-  respond(routeCodex(() => Response.json({ code: "reset" }), () => codexUsage(100)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      () => codexUsage(100),
+    ),
+  );
   forgetLimits(account.id);
   snapshotRows.delete(account.id);
   await runAutoResets(Date.now());
@@ -634,13 +646,23 @@ test("pool scope waits for every account and spends one reset on the account tha
   const soon = await addAccount("codex");
   const late = await addAccount("codex");
   setPolicy("codex", { scope: "pool", percent: 99 });
-  respond(routeCodex(() => Response.json({ code: "reset" }), (id) => codexUsage(id === late.id ? 100 : 50)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      (id) => codexUsage(id === late.id ? 100 : 50),
+    ),
+  );
   await runAutoResets(Date.now());
   assert.equal(consumes().length, 0);
   forgetLimits(soon.id);
   forgetLimits(late.id);
   snapshotRows.clear();
-  respond(routeCodex(() => Response.json({ code: "reset" }), (id) => codexUsage(100, undefined, id === late.id ? 9_000 : 600)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      (id) => codexUsage(100, undefined, id === late.id ? 9_000 : 600),
+    ),
+  );
   const now = Date.now();
   assert.equal(await runAutoResets(now), 1);
   assert.equal(consumes().length, 1);
@@ -657,10 +679,20 @@ test("Claude auto resets wait for the account to be at its limit and then claim 
   const notYet = await addAccount("claude");
   const atLimit = await addAccount("claude");
   setPolicy("claude", { scope: "account", percent: 99 });
-  respond(routeClaude(() => Response.json({ result: "reset" }), () => claudeBlock(false)));
+  respond(
+    routeClaude(
+      () => Response.json({ result: "reset" }),
+      () => claudeBlock(false),
+    ),
+  );
   assert.deepEqual(await autoRedeemIfDue(notYet.id), { status: "skipped", reason: "not_applicable" });
   assert.equal(consumes().length, 0);
-  respond(routeClaude(() => Response.json({ result: "reset" }), () => claudeBlock(true)));
+  respond(
+    routeClaude(
+      () => Response.json({ result: "reset" }),
+      () => claudeBlock(true),
+    ),
+  );
   assert.deepEqual(await autoRedeemIfDue(atLimit.id), { status: "redeemed", providerId: atLimit.id, result: "reset" });
   assert.equal(consumes()[0]?.body?.grant_id, "launch_1");
   assert.deepEqual(await autoRedeemIfDue(atLimit.id), { status: "skipped", reason: "guard" });
@@ -712,7 +744,12 @@ test("reset details on the console show Claude grants, pending claims, and wheth
   await withResetDetails(account, limits);
   assert.equal(sent.filter((call) => call.url.includes("cedar_ember=1")).length, statusReads);
   const codex = await addAccount("codex");
-  respond(routeCodex(() => Response.json({ code: "reset" }), () => codexUsage(100)));
+  respond(
+    routeCodex(
+      () => Response.json({ code: "reset" }),
+      () => codexUsage(100),
+    ),
+  );
   const codexLimits = await fetchSubscriptionLimits(codex);
   const codexDetails = await withResetDetails(codex, codexLimits);
   assert.equal(codexDetails?.resetCredits?.expiresAt, "2098-01-01T00:00:00.000Z");
@@ -736,19 +773,22 @@ test("only providers:manage can use a reset and only for accounts that bank rese
   respond(routeCodex(() => Response.json({ code: "reset", windows_reset: 1 })));
   const viewer = principal(["providers:read"]);
   const manager = principal(["providers:read", "providers:manage"]);
-  assert.deepEqual(
-    await runAsPrincipal(viewer, () => runAction(() => redeemProviderReset({ id: codex.id }))),
-    { ok: false, error: "FORBIDDEN", message: "FORBIDDEN" },
-  );
+  assert.deepEqual(await runAsPrincipal(viewer, () => runAction(() => redeemProviderReset({ id: codex.id }))), {
+    ok: false,
+    error: "FORBIDDEN",
+    message: "FORBIDDEN",
+  });
   assert.equal(consumes().length, 0);
-  assert.deepEqual(
-    await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: grok.id }))),
-    { ok: false, error: "RESET_UNSUPPORTED", message: "RESET_UNSUPPORTED" },
-  );
-  assert.deepEqual(
-    await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: codex.id }))),
-    { ok: false, error: "RESET_CHOICE_REQUIRED", message: "RESET_CHOICE_REQUIRED" },
-  );
+  assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: grok.id }))), {
+    ok: false,
+    error: "RESET_UNSUPPORTED",
+    message: "RESET_UNSUPPORTED",
+  });
+  assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: codex.id }))), {
+    ok: false,
+    error: "RESET_CHOICE_REQUIRED",
+    message: "RESET_CHOICE_REQUIRED",
+  });
   assert.equal(consumes().length, 0);
   const result = await runAsPrincipal(manager, () => redeemProviderReset({ id: codex.id, choice: "soon" }));
   assert.equal(result.result, "reset");
@@ -768,14 +808,13 @@ test("auto reset settings are validated, stored per kind, and audited", async ()
     { kind: "grok_build", enabled: true, percent: 99, scope: "pool" as const },
     { kind: "claude" as const, enabled: true, percent: 99, scope: "everyone" },
   ]) {
-    assert.deepEqual(
-      await runAsPrincipal(manager, () => runAction(() => saveAutoReset(input as Parameters<typeof saveAutoReset>[0]))),
-      { ok: false, error: "VALIDATION", message: "VALIDATION" },
-    );
+    assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => saveAutoReset(input as Parameters<typeof saveAutoReset>[0]))), {
+      ok: false,
+      error: "VALIDATION",
+      message: "VALIDATION",
+    });
   }
-  const saved = await runAsPrincipal(manager, () =>
-    saveAutoReset({ kind: "claude", enabled: true, percent: 100, scope: "account" }),
-  );
+  const saved = await runAsPrincipal(manager, () => saveAutoReset({ kind: "claude", enabled: true, percent: 100, scope: "account" }));
   assert.deepEqual(saved.autoReset, { claude: { enabled: true, percent: 100, scope: "account" } });
   assert.equal(routing.find((row) => row.kind === "claude")?.strategy, "smart");
   const audit = audits.find((row) => row.action === "account_routing.auto_reset");
@@ -785,9 +824,7 @@ test("auto reset settings are validated, stored per kind, and audited", async ()
   assert.equal(view.canManage, false);
   assert.deepEqual(view.autoReset.claude, { enabled: true, percent: 100, scope: "account" });
   assert.deepEqual(
-    await runAsPrincipal(viewer, () =>
-      runAction(() => saveAutoReset({ kind: "codex", enabled: false, percent: 99, scope: "pool" })),
-    ),
+    await runAsPrincipal(viewer, () => runAction(() => saveAutoReset({ kind: "codex", enabled: false, percent: 99, scope: "pool" }))),
     { ok: false, error: "FORBIDDEN", message: "FORBIDDEN" },
   );
 });
@@ -797,10 +834,11 @@ test("the API fallback switch is stored per sign-in kind and audited", async () 
   const { runAction } = await import("@/lib/http/action-result");
   const { loadAccountRouting, saveApiFallback } = await import("@/lib/providers/account-routing");
   const manager = principal(["providers:read", "providers:manage"]);
-  assert.deepEqual(
-    await runAsPrincipal(manager, () => runAction(() => saveApiFallback({ kind: "anthropic", enabled: true }))),
-    { ok: false, error: "UNKNOWN_PROVIDER_KIND", message: "UNKNOWN_PROVIDER_KIND" },
-  );
+  assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => saveApiFallback({ kind: "anthropic", enabled: true }))), {
+    ok: false,
+    error: "UNKNOWN_PROVIDER_KIND",
+    message: "UNKNOWN_PROVIDER_KIND",
+  });
   assert.deepEqual(
     await runAsPrincipal(manager, () =>
       runAction(() => saveApiFallback({ kind: "claude", enabled: "yes" } as unknown as { kind: string; enabled: boolean })),
@@ -829,7 +867,13 @@ test("the Claude reset view and the limits poll share one 429 block that escalat
   const minute = 60_000;
   let viewReply = () => new Response("", { status: 429, headers: { "retry-after": "0" } });
   let usageReply = () => claudeUsage(40);
-  respond(routeClaude(() => Response.json({ result: "reset" }), () => viewReply(), () => usageReply()));
+  respond(
+    routeClaude(
+      () => Response.json({ result: "reset" }),
+      () => viewReply(),
+      () => usageReply(),
+    ),
+  );
   const views = () => sent.filter((call) => call.url.includes("cedar_ember=1")).length;
   const now = Date.now();
   await refreshLimits(poll, { kind: "scheduled" }, { now, random: () => 0 });
@@ -886,7 +930,13 @@ test("the gateway hook decides on recent traffic headers without reading Claude 
   for (const account of [observed, stale]) {
     seedSnapshot(account.id, { limits, fetchedAt: older, checkedAt: older, nextAt: new Date(now + 20 * 60_000), loginVersion: 0 });
   }
-  respond(routeClaude(() => Response.json({ result: "reset" }), () => claudeBlock(false), () => claudeUsage(30)));
+  respond(
+    routeClaude(
+      () => Response.json({ result: "reset" }),
+      () => claudeBlock(false),
+      () => claudeUsage(30),
+    ),
+  );
   await observeClaudeLimits(
     observed.id,
     new Headers({
@@ -905,18 +955,9 @@ test("with the weekly limit full and Fable unused the server refuses the Fable r
   const { redeemReset, loadResetState } = await import("@/lib/gateway/upstreams/reset-redeem");
   const account = await addAccount("claude");
   respond(routeWeeklyFull([FABLE_GRANT, WEEKLY_GRANT, SESSION_GRANT]));
-  await assert.rejects(
-    redeemReset(account, { actor: "user-1", trigger: "manual", choice: "fable_1" }),
-    /RESET_NOTHING_TO_GIVE_BACK/,
-  );
-  await assert.rejects(
-    redeemReset(account, { actor: "user-1", trigger: "manual", choice: "session_1" }),
-    /RESET_OTHER_LIMIT/,
-  );
-  await assert.rejects(
-    redeemReset(account, { actor: "user-1", trigger: "manual", choice: "missing" }),
-    /RESET_NOT_AVAILABLE/,
-  );
+  await assert.rejects(redeemReset(account, { actor: "user-1", trigger: "manual", choice: "fable_1" }), /RESET_NOTHING_TO_GIVE_BACK/);
+  await assert.rejects(redeemReset(account, { actor: "user-1", trigger: "manual", choice: "session_1" }), /RESET_OTHER_LIMIT/);
+  await assert.rejects(redeemReset(account, { actor: "user-1", trigger: "manual", choice: "missing" }), /RESET_NOT_AVAILABLE/);
   assert.equal(consumes().length, 0);
   assert.equal((await loadResetState(account.id)).pending, null);
   assert.deepEqual(auditResults(account.id), []);
@@ -936,10 +977,11 @@ test("a redeem without a choice is refused while several resets can be spent, an
   const manager = principal(["providers:read", "providers:manage"]);
   const both = await addAccount("claude");
   respond(routeWeeklyFull([FABLE_GRANT, WEEKLY_GRANT], 60, 30));
-  assert.deepEqual(
-    await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: both.id }))),
-    { ok: false, error: "RESET_CHOICE_REQUIRED", message: "RESET_CHOICE_REQUIRED" },
-  );
+  assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => redeemProviderReset({ id: both.id }))), {
+    ok: false,
+    error: "RESET_CHOICE_REQUIRED",
+    message: "RESET_CHOICE_REQUIRED",
+  });
   assert.equal(consumes().length, 0);
   const chosen = await runAsPrincipal(manager, () => redeemProviderReset({ id: both.id, choice: "fable_1" }));
   assert.equal(chosen.result, "reset");
@@ -947,14 +989,20 @@ test("a redeem without a choice is refused while several resets can be spent, an
   const unused = await addAccount("claude");
   respond(routeWeeklyFull([FABLE_GRANT]));
   for (const input of [{ id: unused.id }, { id: unused.id, choice: "fable_1" }]) {
-    assert.deepEqual(
-      await runAsPrincipal(manager, () => runAction(() => redeemProviderReset(input))),
-      { ok: false, error: "RESET_NOTHING_TO_GIVE_BACK", message: "RESET_NOTHING_TO_GIVE_BACK" },
-    );
+    assert.deepEqual(await runAsPrincipal(manager, () => runAction(() => redeemProviderReset(input))), {
+      ok: false,
+      error: "RESET_NOTHING_TO_GIVE_BACK",
+      message: "RESET_NOTHING_TO_GIVE_BACK",
+    });
   }
   assert.equal(consumes().length, 1);
   const cooling = await addAccount("claude");
-  respond(routeClaude(() => Response.json({ result: "reset" }), () => claudeBlock(true, { cooldown_until: new Date(Date.now() + 60_000).toISOString() })));
+  respond(
+    routeClaude(
+      () => Response.json({ result: "reset" }),
+      () => claudeBlock(true, { cooldown_until: new Date(Date.now() + 60_000).toISOString() }),
+    ),
+  );
   await assert.rejects(redeemReset(cooling, { actor: "user-1", trigger: "manual", choice: "launch_1" }), /RESET_COOLDOWN/);
   const paused = await addAccount("claude");
   respond(

@@ -36,7 +36,11 @@ export function selectKey(value: string): string {
   return value.replace(/-/g, "_");
 }
 
-export function ConnectionSummary({ connection }: { connection: Pick<KnowledgeConnectionView, "provider" | "config" | "sources" | "authMode"> }) {
+export function ConnectionSummary({
+  connection,
+}: {
+  connection: Pick<KnowledgeConnectionView, "provider" | "config" | "sources" | "authMode">;
+}) {
   const t = useTranslations("KnowledgeSync");
   const account = typeof connection.config.account === "string" ? connection.config.account : "";
   return [

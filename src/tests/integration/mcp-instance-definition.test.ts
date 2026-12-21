@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { rememberedInstanceConnection } from "@/lib/mcp/instance-connections";
@@ -39,7 +39,8 @@ function answer(req: IncomingMessage, res: ServerResponse, raw: string) {
   const body = JSON.parse(raw || "{}") as JsonMap;
   const method = String(body.method ?? "");
   if (era === "legacy") {
-    if (method === "server/discover") return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, error: { code: -32601, message: "Method not found" } });
+    if (method === "server/discover")
+      return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, error: { code: -32601, message: "Method not found" } });
     if (method === "initialize") {
       return reply(res, 200, {
         jsonrpc: "2.0",
@@ -52,12 +53,22 @@ function answer(req: IncomingMessage, res: ServerResponse, raw: string) {
     return reply(res, 200, {
       jsonrpc: "2.0",
       id: body.id as number,
-      result: { resultType: "complete", supportedVersions: [MODERN_VERSION], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: host } } },
+      result: {
+        resultType: "complete",
+        supportedVersions: [MODERN_VERSION],
+        capabilities: { tools: {} },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: host } },
+      },
     });
   }
-  if (method === "tools/list") return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, result: { resultType: "complete", tools: toolsOf(host) } });
+  if (method === "tools/list")
+    return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, result: { resultType: "complete", tools: toolsOf(host) } });
   if (method === "tools/call") {
-    return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, result: { resultType: "complete", content: [{ type: "text", text: `${host} answered` }] } });
+    return reply(res, 200, {
+      jsonrpc: "2.0",
+      id: body.id as number,
+      result: { resultType: "complete", content: [{ type: "text", text: `${host} answered` }] },
+    });
   }
   return reply(res, 200, { jsonrpc: "2.0", id: body.id as number, error: { code: -32601, message: "Method not found" } });
 }
@@ -69,12 +80,12 @@ const upstream = createServer(async (req, res) => {
   answer(req, res, raw);
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   for (const id of serverIds) await db.orm.public.McpServer.where({ id }).deleteAndCount();
   await data.cleanup();
   upstream.closeAllConnections();
@@ -115,7 +126,10 @@ test("instance tests and calls record only instance health and their own connect
 
   const legacy = await runAsPrincipal(platform, () => createMcpInstance(instanceInput(server.id, null, "Legacy Host", "/legacy/edge")));
   assert.equal(legacy.test?.connected, true);
-  assert.deepEqual(legacy.test?.tools.map((tool) => tool.name), ["edge_list", "edge_get"]);
+  assert.deepEqual(
+    legacy.test?.tools.map((tool) => tool.name),
+    ["edge_list", "edge_get"],
+  );
   assert.equal(legacy.instance.lastError, "");
   assert.ok(legacy.instance.checkedAt);
   assert.deepEqual(await definitionOf(server.id), before);
@@ -180,7 +194,10 @@ test("only a platform manager replaces the tool list from one instance, and the 
   const refreshed = await runAsPrincipal(platform, () => refreshToolsFromInstance({ serverId: server.id, instanceId: company.instance.id }));
   assert.equal(refreshed.test.connected, true);
   assert.equal(refreshed.test.instanceId, company.instance.id);
-  assert.deepEqual(refreshed.server.tools.map((tool) => tool.name), ["acme_list", "acme_get"]);
+  assert.deepEqual(
+    refreshed.server.tools.map((tool) => tool.name),
+    ["acme_list", "acme_get"],
+  );
   const after = await definitionOf(server.id);
   assert.deepEqual([after.transport, after.protocolVersion], [before.transport, before.protocolVersion]);
   assert.ok(after.refreshedAt && after.refreshedAt > before.refreshedAt!);
@@ -194,7 +211,13 @@ test("only a platform manager replaces the tool list from one instance, and the 
   const shared = await remoteServer("shared", toolsOf("stale"));
   const platformInstance = await runAsPrincipal(platform, () => createMcpInstance(instanceInput(shared.id, null, "Edge", "/legacy/edge")));
   await runAsPrincipal(platform, () => refreshToolsFromInstance({ serverId: shared.id, instanceId: platformInstance.instance.id }));
-  assert.deepEqual(((await definitionOf(shared.id)).tools as JsonMap[]).map((tool) => tool.name), ["edge_list", "edge_get"]);
+  assert.deepEqual(
+    ((await definitionOf(shared.id)).tools as JsonMap[]).map((tool) => tool.name),
+    ["edge_list", "edge_get"],
+  );
   const reloaded = await runAsPrincipal(platform, () => refreshMcpServer(shared.id));
-  assert.deepEqual(reloaded.server.tools.map((tool) => tool.name), ["main_list", "main_get"]);
+  assert.deepEqual(
+    reloaded.server.tools.map((tool) => tool.name),
+    ["main_list", "main_get"],
+  );
 });

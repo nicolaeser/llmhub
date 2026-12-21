@@ -7,9 +7,8 @@ import { instanceParamsSchema } from "@/schemas/app/mcp";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: MCP_INSTALLER, params: instanceParamsSchema, body: emptyBodySchema },
-  ({ params }) => instanceOAuthHandoff({ serverId: params.id, instanceId: params.instanceId }),
+export const POST = appRoute({ permission: MCP_INSTALLER, params: instanceParamsSchema, body: emptyBodySchema }, ({ params }) =>
+  instanceOAuthHandoff({ serverId: params.id, instanceId: params.instanceId }),
 );
 
 export const DELETE = appRoute({ permission: MCP_INSTALLER, params: instanceParamsSchema }, ({ params }) =>

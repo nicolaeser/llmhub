@@ -14,15 +14,7 @@ import { useLiveReload } from "./use-live-reload";
 const USED_TEXT = { accent: "text-muted", warning: "text-warning", danger: "text-danger" } as const;
 const NO_EVENTS = 0;
 
-export default function KeyUsageCard({
-  keyId,
-  stream,
-  className,
-}: {
-  keyId: string;
-  stream: LogStream;
-  className?: string;
-}) {
+export default function KeyUsageCard({ keyId, stream, className }: { keyId: string; stream: LogStream; className?: string }) {
   const t = useTranslations("Logs.live");
   const state = useActionData(() => loadLogKeyUsageAction({ keyId }));
   useLiveReload(true, { connected: stream.connected, version: NO_EVENTS }, state.reload);
@@ -84,17 +76,10 @@ export default function KeyUsageCard({
           <p className="text-sm text-foreground tabular-nums">{t("keyNoCap", { spend: usage.spend })}</p>
         ) : (
           <>
-            <Meter
-              value={Math.min(1, ratio) * 100}
-              color={tone}
-              aria-label={t("keyMeter")}
-              aria-valuetext={t("keyUsed", { used: ratio })}
-            >
+            <Meter value={Math.min(1, ratio) * 100} color={tone} aria-label={t("keyMeter")} aria-valuetext={t("keyUsed", { used: ratio })}>
               <div className="flex w-full flex-wrap items-baseline justify-between gap-x-3">
                 <Label className="tabular-nums">{t("keySpent", { spend: usage.spend, cap })}</Label>
-                <span className={`text-sm font-medium tabular-nums ${USED_TEXT[tone]}`}>
-                  {t("keyUsed", { used: ratio })}
-                </span>
+                <span className={`text-sm font-medium tabular-nums ${USED_TEXT[tone]}`}>{t("keyUsed", { used: ratio })}</span>
               </div>
               <Meter.Track>
                 <Meter.Fill />

@@ -184,9 +184,7 @@ export default function IdentityProviderDialog({
         sso_only: draft.ssoOnly,
         role_fields_touched: draft.roleFieldsTouched,
       };
-      const result = provider
-        ? await updateIdentityProviderAction({ ...input, id: provider.id })
-        : await createIdentityProviderAction(input);
+      const result = provider ? await updateIdentityProviderAction({ ...input, id: provider.id }) : await createIdentityProviderAction(input);
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -279,12 +277,7 @@ export default function IdentityProviderDialog({
         </a>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
-        <SettingText
-          label={t("sso.clientId")}
-          value={draft.clientId}
-          onChange={(clientId) => update({ clientId })}
-          isDisabled={pending}
-        />
+        <SettingText label={t("sso.clientId")} value={draft.clientId} onChange={(clientId) => update({ clientId })} isDisabled={pending} />
         <TextField
           fullWidth
           type="password"

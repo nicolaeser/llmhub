@@ -1,41 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Input,
-  Label,
-  TextField,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Alert, Button, Card, Chip, Input, Label, TextField, toast, useOverlayState } from "@heroui/react";
 import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
 import FormDialog from "@/components/console/form-dialog";
 import { isActionFail } from "@/lib/http/action-result";
-import {
-  SecondFactorInput,
-  emptySecondFactor,
-  secondFactorComplete,
-} from "@/components/security/second-factor-input";
+import { SecondFactorInput, emptySecondFactor, secondFactorComplete } from "@/components/security/second-factor-input";
 import { StepUpDialog } from "@/components/security/step-up-dialog";
 import { useSecurityError } from "@/components/security/use-security-error";
-import {
-  PasskeyCancelledError,
-  passkeyAttestation,
-  usePasskeySupport,
-} from "@/components/security/webauthn";
+import { PasskeyCancelledError, passkeyAttestation, usePasskeySupport } from "@/components/security/webauthn";
 import type { PasskeyView, SecondFactorProof, SecurityOverview } from "@/types/security";
-import {
-  finishPasskeyRegistrationAction,
-  removePasskeyAction,
-  renamePasskeyAction,
-  startPasskeyRegistrationAction,
-} from "../_action";
+import { finishPasskeyRegistrationAction, removePasskeyAction, renamePasskeyAction, startPasskeyRegistrationAction } from "../_action";
 
 export default function PasskeysCard({
   passkeys,

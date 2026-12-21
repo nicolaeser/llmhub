@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { Queue } from "bullmq";
 import type { WebhookJobData } from "@/types/jobs";
 import { recordedDb } from "./support/recorded-db";
@@ -51,7 +52,13 @@ function audits(action: string): Row[] {
 
 test("the processors are the maintenance sweep, the model sync, webhook and push delivery, and the compliance archive", async () => {
   const processors = await import("@/lib/jobs/processors");
-  assert.deepEqual(Object.keys(processors).sort(), ["processArchive", "processMaintenance", "processModelSync", "processPush", "processWebhook"]);
+  assert.deepEqual(Object.keys(processors).sort(), [
+    "processArchive",
+    "processMaintenance",
+    "processModelSync",
+    "processPush",
+    "processWebhook",
+  ]);
 });
 
 test("processMaintenance runs the sweep, which runs budget alerts once", async () => {
@@ -103,12 +110,18 @@ test("processWebhook delivers the queued alert and counts BullMQ attempts", asyn
   enterprise = { alert_webhooks: [HOOK] };
   const data: WebhookJobData = { id: "alert_1", webhookId: "ops", event: "budget_threshold", message: "team crossed 80%" };
   await processWebhook({ data, attemptsMade: 2 } as Parameters<typeof processWebhook>[0]);
-  assert.deepEqual(delivered.map((call) => call.url), [HOOK.url]);
-  assert.deepEqual(audits("alert_delivered").map((after) => [after.webhook, after.attempts]), [["ops", 3]]);
+  assert.deepEqual(
+    delivered.map((call) => call.url),
+    [HOOK.url],
+  );
+  assert.deepEqual(
+    audits("alert_delivered").map((after) => [after.webhook, after.attempts]),
+    [["ops", 3]],
+  );
 });
 
-test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const { buildQueueWorkers } = await import("@/worker/consumers");
   const { QUEUE_NAMES } = await import("@/lib/jobs/queues");
   const workers = buildQueueWorkers();
@@ -122,17 +135,17 @@ test("consumers attach BullMQ workers for the maintenance, models, webhooks, pus
   }
 });
 
-test("schedules upsert exactly the maintenance, model sync, and archive schedulers", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("schedules upsert exactly the maintenance, model sync, and archive schedulers", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const schedulers: unknown[][] = [];
   const added: unknown[][] = [];
-  t.mock.method(Queue.prototype, "upsertJobScheduler", async function (this: Queue, ...args: unknown[]) {
+  spyDuringTest(Queue.prototype, "upsertJobScheduler").mockImplementation(async function (this: Queue, ...args: unknown[]) {
     schedulers.push([this.name, ...args]);
-    return undefined;
+    return undefined as never;
   });
-  t.mock.method(Queue.prototype, "add", async function (this: Queue, ...args: unknown[]) {
+  spyDuringTest(Queue.prototype, "add").mockImplementation(async function (this: Queue, ...args: unknown[]) {
     added.push([this.name, ...args]);
-    return undefined;
+    return undefined as never;
   });
   const { registerWorkerSchedules } = await import("@/worker/schedules");
   const { QUEUE_NAMES, closeQueues } = await import("@/lib/jobs/queues");
@@ -143,18 +156,21 @@ test("schedules upsert exactly the maintenance, model sync, and archive schedule
       [QUEUE_NAMES.models, QUEUE_NAMES.models, { every: 7_200_000 }, { name: QUEUE_NAMES.models, data: {} }],
       [QUEUE_NAMES.archive, QUEUE_NAMES.archive, { every: 300_000 }, { name: QUEUE_NAMES.archive, data: {} }],
     ]);
-    assert.deepEqual(added.map((call) => call.slice(0, 2)), [[QUEUE_NAMES.models, QUEUE_NAMES.models]]);
+    assert.deepEqual(
+      added.map((call) => call.slice(0, 2)),
+      [[QUEUE_NAMES.models, QUEUE_NAMES.models]],
+    );
   } finally {
     await closeQueues();
   }
 });
 
-test("fireAlert enqueues signed webhooks without secrets when jobs are enabled", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("fireAlert enqueues signed webhooks without secrets when jobs are enabled", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const jobs: { queue: string; name: string; data: WebhookJobData }[] = [];
-  t.mock.method(Queue.prototype, "add", async function (this: Queue, name: string, data: WebhookJobData) {
+  spyDuringTest(Queue.prototype, "add").mockImplementation(async function (this: Queue, name: string, data: WebhookJobData) {
     jobs.push({ queue: this.name, name, data });
-    return undefined;
+    return undefined as never;
   });
   const { deliverWebhook, fireAlert } = await import("@/lib/alerts/notify");
   const { QUEUE_NAMES, closeQueues } = await import("@/lib/jobs/queues");
@@ -173,7 +189,10 @@ test("fireAlert enqueues signed webhooks without secrets when jobs are enabled",
     const { headers, body } = delivered[0];
     const signature = createHmac("sha256", HOOK.secret).update(`${headers["X-LLMHub-Timestamp"]}.${body}`).digest("hex");
     assert.equal(headers["X-LLMHub-Signature"], `sha256=${signature}`);
-    assert.equal(Object.keys(headers).some((name) => name.toLowerCase() === "authorization"), false);
+    assert.equal(
+      Object.keys(headers).some((name) => name.toLowerCase() === "authorization"),
+      false,
+    );
     assert.equal(JSON.stringify(headers).includes(HOOK.secret), false);
     assert.equal(body.includes(HOOK.secret), false);
   } finally {

@@ -74,7 +74,7 @@ async function seedAdmin() {
   const setup = await createFirstAdmin({
     username,
     email: `${username}@loadtest.invalid`,
-    password: `Lt-${randomBytes(18).toString("base64url")}`,
+    password: `Lt7-${randomBytes(18).toString("base64url")}`,
   });
   if (!setup.ok) throw new Error(`first admin: ${setup.error}`);
   return db.orm.public.User.where({ username }).firstOrThrow();
@@ -109,7 +109,12 @@ async function seedStructure(memberCount: number) {
 async function seedProviders(accountCount: number, apiKeyCount: number) {
   const apiIds: string[] = [];
   for (let i = 0; i < apiKeyCount; i++) {
-    const api = await createProvider({ name: `Mock Anthropic API ${i + 1}`, kind: "anthropic", baseUrl: args.mock, apiKey: `loadtest-api${i + 1}-key` });
+    const api = await createProvider({
+      name: `Mock Anthropic API ${i + 1}`,
+      kind: "anthropic",
+      baseUrl: args.mock,
+      apiKey: `loadtest-api${i + 1}-key`,
+    });
     apiIds.push(api.provider.id);
   }
   const files = Array.from({ length: accountCount }, (_, i) => claudeAuthFile(`acct${i + 1}`));

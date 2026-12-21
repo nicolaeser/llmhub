@@ -62,7 +62,9 @@ export function useLocationLabel() {
       case "webdav":
         return location.path || "/";
       case "git":
-        return location.repo ? `${location.repo}${location.ref ? `@${location.ref}` : ""}${location.path ? `/${location.path}` : ""}` : t("location.unset");
+        return location.repo
+          ? `${location.repo}${location.ref ? `@${location.ref}` : ""}${location.path ? `/${location.path}` : ""}`
+          : t("location.unset");
       case "google_drive":
       case "onedrive":
         return label || location.folderId || location.driveId || location.siteId || t("location.myDrive");
@@ -134,7 +136,12 @@ export default function SyncLocation({
         {trail.map((crumb, index) => (
           <span key={`${crumb.label}-${index}`} className="flex items-center gap-1">
             <ChevronRight size={14} className="text-muted" aria-hidden />
-            <Button size="sm" variant="ghost" isDisabled={isDisabled || index === trail.length - 1} onPress={() => openAt(trail.slice(0, index + 1))}>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={isDisabled || index === trail.length - 1}
+              onPress={() => openAt(trail.slice(0, index + 1))}
+            >
               {crumb.label}
             </Button>
           </span>
@@ -156,7 +163,12 @@ export default function SyncLocation({
                 ) : null}
               </div>
               {entry.browsable ? (
-                <Button size="sm" variant="ghost" isDisabled={isDisabled} onPress={() => openAt([...trail, { label: entryName(entry), location: entry.config }])}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isDisabled={isDisabled}
+                  onPress={() => openAt([...trail, { label: entryName(entry), location: entry.config }])}
+                >
                   {t("location.open")}
                 </Button>
               ) : null}

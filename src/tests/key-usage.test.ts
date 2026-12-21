@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   accountUsage,
   barParts,
@@ -85,10 +85,7 @@ test("windowUsage splits by cost, then tokens, then requests", () => {
     ],
   );
 
-  const byTokens = windowUsage({ groupId: "plan", since, scopes: null }, [
-    row("a", 0, { tokens: 100 }),
-    row("b", 0, { tokens: 300 }),
-  ]);
+  const byTokens = windowUsage({ groupId: "plan", since, scopes: null }, [row("a", 0, { tokens: 100 }), row("b", 0, { tokens: 300 })]);
   assert.equal(byTokens.basis, "tokens");
   assert.deepEqual(
     byTokens.keys.map((key) => [key.keyId, key.share]),
@@ -115,10 +112,7 @@ test("scoped windows only count requests for matching models", () => {
 });
 
 test("accountUsage scales shares by the live window usage and drops windows that rolled over", () => {
-  const plan = limits([
-    window({ usedPercent: 60, resetsAt: iso(1) }),
-    window({ usedPercent: 20, windowSeconds: 604_800, resetsAt: iso(48) }),
-  ]);
+  const plan = limits([window({ usedPercent: 60, resetsAt: iso(1) }), window({ usedPercent: 20, windowSeconds: 604_800, resetsAt: iso(48) })]);
   const groups = limitGroups("claude", plan, NOW);
   const [short, week] = groups;
   const view = accountUsage(
@@ -294,10 +288,7 @@ test("tiny bar parts keep a visible width without pushing the bar past the track
   assert.ok(Math.abs(nearlyFull[2]!.size - 2) < 1e-9);
   assert.ok(Math.abs(nearlyFull[0]!.size - 96) < 1e-9);
 
-  const mixed = barParts(
-    [keySegment("a", 4.5), keySegment("b", 1.5, 0.72), keySegment("c", 0.4, 0.5), keySegment("d", 0.05, 0.34)],
-    6.45,
-  );
+  const mixed = barParts([keySegment("a", 4.5), keySegment("b", 1.5, 0.72), keySegment("c", 0.4, 0.5), keySegment("d", 0.05, 0.34)], 6.45);
   assertFillsTrack(mixed);
   assert.deepEqual(
     mixed.slice(1, 4).map((part) => part.size),

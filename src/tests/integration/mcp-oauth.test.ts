@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -196,13 +196,13 @@ async function callTool(serverId: string) {
   }
 }
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   state.port = (server.address() as AddressInfo).port;
   state.clients.set("m2m", { secret: "m2m-secret", redirectUris: [] });
 });
 
-after(async () => {
+afterAll(async () => {
   server.close();
   await closeDatabase();
 });
@@ -249,7 +249,10 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
     const done = await runAsPrincipal(owner, () => completeMcpOAuth(answer));
     assert.equal((await cookies()).get(MCP_OAUTH_PENDING_COOKIE), undefined);
     assert.equal(done.server.status, "connected");
-    assert.deepEqual(done.server.tools.map((tool) => tool.name), ["lookup"]);
+    assert.deepEqual(
+      done.server.tools.map((tool) => tool.name),
+      ["lookup"],
+    );
     assert.equal(done.server.era, "modern");
     assert.equal(done.server.oauth?.status, "active");
     assert.equal(done.server.oauth?.scope, "tools:read");
@@ -298,9 +301,15 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
 
     const chain = { orgId: "", teamId: "", projectId: "", memberId: "", keyId: "" };
     await db.orm.public.McpServer.where({ id }).update({ global: true });
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      false,
+    );
     await db.orm.public.McpOAuthLogin.where({ serverId: id }).update({ status: "active" });
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), true);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      true,
+    );
 
     const revokedBefore = state.revoked.length;
     const signedOut = await runAsPrincipal(owner, () => disconnectMcpOAuth(id));
@@ -309,7 +318,10 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
     assert.equal(signedOut.server.status, "signin");
     assert.equal(signedOut.server.oauth, null);
     assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).all()).length, 0);
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      false,
+    );
   } finally {
     await db.orm.public.McpServer.where((row) => row.id.in(ids)).deleteAndCount();
     await db.orm.public.GatewayAuditLog.where({ objectType: "mcp_server", actor: owner.user.id }).deleteAndCount();
@@ -384,9 +396,15 @@ test("a company signs in to a template server with its own account, steps up on 
     await runAsPrincipal(admin, () =>
       saveMcpInstallation({ serverId: id, orgId: org.id, enabled: true, baseUrl: "", authType: "oauth", authHeader: "", secret: "" }),
     );
-    await assert.rejects(runAsPrincipal(outsider, () => startInstallationOAuth({ serverId: id, orgId: org.id })), /FORBIDDEN/);
+    await assert.rejects(
+      runAsPrincipal(outsider, () => startInstallationOAuth({ serverId: id, orgId: org.id })),
+      /FORBIDDEN/,
+    );
     const chain = { orgId: org.id, teamId: "", projectId: "", memberId: "", keyId: "" };
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      false,
+    );
 
     const before = await db.orm.public.McpServer.where({ id }).select("tools", "transport", "protocolVersion", "refreshedAt").firstOrThrow();
     const started = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
@@ -396,7 +414,10 @@ test("a company signs in to a template server with its own account, steps up on 
       await db.orm.public.McpServer.where({ id }).select("tools", "transport", "protocolVersion", "refreshedAt").firstOrThrow(),
       before,
     );
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      false,
+    );
     await assert.rejects(
       runAsPrincipal(admin, () => refreshToolsFromInstance({ serverId: id, instanceId: installation!.id })),
       /FORBIDDEN/,
@@ -405,10 +426,7 @@ test("a company signs in to a template server with its own account, steps up on 
     assert.equal(refreshed.test.connected, true);
     assert.equal(refreshed.test.instanceId, installation!.id);
     assert.ok(refreshed.server.tools.length > 0);
-    assert.equal(
-      (await db.orm.public.McpServer.where({ id }).select("transport").firstOrThrow()).transport,
-      before.transport,
-    );
+    assert.equal((await db.orm.public.McpServer.where({ id }).select("transport").firstOrThrow()).transport, before.transport);
     assert.equal(installation?.authType, "oauth");
     assert.equal(installation?.oauth?.status, "active");
     assert.equal(done.instanceId, installation?.id);
@@ -419,19 +437,25 @@ test("a company signs in to a template server with its own account, steps up on 
     assert.ok(login.tokens.startsWith("enc1:"));
     assert.equal(login.connectedById, admin.user.id);
     assert.equal(login.revocationEndpoint, `${issuer()}/revoke`);
-    assert.equal(
-      (await db.orm.public.GatewayAuditLog.where({ objectId: id, action: "mcp_installation.oauth_connect" }).all()).length,
-      1,
-    );
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ objectId: id, action: "mcp_installation.oauth_connect" }).all()).length, 1);
 
     const loaded = await loadMcpServers(chain);
-    assert.equal(loaded.servers.some((row) => row.serverId === id), true);
+    assert.equal(
+      loaded.servers.some((row) => row.serverId === id),
+      true,
+    );
     assert.equal(loaded.records.get(id)?.installationId, installation!.id);
     const otherChain = { ...chain, orgId: other.id };
-    assert.equal((await loadMcpServers(otherChain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(otherChain)).servers.some((row) => row.serverId === id),
+      false,
+    );
     const executor = createExecutor(loaded.records);
     try {
-      assert.deepEqual(await executor.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)), { text: "value of alpha", isError: false });
+      assert.deepEqual(await executor.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)), {
+        text: "value of alpha",
+        isError: false,
+      });
     } finally {
       await executor.close();
     }
@@ -439,7 +463,10 @@ test("a company signs in to a template server with its own account, steps up on 
     state.scopeNeeded = "tools:read tools:write";
     const stepUp = createExecutor(loaded.records);
     try {
-      await assert.rejects(stepUp.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)), (err) => err instanceof McpError && err.code === "MCP_AUTH_SCOPE");
+      await assert.rejects(
+        stepUp.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)),
+        (err) => err instanceof McpError && err.code === "MCP_AUTH_SCOPE",
+      );
     } finally {
       await stepUp.close();
       state.scopeNeeded = "";
@@ -458,7 +485,10 @@ test("a company signs in to a template server with its own account, steps up on 
     assert.equal(state.revoked.length, revokedBefore + 1);
     assert.equal(signedOut.server.installations[0]?.oauth, null);
     assert.equal((await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).all()).length, 0);
-    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    assert.equal(
+      (await loadMcpServers(chain)).servers.some((row) => row.serverId === id),
+      false,
+    );
 
     const third = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
     await runAsPrincipal(admin, () => completeMcpOAuth(approve(third.url)));

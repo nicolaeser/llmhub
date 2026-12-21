@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   applyScimPatch,
   parseScimFilter,
@@ -13,12 +13,7 @@ import {
   toScimUser,
   SCIM_USER_SCHEMA,
 } from "@/lib/auth/scim";
-import {
-  applyGroupOperations,
-  parseScimGroupBody,
-  parseScimGroupPatch,
-  toScimGroup,
-} from "@/lib/auth/scim-groups";
+import { applyGroupOperations, parseScimGroupBody, parseScimGroupPatch, toScimGroup } from "@/lib/auth/scim-groups";
 import type { ScimPatchOperation } from "@/types/scim";
 
 const PATCH_OP = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
@@ -84,19 +79,12 @@ test("parseScimFilter reads eq filters on supported attributes only", () => {
   assert.equal(parseScimFilter("  ", attributes), null);
   assert.throws(() => parseScimFilter('title eq "x"', attributes), scimFailure(400, "invalidFilter"));
   assert.throws(() => parseScimFilter('userName co "x"', attributes), scimFailure(400, "invalidFilter"));
-  assert.throws(
-    () => parseScimFilter('userName eq "a" or userName eq "b"', attributes),
-    scimFailure(400, "invalidFilter"),
-  );
+  assert.throws(() => parseScimFilter('userName eq "a" or userName eq "b"', attributes), scimFailure(400, "invalidFilter"));
 });
 
 test("parseScimPatch and parseScimPut carry externalId", () => {
-  assert.deepEqual(patch({ op: "add", path: "externalId", value: "00u1" }), [
-    { op: "replace", attribute: "externalId", value: "00u1" },
-  ]);
-  assert.deepEqual(patch({ op: "remove", path: "externalId" }), [
-    { op: "replace", attribute: "externalId", value: null },
-  ]);
+  assert.deepEqual(patch({ op: "add", path: "externalId", value: "00u1" }), [{ op: "replace", attribute: "externalId", value: "00u1" }]);
+  assert.deepEqual(patch({ op: "remove", path: "externalId" }), [{ op: "replace", attribute: "externalId", value: null }]);
   assert.deepEqual(parseScimPut({ userName: "ada@ex.com", externalId: "00u1" }), [
     { op: "replace", attribute: "userName", value: "ada@ex.com" },
     { op: "replace", attribute: "externalId", value: "00u1" },
@@ -108,13 +96,9 @@ test("parseScimPatch and parseScimPut carry externalId", () => {
 
 test("SCIM group PATCH adds, removes, and replaces members the way Entra and Okta send them", () => {
   const ops = (...Operations: unknown[]) => parseScimGroupPatch({ schemas: [PATCH_OP], Operations });
-  assert.deepEqual(ops({ op: "Add", path: "members", value: [{ value: "u1" }, { value: "u2" }] }), [
-    { kind: "addMembers", ids: ["u1", "u2"] },
-  ]);
+  assert.deepEqual(ops({ op: "Add", path: "members", value: [{ value: "u1" }, { value: "u2" }] }), [{ kind: "addMembers", ids: ["u1", "u2"] }]);
   assert.deepEqual(ops({ op: "Remove", path: 'members[value eq "u1"]' }), [{ kind: "removeMembers", ids: ["u1"] }]);
-  assert.deepEqual(ops({ op: "remove", path: "members", value: [{ value: "u2" }] }), [
-    { kind: "removeMembers", ids: ["u2"] },
-  ]);
+  assert.deepEqual(ops({ op: "remove", path: "members", value: [{ value: "u2" }] }), [{ kind: "removeMembers", ids: ["u2"] }]);
   assert.deepEqual(ops({ op: "remove", path: "members" }), [{ kind: "removeMembers", ids: null }]);
   assert.deepEqual(ops({ op: "replace", value: { displayName: "Admins", externalId: "g-1" } }), [
     { kind: "displayName", value: "Admins" },
@@ -187,20 +171,14 @@ test("parseScimUserBody accepts SCIM string booleans and keeps absent roles abse
 });
 
 test("parseScimPatch reads path-based operations case-insensitively", () => {
-  assert.deepEqual(patch({ op: "Replace", path: "active", value: "False" }), [
-    { op: "replace", attribute: "active", value: false },
+  assert.deepEqual(patch({ op: "Replace", path: "active", value: "False" }), [{ op: "replace", attribute: "active", value: false }]);
+  assert.deepEqual(patch({ op: "replace", path: "active", value: true }), [{ op: "replace", attribute: "active", value: true }]);
+  assert.deepEqual(patch({ op: "replace", path: "urn:ietf:params:scim:schemas:core:2.0:User:userName", value: "ada@ex.com" }), [
+    { op: "replace", attribute: "userName", value: "ada@ex.com" },
   ]);
-  assert.deepEqual(patch({ op: "replace", path: "active", value: true }), [
-    { op: "replace", attribute: "active", value: true },
+  assert.deepEqual(patch({ op: "Add", path: 'emails[type eq "work"].value', value: "Ada@Ex.com" }), [
+    { op: "replace", attribute: "email", value: "Ada@Ex.com" },
   ]);
-  assert.deepEqual(
-    patch({ op: "replace", path: "urn:ietf:params:scim:schemas:core:2.0:User:userName", value: "ada@ex.com" }),
-    [{ op: "replace", attribute: "userName", value: "ada@ex.com" }],
-  );
-  assert.deepEqual(
-    patch({ op: "Add", path: 'emails[type eq "work"].value', value: "Ada@Ex.com" }),
-    [{ op: "replace", attribute: "email", value: "Ada@Ex.com" }],
-  );
   assert.deepEqual(
     patch({
       op: "replace",
@@ -212,19 +190,13 @@ test("parseScimPatch reads path-based operations case-insensitively", () => {
   assert.deepEqual(patch({ op: "add", path: "roles", value: [{ value: "operator" }] }), [
     { op: "replace", attribute: "roles", value: ["operator"] },
   ]);
-  assert.deepEqual(patch({ op: "remove", path: 'roles[value eq "viewer"]' }), [
-    { op: "remove", attribute: "roles", value: ["viewer"] },
-  ]);
-  assert.deepEqual(patch({ op: "remove", path: "roles" }), [
-    { op: "remove", attribute: "roles", value: null },
-  ]);
+  assert.deepEqual(patch({ op: "remove", path: 'roles[value eq "viewer"]' }), [{ op: "remove", attribute: "roles", value: ["viewer"] }]);
+  assert.deepEqual(patch({ op: "remove", path: "roles" }), [{ op: "remove", attribute: "roles", value: null }]);
   assert.deepEqual(patch({ op: "replace", path: "displayName", value: "Ada" }), []);
 });
 
 test("parseScimPatch reads path-less operations", () => {
-  assert.deepEqual(patch({ op: "replace", value: { active: false } }), [
-    { op: "replace", attribute: "active", value: false },
-  ]);
+  assert.deepEqual(patch({ op: "replace", value: { active: false } }), [{ op: "replace", attribute: "active", value: false }]);
   assert.deepEqual(
     patch({
       op: "replace",
@@ -239,10 +211,7 @@ test("parseScimPatch reads path-less operations", () => {
 });
 
 test("parseScimPatch rejects malformed messages with SCIM error types", () => {
-  assert.throws(
-    () => parseScimPatch({ Operations: [{ op: "replace", path: "active", value: false }] }),
-    scimFailure(400, "invalidSyntax"),
-  );
+  assert.throws(() => parseScimPatch({ Operations: [{ op: "replace", path: "active", value: false }] }), scimFailure(400, "invalidSyntax"));
   assert.throws(() => patch({ op: "move", path: "active", value: false }), scimFailure(400, "invalidSyntax"));
   assert.throws(() => patch({ op: "remove" }), scimFailure(400, "noTarget"));
   assert.throws(() => patch({ op: "remove", path: "active" }), scimFailure(400, "invalidPath"));
@@ -268,9 +237,7 @@ test("parseScimPut replaces the attributes of a full user resource", () => {
       { op: "replace", attribute: "roles", value: ["finance"] },
     ],
   );
-  assert.deepEqual(parseScimPut({ userName: "ada@ex.com" }), [
-    { op: "replace", attribute: "userName", value: "ada@ex.com" },
-  ]);
+  assert.deepEqual(parseScimPut({ userName: "ada@ex.com" }), [{ op: "replace", attribute: "userName", value: "ada@ex.com" }]);
   assert.throws(() => parseScimPut({ active: true }), scimFailure(400, "invalidValue"));
 });
 
@@ -280,27 +247,18 @@ test("applyScimPatch keeps one role across remove and add in any order", () => {
   assert.deepEqual(applyScimPatch([removeViewer, addAdmin], ["viewer"]).roles, ["admin"]);
   assert.deepEqual(applyScimPatch([addAdmin, removeViewer], ["viewer"]).roles, ["admin"]);
   assert.deepEqual(applyScimPatch([removeViewer], ["admin"]).roles, ["admin"]);
-  assert.deepEqual(
-    applyScimPatch([{ op: "remove", attribute: "roles", value: null }], ["admin"]).roles,
-    [],
-  );
+  assert.deepEqual(applyScimPatch([{ op: "remove", attribute: "roles", value: null }], ["admin"]).roles, []);
   assert.deepEqual(applyScimPatch([], ["admin"]), {});
 });
 
 test("scimUserUpdate returns only real changes", () => {
   const current = { email: "ada@ex.com", username: "ada", blocked: false, roles: ["viewer"] };
-  assert.deepEqual(
-    scimUserUpdate(current, { userName: "ada@ex.com", email: "Ada@Ex.com", active: true, roles: ["Viewer"] }),
-    {},
-  );
+  assert.deepEqual(scimUserUpdate(current, { userName: "ada@ex.com", email: "Ada@Ex.com", active: true, roles: ["Viewer"] }), {});
   assert.deepEqual(scimUserUpdate(current, { active: false }), { blocked: true });
   assert.deepEqual(scimUserUpdate({ ...current, blocked: true }, { active: true }), { blocked: false });
   assert.deepEqual(scimUserUpdate(current, { userName: "new@ex.com" }), { email: "new@ex.com" });
   assert.deepEqual(scimUserUpdate(current, { userName: "Ada Lovelace" }), { username: "ada-lovelace" });
-  assert.deepEqual(
-    scimUserUpdate(current, { userName: "login@ex.com", email: "ada@ex.com" }),
-    {},
-  );
+  assert.deepEqual(scimUserUpdate(current, { userName: "login@ex.com", email: "ada@ex.com" }), {});
   assert.deepEqual(scimUserUpdate(current, { roles: ["Operator"] }), { roleKey: "operator" });
   assert.deepEqual(scimUserUpdate(current, { roles: ["proxy_admin"] }), {});
   assert.deepEqual(scimUserUpdate({ ...current, roles: ["admin"] }, { roles: ["proxy_admin"] }), {

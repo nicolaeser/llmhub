@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   MCP_MAX_TOOL_RESULT_CHARS,
   MCP_PROTOCOL_VERSION,
@@ -20,9 +20,7 @@ type Seen = { url: string; method: string; headers: Record<string, string>; body
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 
 function sse(events: unknown[], ids = false): Response {
-  const text = events
-    .map((event, index) => `${ids ? `id: ${index}\r\n` : ""}event: message\r\ndata: ${JSON.stringify(event)}\r\n\r\n`)
-    .join("");
+  const text = events.map((event, index) => `${ids ? `id: ${index}\r\n` : ""}event: message\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join("");
   return new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
@@ -38,7 +36,13 @@ function toolsPage(body: JsonMap): JsonMap {
   const cursor = (body.params as JsonMap).cursor;
   return cursor
     ? { tools: [{ name: "forecast", description: "Forecast", inputSchema: { type: "object", properties: { city: { type: "string" } } } }] }
-    : { tools: [{ name: "now", inputSchema: { type: "object" } }, { name: "", inputSchema: {} }], nextCursor: "page-2" };
+    : {
+        tools: [
+          { name: "now", inputSchema: { type: "object" } },
+          { name: "", inputSchema: {} },
+        ],
+        nextCursor: "page-2",
+      };
 }
 
 function modernServer(options: { sse?: boolean; result?: (body: JsonMap) => JsonMap } = {}) {
@@ -56,7 +60,11 @@ function modernServer(options: { sse?: boolean; result?: (body: JsonMap) => Json
     let result: JsonMap;
     if (options.result) result = options.result(body!);
     else if (rpc === "server/discover") {
-      result = { supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: "Weather" } } };
+      result = {
+        supportedVersions: [MCP_PROTOCOL_VERSION],
+        capabilities: { tools: {} },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "Weather" } },
+      };
     } else if (rpc === "tools/list") result = toolsPage(body!);
     else if (rpc === "tools/call") {
       const args = (body!.params as JsonMap).arguments as JsonMap;
@@ -383,7 +391,10 @@ test("tools with invalid x-mcp-header annotations are dropped", () => {
       { name: "ok", inputSchema: { type: "object", properties: { a: { type: "string", "x-mcp-header": "A" } } } },
       { name: "number", inputSchema: { type: "object", properties: { a: { type: "number", "x-mcp-header": "A" } } } },
       { name: "nested", inputSchema: { type: "object", properties: { a: { type: "array", items: { type: "string", "x-mcp-header": "A" } } } } },
-      { name: "twice", inputSchema: { type: "object", properties: { a: { type: "string", "x-mcp-header": "A" }, b: { type: "string", "x-mcp-header": "a" } } } },
+      {
+        name: "twice",
+        inputSchema: { type: "object", properties: { a: { type: "string", "x-mcp-header": "A" }, b: { type: "string", "x-mcp-header": "a" } } },
+      },
       { name: "space", inputSchema: { type: "object", properties: { a: { type: "string", "x-mcp-header": "Bad Name" } } } },
       { name: "named", inputSchema: { type: "object", properties: { "x-mcp-header": { type: "string" } } } },
     ],
@@ -502,10 +513,11 @@ test("errors map to MCP error codes", async () => {
 });
 
 test("WWW-Authenticate parsing finds the Bearer challenge among others", () => {
-  assert.deepEqual(
-    bearerChallenge('Basic realm="x", Bearer resource_metadata="https://a.test/prm", scope="files:read files:write"'),
-    { resourceMetadata: "https://a.test/prm", scope: "files:read files:write", error: "" },
-  );
+  assert.deepEqual(bearerChallenge('Basic realm="x", Bearer resource_metadata="https://a.test/prm", scope="files:read files:write"'), {
+    resourceMetadata: "https://a.test/prm",
+    scope: "files:read files:write",
+    error: "",
+  });
   assert.deepEqual(bearerChallenge('Bearer error="invalid_token", error_description="expired \\"now\\""'), {
     resourceMetadata: "",
     scope: "",
@@ -516,7 +528,7 @@ test("WWW-Authenticate parsing finds the Bearer challenge among others", () => {
 });
 
 test("the SSE reader handles CRLF, comments, ids, retry, and multi-line data", async () => {
-  const text = ": keep-alive\r\nid: 7\r\nretry: 250\r\nevent: message\r\ndata: {\"a\":\r\ndata: 1}\r\n\r\ndata: tail";
+  const text = ': keep-alive\r\nid: 7\r\nretry: 250\r\nevent: message\r\ndata: {"a":\r\ndata: 1}\r\n\r\ndata: tail';
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -533,21 +545,30 @@ test("the SSE reader handles CRLF, comments, ids, retry, and multi-line data", a
 });
 
 test("tool results become bounded text", () => {
-  assert.deepEqual(toolOutcome({ content: [{ type: "text", text: "a" }, { type: "image", data: "xx", mimeType: "image/png" }] }), {
-    text: "a\n\n[image omitted: image/png]",
+  assert.deepEqual(
+    toolOutcome({
+      content: [
+        { type: "text", text: "a" },
+        { type: "image", data: "xx", mimeType: "image/png" },
+      ],
+    }),
+    {
+      text: "a\n\n[image omitted: image/png]",
+      isError: false,
+      content: [
+        { type: "text", text: "a" },
+        { type: "image", data: "xx", mimeType: "image/png" },
+      ],
+    },
+  );
+  assert.deepEqual(toolOutcome({ content: [], structuredContent: { temp: 21 } }), {
+    text: '{"temp":21}',
     isError: false,
-    content: [
-      { type: "text", text: "a" },
-      { type: "image", data: "xx", mimeType: "image/png" },
-    ],
+    structured: { temp: 21 },
   });
-  assert.deepEqual(toolOutcome({ content: [], structuredContent: { temp: 21 } }), { text: '{"temp":21}', isError: false, structured: { temp: 21 } });
   assert.equal(toolOutcome({ content: [{ type: "text", text: "plain" }] }).content, undefined);
   assert.equal(toolOutcome({ isError: true, content: [] }).isError, true);
-  assert.equal(
-    toolOutcome({ content: [{ type: "resource", resource: { uri: "file:///a", text: "inline" } }] }).text,
-    "inline",
-  );
+  assert.equal(toolOutcome({ content: [{ type: "resource", resource: { uri: "file:///a", text: "inline" } }] }).text, "inline");
   const long = toolOutcome({ content: [{ type: "text", text: "x".repeat(MCP_MAX_TOOL_RESULT_CHARS + 10) }] }).text;
   assert.ok(long.endsWith("[truncated: 10 more characters]"));
   assert.equal(long.length, MCP_MAX_TOOL_RESULT_CHARS + "\n[truncated: 10 more characters]".length);
@@ -578,7 +599,10 @@ test("remote servers cannot classify their own tools, and their annotations stay
       ["plain", null, null],
     ],
   );
-  assert.deepEqual(toolSpecs(tools).map((item) => item.hint ?? null), ["read", "delete", "write", null]);
+  assert.deepEqual(
+    toolSpecs(tools).map((item) => item.hint ?? null),
+    ["read", "delete", "write", null],
+  );
   assert.deepEqual(toolSpecs([{ name: "hosted", action: "write", hint: "read" }])[0], {
     name: "hosted",
     title: "",

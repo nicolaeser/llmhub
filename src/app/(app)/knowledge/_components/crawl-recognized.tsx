@@ -116,7 +116,11 @@ export function CrawlNotices({ preview, mode, maxUrls }: { preview: CrawlPreview
   if (mode === "single" && preview.contentKind === "unsupported") notices.push({ id: "kind", status: "warning", text: t("unsupported") });
   if (mode === "sitemap" && !preview.sitemapUrl) notices.push({ id: "sitemap", status: "danger", text: t("noSitemap") });
   if (mode !== "single" && preview.truncated) {
-    notices.push({ id: "limit", status: "warning", text: t("truncated", { found: preview.estimatedPages ?? preview.matchedCount, limit: maxUrls }) });
+    notices.push({
+      id: "limit",
+      status: "warning",
+      text: t("truncated", { found: preview.estimatedPages ?? preview.matchedCount, limit: maxUrls }),
+    });
   }
   if (!notices.length) return null;
   return (

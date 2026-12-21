@@ -2,7 +2,7 @@ import "./support/request-scope";
 import "./support/smtp-capture";
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { providerById } from "@/lib/auth/identity-providers";
@@ -27,7 +27,7 @@ const WEBHOOK_URL = "https://hooks.example.test/emergency";
 let restoreEnterprise: () => Promise<void>;
 let providerId = "";
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
   const provider = await db.orm.public.IdentityProvider.create({
@@ -41,7 +41,7 @@ before(async () => {
   providerId = provider.id;
 });
 
-after(async () => {
+afterAll(async () => {
   await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await restoreEnterprise();
   await closeDatabase();
@@ -130,10 +130,7 @@ test("a provider-linked account signs in only through the provider while roles c
     const again = await signInLocally(linked, 1);
     assert.equal(again.result.step, "done");
     assert.equal(again.deferred.length, 0);
-    assert.equal(
-      await count(db.orm.public.UserSecurityEvent.where({ userId: linked.user.id, action: "emergency_access.sign_in" })),
-      0,
-    );
+    assert.equal(await count(db.orm.public.UserSecurityEvent.where({ userId: linked.user.id, action: "emergency_access.sign_in" })), 0);
   } finally {
     jar.delete(SESSION_COOKIE);
     await rolesFromProvider(false);
@@ -204,7 +201,11 @@ test("granting emergency access needs a step-up code and is limited to a few acc
     }
     const granted = await db.orm.public.UserSecurityEvent.where({ userId: first.user.id, action: "emergency_access.granted" }).firstOrThrow();
     assert.equal(granted.actor, `user:${manager.user.id}`);
-    await db.orm.public.GatewayAuditLog.where({ objectId: first.user.id, action: "user.emergency_access", actor: manager.user.id }).firstOrThrow();
+    await db.orm.public.GatewayAuditLog.where({
+      objectId: first.user.id,
+      action: "user.emergency_access",
+      actor: manager.user.id,
+    }).firstOrThrow();
     await assert.rejects(
       setEmergencyAccess(manager.session, { userId: fourth.user.id, enabled: true, code: codes.shift() }),
       authError("EMERGENCY_ACCESS_LIMIT"),

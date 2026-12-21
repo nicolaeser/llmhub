@@ -56,7 +56,9 @@ type StoredDeployment = { id: string; kind: string; baseUrl: string; providerId:
 export async function systemDeployments(rows: readonly DeploymentArgs[], stored: readonly StoredDeployment[] = []): Promise<DeploymentInput[]> {
   const ids = [...new Set(rows.flatMap((row) => (row.provider_id ? [row.provider_id] : [])))];
   const providers = ids.length
-    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+        .select("id", "kind")
+        .all()
     : [];
   const kinds = new Map(providers.map((row) => [row.id, row.kind]));
   if (ids.some((id) => !kinds.has(id))) throw notFound("provider");
@@ -111,7 +113,9 @@ export const deploymentsListTool = defineTool({
     const wanted = args.alias ? modelAlias(args.alias) : "";
     const rows = groups
       .filter((group) => !wanted || group.alias === wanted)
-      .flatMap((group) => serializeModelAlias(group).deployments.map((dep) => ({ object: "deployment", alias: group.alias, enabled: group.enabled, ...dep })))
+      .flatMap((group) =>
+        serializeModelAlias(group).deployments.map((dep) => ({ object: "deployment", alias: group.alias, enabled: group.enabled, ...dep })),
+      )
       .filter((dep) => !args.provider_id || dep.provider_id === args.provider_id);
     const page = paginate(rows, args);
     return { summary: listSummary("deployments", page), data: page };

@@ -84,10 +84,7 @@ export type ChatTitleInput = {
   timeoutMs?: number;
 };
 
-export async function generatedTitle(
-  input: ChatTitleInput,
-  generate: (input: ChatTitleInput) => Promise<string> = modelTitle,
-): Promise<string> {
+export async function generatedTitle(input: ChatTitleInput, generate: (input: ChatTitleInput) => Promise<string> = modelTitle): Promise<string> {
   if (!oneLine(input.answerText) || !oneLine(input.userText)) return "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<string>((resolve) => {

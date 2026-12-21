@@ -31,10 +31,7 @@ function lineError(line: number, code: string, message: string, param: string | 
   return { code, message, line, param };
 }
 
-export function parseBatchInput(
-  text: string,
-  endpoint: BatchEndpoint,
-): { lines: BatchLine[]; errors: BatchLineError[]; model: string } {
+export function parseBatchInput(text: string, endpoint: BatchEndpoint): { lines: BatchLine[]; errors: BatchLineError[]; model: string } {
   const lines: BatchLine[] = [];
   const errors: BatchLineError[] = [];
   const seen = new Set<string>();
@@ -164,9 +161,7 @@ export function addBatchUsage(total: JsonMap, usage: unknown): JsonMap {
   if (!rec) return total;
   const input = tokenCount(rec.prompt_tokens ?? rec.input_tokens);
   const output = tokenCount(rec.completion_tokens ?? rec.output_tokens);
-  const cached = tokenCount(
-    asRecord(rec.prompt_tokens_details)?.cached_tokens ?? asRecord(rec.input_tokens_details)?.cached_tokens,
-  );
+  const cached = tokenCount(asRecord(rec.prompt_tokens_details)?.cached_tokens ?? asRecord(rec.input_tokens_details)?.cached_tokens);
   const reasoning = tokenCount(
     asRecord(rec.completion_tokens_details)?.reasoning_tokens ?? asRecord(rec.output_tokens_details)?.reasoning_tokens,
   );

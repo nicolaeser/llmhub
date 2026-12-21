@@ -136,13 +136,7 @@ export default function LiveTab({
       {tiles.length ? (
         <section aria-label={t("gridTitle")} className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {tiles.map((tile) => (
-            <LiveSessionCard
-              key={tile.key}
-              tile={tile}
-              now={now}
-              keyLabel={tile.keyId ? keyLabel(tile.keyId) : ""}
-              onOpen={onOpen}
-            />
+            <LiveSessionCard key={tile.key} tile={tile} now={now} keyLabel={tile.keyId ? keyLabel(tile.keyId) : ""} onOpen={onOpen} />
           ))}
         </section>
       ) : blocked ? null : (

@@ -18,15 +18,7 @@ function segmentFill(kind: SegmentKind, tone: LimitTone): string {
   return kind === "key" ? toneHue(tone) : MUTED_FILL;
 }
 
-export function SegmentDot({
-  kind,
-  shade,
-  tone = "calm",
-}: {
-  kind: SegmentKind | "free";
-  shade: number;
-  tone?: LimitTone;
-}) {
+export function SegmentDot({ kind, shade, tone = "calm" }: { kind: SegmentKind | "free"; shade: number; tone?: LimitTone }) {
   return (
     <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 shrink-0">
       {kind === "free" ? (
@@ -63,17 +55,7 @@ export function KeyUsageLegend({
   );
 }
 
-function KeyUsageTrack({
-  parts,
-  tone,
-  radius,
-  ceiling,
-}: {
-  parts: BarPart[];
-  tone: LimitTone;
-  radius: number;
-  ceiling: number | null;
-}) {
+function KeyUsageTrack({ parts, tone, radius, ceiling }: { parts: BarPart[]; tone: LimitTone; radius: number; ceiling: number | null }) {
   const clip = useId();
   return (
     <svg aria-hidden width="100%" height="100%" className="block">
@@ -141,9 +123,7 @@ export default function KeyUsageBar({
             <li key={part.id} className="flex items-center justify-between gap-4">
               <span className="flex min-w-0 items-center gap-1.5">
                 <SegmentDot kind={part.segment?.kind ?? "free"} shade={part.segment?.shade ?? 1} tone={tone} />
-                <span className="min-w-0 break-words text-foreground">
-                  {part.segment ? nameOf(part.segment) : freeLabel}
-                </span>
+                <span className="min-w-0 break-words text-foreground">{part.segment ? nameOf(part.segment) : freeLabel}</span>
               </span>
               <span className="font-medium tabular-nums text-foreground">{percent(part.percent)}</span>
             </li>

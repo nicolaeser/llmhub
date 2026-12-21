@@ -28,7 +28,11 @@ export function optionOf(options: McpTargetOptions, rule: Pick<McpAssignmentView
   return options[rule.scope].find((item) => item.id === rule.id) ?? null;
 }
 
-export function ancestorRules(rule: Pick<McpAssignmentView, "scope" | "id">, rules: readonly McpAssignmentView[], options: McpTargetOptions): McpAssignmentView[] {
+export function ancestorRules(
+  rule: Pick<McpAssignmentView, "scope" | "id">,
+  rules: readonly McpAssignmentView[],
+  options: McpTargetOptions,
+): McpAssignmentView[] {
   const option = optionOf(options, rule);
   if (!option) return [];
   const ids = chainIds(chainForTarget(rule.scope, option));
@@ -78,10 +82,7 @@ export function grantModeOf(grant: Pick<McpAccessGrant, "access" | "extraTools">
   return grant.access === "none" && grant.extraTools.length ? "only" : "level";
 }
 
-export type RuleResult =
-  | { state: "granted"; level: McpAccessLevel; tools: number; total: number }
-  | { state: "blocked" }
-  | { state: "none" };
+export type RuleResult = { state: "granted"; level: McpAccessLevel; tools: number; total: number } | { state: "blocked" } | { state: "none" };
 
 export type RuleOrigin =
   | { kind: "here" }

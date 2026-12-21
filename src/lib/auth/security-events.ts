@@ -37,42 +37,26 @@ export const userActor = (userId: string) => `user:${userId}`;
 
 const actorUserId = (actor: string) => actor.match(/^user:(.+)$/)?.[1];
 
-export function securityEvent(
-  actor: string,
-  action: SecurityEventAction,
-  ipAddress: string | null = null,
-) {
+export function securityEvent(actor: string, action: SecurityEventAction, ipAddress: string | null = null) {
   return { actor, action, ipAddress };
 }
 
-export async function recordSecurityEvent(
-  userId: string,
-  actor: string,
-  action: SecurityEventAction,
-  ipAddress: string | null = null,
-) {
+export async function recordSecurityEvent(userId: string, actor: string, action: SecurityEventAction, ipAddress: string | null = null) {
   await db.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(actor, action, ipAddress) });
 }
 
-export async function securityEventViews(
-  userId: string,
-  take: number,
-): Promise<SecurityEventView[]> {
+export async function securityEventViews(userId: string, take: number): Promise<SecurityEventView[]> {
   const rows = await db.orm.public.UserSecurityEvent.where({ userId })
     .orderBy((event) => event.createdAt.desc())
     .limit(take)
     .select("id", "actor", "action", "createdAt")
     .all();
-  const otherIds = [
-    ...new Set(
-      rows
-        .map((row) => actorUserId(row.actor))
-        .filter((id): id is string => Boolean(id) && id !== userId),
-    ),
-  ];
+  const otherIds = [...new Set(rows.map((row) => actorUserId(row.actor)).filter((id): id is string => Boolean(id) && id !== userId))];
   const names = new Map(
     (otherIds.length
-      ? await db.orm.public.User.where((user) => user.id.in(otherIds)).select("id", "username").all()
+      ? await db.orm.public.User.where((user) => user.id.in(otherIds))
+          .select("id", "username")
+          .all()
       : []
     ).map((row) => [row.id, row.username]),
   );

@@ -2,7 +2,7 @@ import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, virtualKeyRow 
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import {
   claimIdempotencyKey,
@@ -136,12 +136,7 @@ function request(key: string | null, body: JsonMap = { input_file_id: "file-1" }
   return gatewayRequest(path, body, key === null ? {} : { "Idempotency-Key": key });
 }
 
-async function call(
-  req: Request,
-  caller: Principal,
-  run: () => Promise<Response>,
-  finishedEvents?: readonly string[],
-): Promise<Response> {
+async function call(req: Request, caller: Principal, run: () => Promise<Response>, finishedEvents?: readonly string[]): Promise<Response> {
   const body = (await req.clone().json()) as JsonMap;
   try {
     return await idempotent({ req, principal: caller, fingerprint: () => jsonFingerprint(req, body), finishedEvents }, run);

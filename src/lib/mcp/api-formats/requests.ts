@@ -75,7 +75,8 @@ const SKIPPED_HEADERS = new Set([
   "te",
   "upgrade-insecure-requests",
 ]);
-const API_KEY_HEADER = /^(?:x-)?(?:api[-_]?key|apikey|auth[-_]?token|access[-_]?token|x-auth|token|subscription-key|ocp-apim-subscription-key)$/i;
+const API_KEY_HEADER =
+  /^(?:x-)?(?:api[-_]?key|apikey|auth[-_]?token|access[-_]?token|x-auth|token|subscription-key|ocp-apim-subscription-key)$/i;
 const API_KEY_QUERY = /^(?:api[-_]?key|apikey|key|access[-_]?token|auth[-_]?token|token)$/i;
 const CONSTANT_VARIABLE = /(?:base|host|url|server|domain|api|version|env|prefix|root)/i;
 const VERSION_VALUE = /^v?\d+(?:\.\d+)*$/;
@@ -139,18 +140,21 @@ export function splitTemplateUrl(raw: string, variables: ReadonlyMap<string, str
         pathParams.push(name);
         return `{${name}}`;
       }
-      return segment.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, inner: string) => {
-        const name = templateName(inner);
-        const known = variableValue(variables, name);
-        if (known && (CONSTANT_VARIABLE.test(name) || VERSION_VALUE.test(known)) && !/^\d+$/.test(known)) return known.replace(/^\/+|\/+$/g, "");
-        const param = argName(name, "id");
-        pathParams.push(param);
-        return `{${param}}`;
-      }).replace(/\{([^{}]+)\}/g, (match, inner: string) => {
-        const param = argName(inner, "id");
-        if (!pathParams.includes(param)) pathParams.push(param);
-        return `{${param}}`;
-      });
+      return segment
+        .replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, inner: string) => {
+          const name = templateName(inner);
+          const known = variableValue(variables, name);
+          if (known && (CONSTANT_VARIABLE.test(name) || VERSION_VALUE.test(known)) && !/^\d+$/.test(known))
+            return known.replace(/^\/+|\/+$/g, "");
+          const param = argName(name, "id");
+          pathParams.push(param);
+          return `{${param}}`;
+        })
+        .replace(/\{([^{}]+)\}/g, (match, inner: string) => {
+          const param = argName(inner, "id");
+          if (!pathParams.includes(param)) pathParams.push(param);
+          return `{${param}}`;
+        });
     })
     .join("/");
   const cleanPath = `/${path}`.replace(/\/{2,}/g, "/");
@@ -226,7 +230,12 @@ function fieldsBody(fields: SampleField[], multipart: boolean, examples: boolean
 function bodyParts(body: SampleBody, examples: boolean): { requestBody: JsonMap; extension?: JsonMap } {
   if (body.kind === "json") {
     const example = examples ? firstExample(body.samples) : undefined;
-    return { requestBody: { required: body.samples.length > 0, content: mediaContent(body.contentType || "application/json", samplesSchema(body.samples), example) } };
+    return {
+      requestBody: {
+        required: body.samples.length > 0,
+        content: mediaContent(body.contentType || "application/json", samplesSchema(body.samples), example),
+      },
+    };
   }
   if (body.kind === "form" || body.kind === "multipart") {
     return { requestBody: { required: body.fields.length > 0, content: fieldsBody(body.fields, body.kind === "multipart", examples) } };
@@ -361,7 +370,8 @@ export function collectionDocument(collection: SampleCollection): JsonMap | null
       add(declaredPath.get(name) ?? { name, value: "", description: "", required: true }, "path");
     }
     for (const param of request.query) {
-      if (authNames.has(param.name.toLowerCase()) || (auth?.type === "apikey" && auth.in === "query" && API_KEY_QUERY.test(param.name))) continue;
+      if (authNames.has(param.name.toLowerCase()) || (auth?.type === "apikey" && auth.in === "query" && API_KEY_QUERY.test(param.name)))
+        continue;
       add(param, "query");
     }
     for (const header of request.headers) {
@@ -433,7 +443,8 @@ export function bodyFromText(contentType: string, raw: string, language = ""): S
     const samples = trimmed ? jsonSamples(trimmed) : [];
     return { kind: "json", contentType: /json/.test(type) ? type.split(";")[0]!.trim() : "application/json", samples };
   }
-  if (/xml/.test(type) || language === "xml" || /^<\?xml|^<[A-Za-z]/.test(trimmed)) return { kind: "xml", contentType: /xml/.test(type) ? type.split(";")[0]!.trim() : "application/xml" };
+  if (/xml/.test(type) || language === "xml" || /^<\?xml|^<[A-Za-z]/.test(trimmed))
+    return { kind: "xml", contentType: /xml/.test(type) ? type.split(";")[0]!.trim() : "application/xml" };
   if (/x-www-form-urlencoded/.test(type)) {
     const fields: SampleField[] = [];
     for (const pair of trimmed.split("&")) {

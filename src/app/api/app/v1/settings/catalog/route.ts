@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.SETTINGS_READ, platformOnly: true }, () => loadCatalogSettings());
 
-export const PUT = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: catalogSettingsBodySchema },
-  ({ body }) => saveCatalogSettings(body),
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: catalogSettingsBodySchema }, ({ body }) =>
+  saveCatalogSettings(body),
 );

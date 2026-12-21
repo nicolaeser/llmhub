@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { MAX_LINKED_DOCS_BYTES, docsLink, fetchDocs, htmlText, linkedText } from "@/lib/mcp/docs-source";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { builderDraftSchema, builderLinkSchema } from "@/schemas/mcp";
@@ -39,7 +39,7 @@ async function listen(handler: (path: string, headers: IncomingHttpHeaders) => A
   return { port: (server.address() as AddressInfo).port, requests };
 }
 
-after(() => {
+afterAll(() => {
   for (const server of servers) server.close();
 });
 
@@ -117,7 +117,12 @@ test("credentials only follow redirects on the same site and never downgrade to 
   const carries = (call: Seen, auth: McpDocsAuth) => {
     const basic = Buffer.from(`${auth.name}:${auth.secret}`, "utf8").toString("base64");
     const text = `${call.url} ${JSON.stringify(call.headers)}`;
-    return text.includes(auth.secret) || text.includes(basic) || header(call, "authorization") !== undefined || header(call, "x-api-key") !== undefined;
+    return (
+      text.includes(auth.secret) ||
+      text.includes(basic) ||
+      header(call, "authorization") !== undefined ||
+      header(call, "x-api-key") !== undefined
+    );
   };
   for (const auth of auths) {
     const echoed = auth.type === "query" ? auth.secret : "public";
@@ -125,7 +130,8 @@ test("credentials only follow redirects on the same site and never downgrade to 
       const path = new URL(url).pathname;
       if (path === "/start") return new Response(null, { status: 302, headers: { location: "/same" } });
       if (path === "/same") return new Response(null, { status: 302, headers: { location: `https://cdn.example.net/other?key=${echoed}` } });
-      if (url.startsWith("https://cdn.example.net/other")) return new Response(null, { status: 302, headers: { location: "http://docs.example.com/plain" } });
+      if (url.startsWith("https://cdn.example.net/other"))
+        return new Response(null, { status: 302, headers: { location: "http://docs.example.com/plain" } });
       return new Response("done", { status: 200 });
     });
     await fetchDocs("https://docs.example.com/start", hops.fetchImpl, auth);
@@ -135,7 +141,9 @@ test("credentials only follow redirects on the same site and never downgrade to 
     for (const untrusted of [other!, plain!]) assert.equal(carries(untrusted, auth), false, auth.type);
   }
   const upgrade = recorder((url) =>
-    url.startsWith("http:") ? new Response(null, { status: 301, headers: { location: "https://wiki.internal.example/docs" } }) : new Response("ok"),
+    url.startsWith("http:")
+      ? new Response(null, { status: 301, headers: { location: "https://wiki.internal.example/docs" } })
+      : new Response("ok"),
   );
   await fetchDocs("http://wiki.internal.example/docs", upgrade.fetchImpl, { type: "bearer", name: "", secret: "tok" });
   assert.deepEqual(
@@ -147,7 +155,10 @@ test("credentials only follow redirects on the same site and never downgrade to 
 test("401 and 403 from the documentation server map to MCP_BUILDER_FETCH_AUTH", async () => {
   for (const status of [401, 403]) {
     const denied = recorder(() => new Response("nope", { status }));
-    await assert.rejects(fetchDocs("https://docs.example.com/a", denied.fetchImpl, { type: "bearer", name: "", secret: "bad" }), /MCP_BUILDER_FETCH_AUTH/);
+    await assert.rejects(
+      fetchDocs("https://docs.example.com/a", denied.fetchImpl, { type: "bearer", name: "", secret: "bad" }),
+      /MCP_BUILDER_FETCH_AUTH/,
+    );
   }
 });
 

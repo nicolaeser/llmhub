@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   cacheHitRate,
   chargebackParts,
@@ -34,8 +34,30 @@ const slice = (row: Partial<UsageSlice>): UsageSlice => ({
 });
 
 const rows = [
-  slice({ model: "a", teamId: "t1", orgId: "o1", keyId: "k1", userId: "u1", requests: 3, cost: 2, promptTokens: 10, completionTokens: 5, latencyMs: 30 }),
-  slice({ model: "a", teamId: "t1", orgId: "o1", memberId: "m1", keyId: "k2", requests: 1, cost: 3, promptTokens: 1, completionTokens: 1, latencyMs: 10 }),
+  slice({
+    model: "a",
+    teamId: "t1",
+    orgId: "o1",
+    keyId: "k1",
+    userId: "u1",
+    requests: 3,
+    cost: 2,
+    promptTokens: 10,
+    completionTokens: 5,
+    latencyMs: 30,
+  }),
+  slice({
+    model: "a",
+    teamId: "t1",
+    orgId: "o1",
+    memberId: "m1",
+    keyId: "k2",
+    requests: 1,
+    cost: 3,
+    promptTokens: 1,
+    completionTokens: 1,
+    latencyMs: 10,
+  }),
   slice({ model: "b", teamId: "t2", requests: 2, errors: 2, rateLimited: 1, latencyMs: 40 }),
 ];
 
@@ -61,7 +83,10 @@ test("chargeback rows keep the tenant path and skip non-billable slices", () => 
   const charge = chargebackRows(rows);
   assert.equal(charge.length, 2);
   assert.equal(charge[0]?.name, "o1/t1/-/m1/k2/-/a");
-  assert.equal(charge.reduce((n, row) => n + row.spend, 0), 5);
+  assert.equal(
+    charge.reduce((n, row) => n + row.spend, 0),
+    5,
+  );
   assert.deepEqual(chargebackParts(charge[0]?.name ?? ""), {
     orgId: "o1",
     teamId: "t1",

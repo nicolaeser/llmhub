@@ -82,9 +82,7 @@ export function dimsSchema(dims: number): string[] {
   return [
     `CREATE TABLE IF NOT EXISTS ${table} (chunk_id text PRIMARY KEY, store_id text NOT NULL, file_id text NOT NULL, position integer NOT NULL, embedding halfvec(${dims}) NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS ${table}_file ON ${table} (store_id, file_id)`,
-    ...(hnswIndexable(dims)
-      ? [`CREATE INDEX IF NOT EXISTS ${table}_hnsw ON ${table} USING hnsw (embedding halfvec_cosine_ops)`]
-      : []),
+    ...(hnswIndexable(dims) ? [`CREATE INDEX IF NOT EXISTS ${table}_hnsw ON ${table} USING hnsw (embedding halfvec_cosine_ops)`] : []),
     `INSERT INTO kb_dims (dims) VALUES (${dims}) ON CONFLICT DO NOTHING`,
   ];
 }
@@ -178,16 +176,14 @@ export const LEXICAL_SQL = [
   "UNION (SELECT chunk_id, score FROM scored WHERE chunk_id = ANY($7::text[]))",
 ].join(" ");
 
-export const FILE_STATES_SQL =
-  "SELECT file_id, dims, stamp, chunk_count, total_length FROM kb_files WHERE store_id = $1";
+export const FILE_STATES_SQL = "SELECT file_id, dims, stamp, chunk_count, total_length FROM kb_files WHERE store_id = $1";
 
 export const KEYED_FILE_STATES_SQL =
   "SELECT f.store_id, f.file_id, f.dims, f.stamp, f.chunk_count, f.total_length, f.updated_at FROM kb_files f JOIN unnest($1::text[], $2::text[]) AS k(store_id, file_id) ON f.store_id = k.store_id AND f.file_id = k.file_id";
 
 export const TABLE_CHUNKS_SQL = "SELECT coalesce(sum(chunk_count), 0)::bigint AS chunks FROM kb_files WHERE dims = $1";
 
-export const LEXICAL_IDS_SQL =
-  "SELECT file_id, chunk_id FROM kb_lexical WHERE store_id = $1 AND file_id = ANY($2::text[])";
+export const LEXICAL_IDS_SQL = "SELECT file_id, chunk_id FROM kb_lexical WHERE store_id = $1 AND file_id = ANY($2::text[])";
 
 export const CONFIRM_FILES_SQL =
   "UPDATE kb_files f SET stamp = k.stamp, updated_at = now() FROM unnest($2::text[], $3::bigint[], $4::integer[]) AS k(file_id, stamp, chunk_count) WHERE f.store_id = $1 AND f.file_id = k.file_id AND f.chunk_count = k.chunk_count RETURNING f.file_id";
@@ -197,8 +193,7 @@ export const STORE_DIMS_SQL = "SELECT dims FROM kb_dims ORDER BY dims";
 export const EXTENSION_VERSION_SQL = "SELECT extversion FROM pg_extension WHERE extname = 'vector'";
 export const CONFIRMED_CHUNKS_SQL = "SELECT coalesce(sum(chunk_count), 0)::bigint AS chunks FROM kb_files WHERE stamp > 0";
 export const META_READ_SQL = "SELECT value FROM kb_meta WHERE key = $1";
-export const META_WRITE_SQL =
-  "INSERT INTO kb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
+export const META_WRITE_SQL = "INSERT INTO kb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
 
 export const ORPHAN_PAGE_SQL =
   "SELECT store_id, file_id, stamp, updated_at FROM kb_files WHERE (store_id, file_id) > ($1, $2) ORDER BY store_id, file_id LIMIT $3";
@@ -206,7 +201,6 @@ export const ORPHAN_PAGE_SQL =
 export const UNCONFIRMED_FILES_SQL = "SELECT store_id, file_id FROM kb_files WHERE stamp = 0 ORDER BY updated_at LIMIT $1";
 
 export const DIRTY_PREFIX = "dirty_store:";
-export const MARK_DIRTY_SQL =
-  "INSERT INTO kb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
+export const MARK_DIRTY_SQL = "INSERT INTO kb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
 export const DIRTY_STORES_SQL = "SELECT key, value FROM kb_meta WHERE key LIKE $1 ORDER BY value LIMIT $2";
 export const CLEAR_DIRTY_SQL = "DELETE FROM kb_meta WHERE key = $1 AND value = $2";

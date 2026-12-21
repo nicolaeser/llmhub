@@ -2,7 +2,8 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import test, { after, before, beforeEach } from "node:test";
+import { test, afterAll, beforeAll, beforeEach } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { CHARGEBACK_COLUMNS, chargebackRows, chargebackTable, summarizeUsage, usageDays } from "@/lib/usage/usage-stats";
 import { toCsv } from "@/lib/export/csv";
 import { lastCompletedPeriod, nextReportAt, reportCadence } from "@/lib/reports/period";
@@ -81,13 +82,13 @@ const smtpServer = createServer((socket) => {
   });
 });
 
-before(async () => {
+beforeAll(async () => {
   smtpServer.listen(0, "127.0.0.1");
   await once(smtpServer, "listening");
   process.env.SMTP_URL = `smtp://127.0.0.1:${(smtpServer.address() as AddressInfo).port}`;
 });
 
-after(() => {
+afterAll(() => {
   smtpServer.close();
 });
 
@@ -229,7 +230,7 @@ test("chargeback CSV names tenants and keeps its header when there is no usage",
   assert.equal(toCsv([]), "");
 });
 
-test("the maintenance sweep delivers due usage reports", async (t) => {
+test("the maintenance sweep delivers due usage reports", async () => {
   const { runMaintenanceSweep } = await import("@/worker/jobs");
   report("due");
   report("sent", { lastPeriod: PERIOD });
@@ -240,18 +241,18 @@ test("the maintenance sweep delivers due usage reports", async (t) => {
   assert.equal(smtp.sessions, 1);
   assert.deepEqual(smtp.recipients, ["RCPT TO:<finance@example.com>"]);
   const due = reports.get("due")!;
-  assert.deepEqual(
-    [due.lastPeriod, due.lastSentAt, due.lastError, due.claimedUntil],
-    [PERIOD, NOW, "", null],
-  );
+  assert.deepEqual([due.lastPeriod, due.lastSentAt, due.lastError, due.claimedUntil], [PERIOD, NOW, "", null]);
 
   reportQueryFailure = new Error("report query failed");
-  const logged = t.mock.method(console, "error", () => {});
+  const logged = spyDuringTest(console, "error").mockImplementation(() => {});
   assert.equal((await runMaintenanceSweep(NOW)).reports, 0);
   const failures = logged.mock.calls
-    .map((call) => JSON.parse(String(call.arguments[0])))
+    .map((call) => JSON.parse(String(call[0])))
     .filter((line) => line.event === "worker.job_failed" && line.job === "usage_reports");
-  assert.deepEqual(failures.map((line) => line.err), ["report query failed"]);
+  assert.deepEqual(
+    failures.map((line) => line.err),
+    ["report query failed"],
+  );
 });
 
 test("report delivery claims a row before sending so parallel sweeps cannot send twice", async () => {
@@ -301,23 +302,23 @@ test("report delivery claims a row before sending so parallel sweeps cannot send
   recordedDb.reset();
   writes.length = 0;
   assert.equal(await runUsageReports(NOW), 0);
-  assert.deepEqual(writes.map((write) => write.count), [0]);
+  assert.deepEqual(
+    writes.map((write) => write.count),
+    [0],
+  );
   assert.deepEqual(reportCalls("first"), []);
   assert.equal(smtp.sessions, 1);
 });
 
-test("a failed report delivery records the mail error code and waits an hour before retrying", async (t) => {
+test("a failed report delivery records the mail error code and waits an hour before retrying", async () => {
   const { runUsageReports } = await import("@/lib/reports/usage-report");
-  const logged = t.mock.method(console, "log", () => {});
+  const logged = spyDuringTest(console, "log").mockImplementation(() => {});
   report("due");
   smtp.reject = "554 5.7.1 relay denied";
   assert.equal(await runUsageReports(NOW), 0);
   assert.equal(smtp.sessions, 1);
   const due = reports.get("due")!;
-  assert.deepEqual(
-    [due.lastPeriod, due.lastError, due.claimedUntil],
-    ["", "SMTP_554", new Date(NOW.getTime() + RETRY_MS)],
-  );
+  assert.deepEqual([due.lastPeriod, due.lastError, due.claimedUntil], ["", "SMTP_554", new Date(NOW.getTime() + RETRY_MS)]);
 
   assert.equal(await runUsageReports(new Date(NOW.getTime() + RETRY_MS / 2)), 0);
   assert.equal(smtp.sessions, 1);
@@ -328,7 +329,7 @@ test("a failed report delivery records the mail error code and waits an hour bef
   assert.equal(await runUsageReports(NOW), 0);
   assert.equal(reports.get("broken")!.lastError, "MAIL_FAILED");
   assert.deepEqual(
-    logged.mock.calls.map((call) => JSON.parse(String(call.arguments[0]))).map((line) => [line.event, line.reportId, line.err]),
+    logged.mock.calls.map((call) => JSON.parse(String(call[0]))).map((line) => [line.event, line.reportId, line.err]),
     [
       ["report.send_failed", "due", "SMTP_554"],
       ["report.send_failed", "broken", "MAIL_FAILED"],

@@ -69,9 +69,7 @@ export async function savePersonalMcpCredential(raw: unknown) {
   const authHeader = validatedHeader(input.authType, input.authHeader, row);
   const target = await personalInstanceTarget(row.id, input.instanceId, company);
   const owned = { serverId: row.id, userId: session.user.id, instanceKey: target.instanceKey };
-  const previous = await db.orm.public.McpUserCredential.where(owned)
-    .select("id", "authType", "authSecret")
-    .first();
+  const previous = await db.orm.public.McpUserCredential.where(owned).select("id", "authType", "authSecret").first();
   if (previous?.authType === "oauth") {
     await revokeAndForget({ serverId: row.id, credentialId: previous.id }, row.internal);
   }
@@ -86,9 +84,7 @@ export async function savePersonalMcpCredential(raw: unknown) {
       await tx.orm.public.McpUserCredential.where(owned).updateAndCount(settings);
     }
   });
-  const saved = await db.orm.public.McpUserCredential.where(owned)
-    .select("id", "enabled", "authType", "authHeader", "authSecret")
-    .first();
+  const saved = await db.orm.public.McpUserCredential.where(owned).select("id", "enabled", "authType", "authHeader", "authSecret").first();
   if (saved) forgetUpstreamCredential(row.id, saved.id);
   await writeAudit({
     actor: session.user.id,
@@ -154,9 +150,7 @@ export async function saveMemberMcpCredential(raw: unknown) {
   const authHeader = validatedHeader(input.authType, input.authHeader, row);
   const target = await personalInstanceTarget(row.id, input.instanceId, member.orgId);
   const owned = { serverId: row.id, memberId: member.id, instanceKey: target.instanceKey };
-  const previous = await db.orm.public.McpUserCredential.where(owned)
-    .select("id", "authType", "authSecret")
-    .first();
+  const previous = await db.orm.public.McpUserCredential.where(owned).select("id", "authType", "authSecret").first();
   if (previous?.authType === "oauth") {
     await revokeAndForget({ serverId: row.id, credentialId: previous.id }, row.internal);
   }
@@ -171,9 +165,7 @@ export async function saveMemberMcpCredential(raw: unknown) {
       await tx.orm.public.McpUserCredential.where(owned).updateAndCount(settings);
     }
   });
-  const saved = await db.orm.public.McpUserCredential.where(owned)
-    .select("id")
-    .first();
+  const saved = await db.orm.public.McpUserCredential.where(owned).select("id").first();
   if (saved) forgetUpstreamCredential(row.id, saved.id);
   await writeAudit({
     actor: session.user.id,

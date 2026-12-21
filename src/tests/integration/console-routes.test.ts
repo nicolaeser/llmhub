@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, test } from "node:test";
+import { test, afterAll, afterEach, beforeEach } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
@@ -13,7 +13,7 @@ import { closeDatabase, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const ORIGIN = new URL(env.NEXT_PUBLIC_APP_URL).origin;
 const realFetch = globalThis.fetch;

@@ -56,9 +56,7 @@ export async function catalogInputs() {
       models: (discovered.get(provider.id) ?? []).map((model) => ({ id: model.id, name: model.name })),
     })),
     groups,
-    routes: deployments.flatMap((dep) =>
-      dep.providerId ? [{ providerId: dep.providerId, model: dep.model, groupAlias: dep.groupAlias }] : [],
-    ),
+    routes: deployments.flatMap((dep) => (dep.providerId ? [{ providerId: dep.providerId, model: dep.model, groupAlias: dep.groupAlias }] : [])),
     stored,
   });
   return { providers, groups, stored, discovered, plan };
@@ -128,7 +126,5 @@ export async function reconcile(): Promise<void> {
 
 export async function catalogTargets(providerId: string): Promise<Map<string, CatalogEntryPlan>> {
   const { plan } = await catalogInputs();
-  return new Map(
-    plan.entries.filter((entry) => entry.providerId === providerId).map((entry) => [entry.upstreamId, entry]),
-  );
+  return new Map(plan.entries.filter((entry) => entry.providerId === providerId).map((entry) => [entry.upstreamId, entry]));
 }

@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import {
-  chatToCompletion,
-  completionPrompts,
-  CompletionStreamEncoder,
-  completionToChat,
-} from "@/lib/gateway/protocols/completions";
+import { test } from "bun:test";
+import { chatToCompletion, completionPrompts, CompletionStreamEncoder, completionToChat } from "@/lib/gateway/protocols/completions";
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";
 import { pipeChatStream } from "@/lib/gateway/protocols/chat-stream";
 import { completionsRequestSchema } from "@/schemas/completions";
@@ -112,10 +107,7 @@ test("chat SSE stream converts to legacy completion chunks", async () => {
     .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
     .join("")
     .concat("data: [DONE]\n\n");
-  const res = pipeChatStream(
-    new Response(sse),
-    new CompletionStreamEncoder({ id: "cmpl-9", created: 5, model: "gpt-alias", echo: "Say: " }),
-  );
+  const res = pipeChatStream(new Response(sse), new CompletionStreamEncoder({ id: "cmpl-9", created: 5, model: "gpt-alias", echo: "Say: " }));
   const lines = dataLines(await res.text());
   assert.equal(lines.at(-1), "[DONE]");
   assert.equal(lines.filter((line) => line === "[DONE]").length, 1);

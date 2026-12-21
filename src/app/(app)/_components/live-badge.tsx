@@ -35,9 +35,7 @@ export default function LiveBadge() {
   const pulsing = health === "live" || health === "updating" || health === "restarting";
   const run = health === "updating" && live?.updater && updaterActive(live.updater) ? live.updater : null;
   const percent = run ? phasePercent(run) : null;
-  const shown = run
-    ? t("live.phase", { state: run.state, known: String(percent !== null), percent: (percent ?? 0) / 100 })
-    : label;
+  const shown = run ? t("live.phase", { state: run.state, known: String(percent !== null), percent: (percent ?? 0) / 100 }) : label;
 
   return (
     <>
@@ -48,9 +46,7 @@ export default function LiveBadge() {
         <Button size="sm" variant="ghost" aria-label={t("live.open", { status: label })} className="min-w-0">
           <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
             {pulsing ? (
-              <span
-                className={`absolute inline-flex h-full w-full rounded-full opacity-60 motion-safe:animate-ping ${DOT_COLORS[health]}`}
-              />
+              <span className={`absolute inline-flex h-full w-full rounded-full opacity-60 motion-safe:animate-ping ${DOT_COLORS[health]}`} />
             ) : null}
             <span className={`relative inline-flex h-2 w-2 rounded-full ${DOT_COLORS[health]}`} />
           </span>
@@ -66,9 +62,7 @@ export default function LiveBadge() {
               </Fact>
               {served ? <Fact label={t("live.started")}>{format.relativeTime(new Date(served.startedAt), now)}</Fact> : null}
             </ul>
-            {health === "restarting" || health === "updating" ? (
-              <p className="text-xs text-muted">{t("live.draining")}</p>
-            ) : null}
+            {health === "restarting" || health === "updating" ? <p className="text-xs text-muted">{t("live.draining")}</p> : null}
             {live?.canRead && build ? (
               <>
                 <Separator />

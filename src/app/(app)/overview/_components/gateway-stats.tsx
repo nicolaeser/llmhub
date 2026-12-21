@@ -13,13 +13,7 @@ type Stat = {
   tone: Tone;
 };
 
-const GRIDS = [
-  "",
-  "grid-cols-1",
-  "grid-cols-2",
-  "grid-cols-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2",
-  "grid-cols-2 lg:grid-cols-4",
-];
+const GRIDS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2", "grid-cols-2 lg:grid-cols-4"];
 
 export default function GatewayStats({ data }: { data: OverviewPage }) {
   const t = useTranslations("Overview.stats");
@@ -75,7 +69,9 @@ export default function GatewayStats({ data }: { data: OverviewPage }) {
   if (!stats.length) return null;
   return (
     <div className={`grid gap-3 *:row-span-3 *:grid *:grid-rows-subgrid ${GRIDS[stats.length]}`}>
-      {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
+      {stats.map((stat) => (
+        <StatCard key={stat.label} {...stat} />
+      ))}
     </div>
   );
 }

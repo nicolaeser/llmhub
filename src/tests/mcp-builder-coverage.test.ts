@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   BATCH_OPERATIONS,
   MAX_OPERATION_ATTEMPTS,
@@ -51,7 +51,10 @@ function reply(body: unknown): ReturnType<McpBuilderComplete> {
 }
 
 function toolOf(entry: Listed): JsonMap {
-  const name = `${entry.method.toLowerCase()}_${entry.path.replace(/[{}]/g, "").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}`;
+  const name = `${entry.method.toLowerCase()}_${entry.path
+    .replace(/[{}]/g, "")
+    .replace(/[^a-z0-9]+/gi, "_")
+    .replace(/^_|_$/g, "")}`;
   return {
     operation: entry.id,
     name,

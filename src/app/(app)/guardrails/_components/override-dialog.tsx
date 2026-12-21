@@ -7,13 +7,7 @@ import StepDialog, { type DialogStep } from "@/components/console/step-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { SectionChip, SectionDetail, useSectionText, useSourceLabel } from "@/components/guardrails/policy-labels";
 import { guardrailsValid } from "@/lib/gateway/safety/guardrails";
-import {
-  effectivePolicies,
-  fullLayer,
-  INHERIT_ALL,
-  isInheritAll,
-  sectionSummaries,
-} from "@/lib/gateway/safety/policy-layers";
+import { effectivePolicies, fullLayer, INHERIT_ALL, isInheritAll, sectionSummaries } from "@/lib/gateway/safety/policy-layers";
 import { isActionFail } from "@/lib/http/action-result";
 import { POLICY_SECTIONS } from "@/schemas/guardrails";
 import type { PolicyLayer, PolicyOverrideView, PolicyRef, PolicySection, PolicyTarget } from "@/types/guardrails";
@@ -62,9 +56,7 @@ export default function OverrideDialog({
     return firstRef(available);
   });
   const [layer, setLayer] = useState<PolicyLayer>(() =>
-    editing
-      ? { pii: editing.pii, injection: editing.injection, secrets: editing.secrets, rules: editing.rules }
-      : INHERIT_ALL,
+    editing ? { pii: editing.pii, injection: editing.injection, secrets: editing.secrets, rules: editing.rules } : INHERIT_ALL,
   );
   const [pending, start] = useTransition();
   const sourceLabel = useSourceLabel((source) => findTarget(book, source)?.alias);
@@ -116,11 +108,7 @@ export default function OverrideDialog({
         <div className="space-y-4">
           <PiiBehaviorFields value={pii} onChange={change} isDisabled={pending} />
           <MoreSettings title={t("entitiesSummary", { count: pii.entities.length })}>
-            <PiiEntityPicker
-              value={pii.entities}
-              onChange={(entities) => change({ ...pii, entities })}
-              isDisabled={pending}
-            />
+            <PiiEntityPicker value={pii.entities} onChange={(entities) => change({ ...pii, entities })} isDisabled={pending} />
           </MoreSettings>
           <MoreSettings title={t("detectionSummary", { detector: pii.detector })}>
             <PiiDetectionFields value={pii} onChange={change} isDisabled={pending} />
@@ -139,21 +127,11 @@ export default function OverrideDialog({
     }
     if (section === "secrets" && layer.secrets) {
       return (
-        <SecretsFields
-          value={layer.secrets}
-          onChange={(next) => setLayer((current) => ({ ...current, secrets: next }))}
-          isDisabled={pending}
-        />
+        <SecretsFields value={layer.secrets} onChange={(next) => setLayer((current) => ({ ...current, secrets: next }))} isDisabled={pending} />
       );
     }
     if (section === "rules" && layer.rules) {
-      return (
-        <OverrideRules
-          rules={layer.rules}
-          onChange={(rules) => setLayer((current) => ({ ...current, rules }))}
-          isDisabled={pending}
-        />
-      );
+      return <OverrideRules rules={layer.rules} onChange={(rules) => setLayer((current) => ({ ...current, rules }))} isDisabled={pending} />;
     }
     return null;
   }
@@ -168,11 +146,7 @@ export default function OverrideDialog({
       content: (
         <div className="space-y-5">
           <Card variant="secondary" className="gap-3">
-            <Switch
-              isSelected={custom}
-              onChange={(next) => toggle(section, next)}
-              isDisabled={pending || !target}
-            >
+            <Switch isSelected={custom} onChange={(next) => toggle(section, next)} isDisabled={pending || !target}>
               <Switch.Content>
                 <Switch.Control>
                   <Switch.Thumb />
@@ -211,9 +185,7 @@ export default function OverrideDialog({
               ) : null}
             </dd>
             {own ? null : (
-              <dd className="text-xs break-words text-muted">
-                {t("dialog.from", { source: sourceLabel(inherited.sources[section]) })}
-              </dd>
+              <dd className="text-xs break-words text-muted">{t("dialog.from", { source: sourceLabel(inherited.sources[section]) })}</dd>
             )}
           </Card>
         );
@@ -245,9 +217,7 @@ export default function OverrideDialog({
                     {t("scopeLabel", { scope: editing.target.scope })}
                   </Chip>
                   <span className="text-sm font-medium break-words text-foreground">{editing.target.alias}</span>
-                  {editing.target.path.length ? (
-                    <span className="text-xs break-words text-muted">{editing.target.path.join(" › ")}</span>
-                  ) : null}
+                  {editing.target.path.length ? <span className="text-xs break-words text-muted">{editing.target.path.join(" › ")}</span> : null}
                 </div>
               ) : (
                 <PolicyTargetPicker targets={available} value={ref} onChange={pickTarget} isDisabled={pending} />

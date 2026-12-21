@@ -148,13 +148,7 @@ function CompanyEditor({
               onChange={setStorage}
               isDisabled={pending}
             />
-            <LimitField
-              label={t("userLimit")}
-              hint={t("userLimitHint")}
-              value={perUser}
-              onChange={setPerUser}
-              isDisabled={pending}
-            />
+            <LimitField label={t("userLimit")} hint={t("userLimitHint")} value={perUser} onChange={setPerUser} isDisabled={pending} />
           </div>
           <Alert status={restrict ? "accent" : "default"}>
             <Alert.Content className="space-y-3">
@@ -197,13 +191,7 @@ function CompanyEditor({
   );
 }
 
-function GlobalSettings({
-  view,
-  onSaved,
-}: {
-  view: KnowledgeAccessView;
-  onSaved: (settings: KnowledgeSettings) => void;
-}) {
+function GlobalSettings({ view, onSaved }: { view: KnowledgeAccessView; onSaved: (settings: KnowledgeSettings) => void }) {
   const t = useTranslations("Knowledge.access");
   const showError = useErrorToast();
   const [mode, setMode] = useState<KnowledgeAccessMode>(view.settings.access);
@@ -250,20 +238,8 @@ function GlobalSettings({
         />
         <div className="grid gap-4 sm:grid-cols-3">
           <LimitField label={t("totalLimit")} hint={t("limitEmpty")} value={total} onChange={setTotal} isDisabled={pending} />
-          <LimitField
-            label={t("defaultCompanyLimit")}
-            hint={t("limitEmpty")}
-            value={company}
-            onChange={setCompany}
-            isDisabled={pending}
-          />
-          <LimitField
-            label={t("defaultStoreLimit")}
-            hint={t("limitEmpty")}
-            value={store}
-            onChange={setStore}
-            isDisabled={pending}
-          />
+          <LimitField label={t("defaultCompanyLimit")} hint={t("limitEmpty")} value={company} onChange={setCompany} isDisabled={pending} />
+          <LimitField label={t("defaultStoreLimit")} hint={t("limitEmpty")} value={store} onChange={setStore} isDisabled={pending} />
         </div>
       </Card.Content>
       <Card.Footer className="justify-end">
@@ -352,9 +328,7 @@ export default function AccessDialog({
                         setView({
                           ...view,
                           settings,
-                          policies: view.policies.map((row) =>
-                            row.configured ? row : { ...row, enabled: settings.access === "all" },
-                          ),
+                          policies: view.policies.map((row) => (row.configured ? row : { ...row, enabled: settings.access === "all" })),
                         });
                         onSettings(settings);
                       }}

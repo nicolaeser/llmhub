@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import type { Principal, RequestTrace } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { Deployment } from "@/types/routing";
@@ -128,10 +128,7 @@ test("label keys are lowercased, dashes become underscores, and odd keys are ref
   assert.equal(labelKey("a".repeat(41)), null);
   assert.deepEqual(labelKeyList(["Env", "env", "feature", "bad key"]), { keys: ["env", "feature"], invalid: ["bad key"] });
   assert.throws(() => cleanLabelKeys(["ok", "not ok"]), /LABEL_KEY_INVALID/);
-  assert.throws(
-    () => cleanLabelKeys(Array.from({ length: MAX_LABEL_KEYS + 1 }, (_, index) => `key_${index}`)),
-    /LABEL_KEYS_LIMIT/,
-  );
+  assert.throws(() => cleanLabelKeys(Array.from({ length: MAX_LABEL_KEYS + 1 }, (_, index) => `key_${index}`)), /LABEL_KEYS_LIMIT/);
 });
 
 test("label values are trimmed, cleared of control characters, and cut at the length limit", async () => {
@@ -295,7 +292,10 @@ test("unlabelled requests read no allowlist, and company keys are cached until f
   await call({ metadata: { feature: "a" } });
   await call({ metadata: { feature: "b" } });
   assert.equal(labelReads().length, 1);
-  assert.deepEqual(labelUpserts().map((row) => row.value), ["a", "b"]);
+  assert.deepEqual(
+    labelUpserts().map((row) => row.value),
+    ["a", "b"],
+  );
 
   orgs.set(orgId, { ...orgs.get(orgId), labelKeys: [] });
   forgetCompanyLabelKeys(orgId);

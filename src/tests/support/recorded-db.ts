@@ -189,7 +189,11 @@ function record(model: string, method: string, args: unknown[], steps: DbStep[])
   recordedDb.calls.push(call);
   const handler = recordedDb.handlers[model]?.[call.method] ?? recordedDb.base[model]?.[call.method];
   const result = Promise.resolve().then(() => (handler ? handler(call) : emptyResult(call)));
-  return call.method === "all" || call.method === "updateAll" || call.method === "deleteAll" || call.method === "createAll" || call.method === "groupBy"
+  return call.method === "all" ||
+    call.method === "updateAll" ||
+    call.method === "deleteAll" ||
+    call.method === "createAll" ||
+    call.method === "groupBy"
     ? rowsResult(result)
     : result;
 }
@@ -248,7 +252,9 @@ const namespace = (factory: (name: string) => unknown) =>
 const client: Record<string, unknown> = {
   orm: { public: namespace((model) => collection(model)) },
   sql: { public: namespace((table) => builder(table)) },
-  raw: { sql: (strings: TemplateStringsArray, ...values: unknown[]) => builder("$raw", [{ method: "sql", args: [strings.join("?"), ...values] }]) },
+  raw: {
+    sql: (strings: TemplateStringsArray, ...values: unknown[]) => builder("$raw", [{ method: "sql", args: [strings.join("?"), ...values] }]),
+  },
   query: (plan: unknown) => rowsResult(runPlan("query", plan)),
   execute: (plan: unknown) => runPlan("execute", plan),
   transaction: async (work: (tx: unknown) => Promise<unknown>, options?: unknown) => {

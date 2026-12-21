@@ -54,9 +54,7 @@ export default function KeySecretDialog({
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-foreground">{t("keyLabel")}</p>
                   <Card variant="secondary" className="flex-row flex-wrap items-center justify-between gap-3">
-                    <code className="min-w-0 flex-1 basis-60 font-mono text-sm break-all text-foreground">
-                      {secret?.value}
-                    </code>
+                    <code className="min-w-0 flex-1 basis-60 font-mono text-sm break-all text-foreground">{secret?.value}</code>
                     <CopyButton text={secret?.value ?? ""} label={t("copyKey")} variant="secondary" showLabel />
                   </Card>
                 </div>
@@ -83,11 +81,7 @@ export default function KeySecretDialog({
               </Modal.Body>
               <Modal.Footer className="flex-wrap gap-2">
                 {linkToDetail && secret ? (
-                  <Link
-                    href={`/keys/${secret.id}`}
-                    className="inline-flex items-center gap-1 text-sm font-medium text-accent"
-                    onClick={close}
-                  >
+                  <Link href={`/keys/${secret.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-accent" onClick={close}>
                     {t("open")}
                     <ArrowRight size={14} aria-hidden />
                   </Link>

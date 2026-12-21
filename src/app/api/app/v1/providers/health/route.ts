@@ -5,7 +5,6 @@ import { healthQuerySchema } from "@/schemas/app/providers";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_READ, platformOnly: true, query: healthQuerySchema },
-  ({ query }) => loadProviderHealth(query.minutes),
+export const GET = appRoute({ permission: PERMISSIONS.PROVIDERS_READ, platformOnly: true, query: healthQuerySchema }, ({ query }) =>
+  loadProviderHealth(query.minutes),
 );

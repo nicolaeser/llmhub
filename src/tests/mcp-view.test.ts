@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { ancestorRules, newRule } from "@/app/(app)/mcp/_components/access-view";
 import { accessOf, enabledTools, matchesFilter, matchesQuery, serverFilterOf } from "@/app/(app)/mcp/_components/server-view";
 import type { McpAssignmentView, McpRuleAccess, McpServerView, McpTargetOptions, McpToolSpec } from "@/types/mcp";

@@ -6,12 +6,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  serverExternalPackages: [
-    "@prisma/orm-postgres",
-    "@prisma/orm-family-sql",
-    "@prisma/orm-framework",
-    "@prisma/orm-target-postgres",
-  ],
+  serverExternalPackages: ["@prisma/orm-postgres", "@prisma/orm-family-sql", "@prisma/orm-framework", "@prisma/orm-target-postgres"],
   outputFileTracingIncludes: {
     "/internal-api/usage/export": ["./src/lib/export/fonts/*"],
     "/internal-api/logs/\\[id\\]/export": ["./src/lib/export/fonts/*"],
@@ -25,10 +20,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["localhost", "127.0.0.1"],
   redirects() {
     const moved: [string, string][] = [
-      ...["/structure", "/organizations", "/teams", "/projects", "/budgets"].map((source): [string, string] => [
-        source,
-        "/companies",
-      ]),
+      ...["/structure", "/organizations", "/teams", "/projects", "/budgets"].map((source): [string, string] => [source, "/companies"]),
       ["/subscriptions", "/providers?tab=subscriptions"],
       ["/provider-health", "/providers?tab=health"],
       ["/model-catalog", "/models"],
@@ -73,9 +65,7 @@ const nextConfig: NextConfig = {
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
-const sentryConfigured = Boolean(
-  process.env.SENTRY_DSN?.trim() || process.env.NEXT_PUBLIC_SENTRY_DSN?.trim(),
-);
+const sentryConfigured = Boolean(process.env.SENTRY_DSN?.trim() || process.env.NEXT_PUBLIC_SENTRY_DSN?.trim());
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim();
 
 export default sentryConfigured

@@ -1,14 +1,6 @@
 import type { IntegrationStatus } from "@/types/integrations";
 
-export type LifecycleEvent =
-  | "configure"
-  | "edit"
-  | "validate_ok"
-  | "validate_fail"
-  | "approve"
-  | "reject"
-  | "publish"
-  | "deprecate";
+export type LifecycleEvent = "configure" | "edit" | "validate_ok" | "validate_fail" | "approve" | "reject" | "publish" | "deprecate";
 
 const EDITABLE = new Set<IntegrationStatus>(["draft", "configured", "validated", "reviewed"]);
 

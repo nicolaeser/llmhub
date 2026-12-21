@@ -85,11 +85,7 @@ function matchesPath(item: Pick<NavItem, "href">, pathname: string): boolean {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function canSee(
-  permissions: readonly Permission[],
-  item: Pick<NavItem, "permission" | "scope">,
-  scope: ScopeKind = "platform",
-) {
+export function canSee(permissions: readonly Permission[], item: Pick<NavItem, "permission" | "scope">, scope: ScopeKind = "platform") {
   return sectionVisible(permissions, item, scope);
 }
 

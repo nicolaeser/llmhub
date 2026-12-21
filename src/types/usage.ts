@@ -111,17 +111,7 @@ export type UsageSummary = {
 
 export type UsageTab = "overview" | "explorer" | "markups";
 
-export type ExplorerDimension =
-  | "model"
-  | "org"
-  | "team"
-  | "project"
-  | "member"
-  | "key"
-  | "user"
-  | "provider"
-  | "endpoint"
-  | "agent";
+export type ExplorerDimension = "model" | "org" | "team" | "project" | "member" | "key" | "user" | "provider" | "endpoint" | "agent";
 
 export type ExplorerGroupBy = ExplorerDimension | `label:${string}`;
 

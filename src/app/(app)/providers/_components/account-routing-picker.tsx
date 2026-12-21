@@ -2,16 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Card, Chip, Description, Label, Radio, RadioGroup, Separator, Spinner, toast } from "@heroui/react";
-import {
-  Activity,
-  BatteryMedium,
-  Hourglass,
-  ListOrdered,
-  Network,
-  Repeat,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { Activity, BatteryMedium, Hourglass, ListOrdered, Network, Repeat, Sparkles, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { useErrorToast } from "@/components/console/use-error-toast";
@@ -80,9 +71,7 @@ export default function AccountRoutingPicker({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Label>{t("title")}</Label>
           <Description>{t("description")}</Description>
-          {accounts < 2 ? (
-            <p className="text-xs text-muted">{t("single", { method: t("method", { strategy: shown }) })}</p>
-          ) : null}
+          {accounts < 2 ? <p className="text-xs text-muted">{t("single", { method: t("method", { strategy: shown }) })}</p> : null}
         </div>
         {saving ? (
           <output aria-live="polite" aria-label={tCommon("loading")} className="text-accent">

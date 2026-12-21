@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { acquireLease, claimLease, releaseLease, renewLease } from "@/lib/jobs/lease";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const CONTENDERS = 8;
 const CATALOG_LOCK_KEY = "model_catalog_lock";
@@ -35,9 +35,7 @@ test("concurrent claims of a free lease leave exactly one holder whose token is 
   const key = uniqueName("lease");
   const now = Date.now();
   try {
-    const tokens = await Promise.all(
-      Array.from({ length: CONTENDERS }, (_, index) => acquireLease(key, 55_000, now + index)),
-    );
+    const tokens = await Promise.all(Array.from({ length: CONTENDERS }, (_, index) => acquireLease(key, 55_000, now + index)));
     const winners = held(tokens);
     assert.equal(winners.length, 1);
     assert.equal(await storedValue(key), winners[0]);
@@ -51,9 +49,7 @@ test("concurrent takeovers of an expired lease leave exactly one holder whose to
   const now = Date.now();
   try {
     await settings().create({ key, value: String(now - 1) });
-    const tokens = await Promise.all(
-      Array.from({ length: CONTENDERS }, (_, index) => acquireLease(key, 55_000, now + index)),
-    );
+    const tokens = await Promise.all(Array.from({ length: CONTENDERS }, (_, index) => acquireLease(key, 55_000, now + index)));
     const winners = held(tokens);
     assert.equal(winners.length, 1);
     assert.equal(await storedValue(key), winners[0]);
@@ -111,7 +107,10 @@ test("the model catalog lock admits one refresh at a time and is taken over once
     await releaseLock(takeover);
     assert.equal(await storedValue(CATALOG_LOCK_KEY), null);
   } finally {
-    await settings().where({ key: CATALOG_LOCK_KEY }).where((row) => row.value.in(taken)).deleteAndCount();
+    await settings()
+      .where({ key: CATALOG_LOCK_KEY })
+      .where((row) => row.value.in(taken))
+      .deleteAndCount();
     if (leftover) await settings().createAndCount([leftover], { onConflict: "skip" });
   }
 });

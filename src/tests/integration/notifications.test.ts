@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { publishNotifications } from "@/lib/notifications/publish";
@@ -20,7 +20,7 @@ import type { NotificationDraft, NotificationItem } from "@/types/notifications"
 const P = PERMISSIONS;
 const roleIds: string[] = [];
 
-after(async () => {
+afterAll(async () => {
   if (roleIds.length) await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
   await closeDatabase();
 });
@@ -72,10 +72,17 @@ test("recipients follow the subject's scope and the feed filters again with the 
       dedupeKey: `it-provider:${alias}`,
     });
 
-    const seen = async (token: string) => (await feed(token)).items.filter((item) => item.params.alias === alias || item.params.provider === "Fake upstream");
+    const seen = async (token: string) =>
+      (await feed(token)).items.filter((item) => item.params.alias === alias || item.params.provider === "Fake upstream");
     assert.deepEqual((await seen(team.platform.token)).map((item) => item.type).sort(), ["key_blocked", "provider_unhealthy"]);
-    assert.deepEqual((await seen(team.acmeAdmin.token)).map((item) => item.type), ["key_blocked"]);
-    assert.deepEqual((await seen(team.owner.token)).map((item) => item.type), ["key_blocked"]);
+    assert.deepEqual(
+      (await seen(team.acmeAdmin.token)).map((item) => item.type),
+      ["key_blocked"],
+    );
+    assert.deepEqual(
+      (await seen(team.owner.token)).map((item) => item.type),
+      ["key_blocked"],
+    );
     assert.deepEqual(await seen(team.globexAdmin.token), [], "another company never sees it");
     assert.deepEqual(await seen(team.bystander.token), []);
 
@@ -88,7 +95,11 @@ test("recipients follow the subject's scope and the feed filters again with the 
 
     const role = await db.orm.public.User.where({ id: team.platform.user.id }).select("roleId").firstOrThrow();
     await db.orm.public.Role.where({ id: role.roleId as string }).update({ permissions: [P.KEYS_READ, P.PROVIDERS_READ] });
-    assert.deepEqual((await seen(team.platform.token)).map((item) => item.type), ["provider_unhealthy"], "a removed permission hides the row");
+    assert.deepEqual(
+      (await seen(team.platform.token)).map((item) => item.type),
+      ["provider_unhealthy"],
+      "a removed permission hides the row",
+    );
     await db.orm.public.User.where({ id: team.acmeAdmin.user.id }).update({ orgId: team.globex.id });
     assert.deepEqual(await seen(team.acmeAdmin.token), [], "moving to another company hides the old company's rows");
   } finally {
@@ -126,7 +137,10 @@ test("a condition notifies once per transition, thresholds are per user, and pre
     });
     assert.equal(saved.status, 200);
     const categories = (saved.data as { categories: { id: string; inApp: boolean; push: boolean; available: boolean }[] }).categories;
-    assert.deepEqual(categories.find((entry) => entry.id === "security"), { id: "security", available: true, inApp: true, push: false });
+    assert.deepEqual(
+      categories.find((entry) => entry.id === "security"),
+      { id: "security", available: true, inApp: true, push: false },
+    );
     assert.equal(categories.find((entry) => entry.id === "limits")?.available, false);
     await publishNotifications(keyBlocked(key, "silenced"));
     assert.equal(
@@ -164,7 +178,10 @@ test("paging, polling, read, dismiss and the dismissed row still blocking its de
     assert.ok(first.head && first.next);
     assert.equal(first.items[0].params.alias, "page-4");
     const second = await feed(owner.token, `?limit=2&before=${first.next}`);
-    assert.deepEqual(second.items.map((item) => item.params.alias), ["page-2", "page-1"]);
+    assert.deepEqual(
+      second.items.map((item) => item.params.alias),
+      ["page-2", "page-1"],
+    );
     const empty = await feed(owner.token, `?after=${first.head}`);
     assert.deepEqual([empty.items.length, empty.more, empty.head], [0, false, first.head]);
     await publishNotifications({ ...keyBlocked(key, "page-5"), dedupeKey: `it-page:${key.id}:5` });
@@ -180,7 +197,10 @@ test("paging, polling, read, dismiss and the dismissed row still blocking its de
     const removed = await call(dismissRoute, { method: "DELETE", token: owner.token, params: { id: target.id } });
     assert.equal(removed.status, 204);
     assert.equal((await call(dismissRoute, { method: "DELETE", token: owner.token, params: { id: target.id } })).status, 404);
-    assert.equal((await feed(owner.token)).items.some((item) => item.id === target.id), false);
+    assert.equal(
+      (await feed(owner.token)).items.some((item) => item.id === target.id),
+      false,
+    );
     const kept = await db.orm.public.Notification.where({ id: target.id }).firstOrThrow();
     assert.ok(kept.dismissedAt && kept.readAt);
     assert.equal(kept.permission, null);

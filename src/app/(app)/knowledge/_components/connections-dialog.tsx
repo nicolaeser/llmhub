@@ -61,13 +61,25 @@ function GrantDetails({ connection }: { connection: KnowledgeConnectionView }) {
   const expires = grant.expiresAt ? new Date(grant.expiresAt) : null;
   const left = expires ? expires.getTime() - now.getTime() : Infinity;
   const state = left <= 0 ? "past" : left < EXPIRY_WARNING_MS ? "soon" : "valid";
-  const configured = Array.isArray(connection.config.scopes) ? connection.config.scopes.filter((scope): scope is string => typeof scope === "string") : [];
-  const scopesChanged = configured.length > 0 && grant.requested.length > 0 && !sameScopes(configured, grant.requested.filter((scope) => scope !== "offline_access"));
+  const configured = Array.isArray(connection.config.scopes)
+    ? connection.config.scopes.filter((scope): scope is string => typeof scope === "string")
+    : [];
+  const scopesChanged =
+    configured.length > 0 &&
+    grant.requested.length > 0 &&
+    !sameScopes(
+      configured,
+      grant.requested.filter((scope) => scope !== "offline_access"),
+    );
   return (
     <div className="space-y-1">
       {grant.at ? (
         <p className="text-xs break-words text-muted">
-          {t("connections.signedInBy", { named: grant.byName ? "yes" : "no", name: grant.byName, when: format.relativeTime(new Date(grant.at)) })}
+          {t("connections.signedInBy", {
+            named: grant.byName ? "yes" : "no",
+            name: grant.byName,
+            when: format.relativeTime(new Date(grant.at)),
+          })}
         </p>
       ) : null}
       {shown.length ? (
@@ -224,7 +236,10 @@ function ConnectionCard({
   return (
     <Card variant="secondary" className="gap-3">
       <div className="flex flex-wrap items-start gap-3">
-        <IconTile icon={PROVIDER_ICONS[connection.provider]} tone={connection.status === "error" ? "danger" : connection.status === "needs_auth" ? "warning" : "accent"} />
+        <IconTile
+          icon={PROVIDER_ICONS[connection.provider]}
+          tone={connection.status === "error" ? "danger" : connection.status === "needs_auth" ? "warning" : "accent"}
+        />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-medium break-words text-foreground">{connection.name}</p>
@@ -248,7 +263,12 @@ function ConnectionCard({
       {connection.sites.length ? <SitePicker connection={connection} onChange={onChange} /> : null}
       <div className="flex flex-wrap gap-2">
         {oauth ? (
-          <Button size="sm" variant={connection.status === "needs_auth" ? "primary" : "secondary"} onPress={() => signIn(connection.id)} isPending={signingIn}>
+          <Button
+            size="sm"
+            variant={connection.status === "needs_auth" ? "primary" : "secondary"}
+            onPress={() => signIn(connection.id)}
+            isPending={signingIn}
+          >
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : <Link2 size={14} aria-hidden />}
@@ -357,7 +377,9 @@ function DisconnectConfirm({
         showError(result.error);
         return;
       }
-      toast(t("connections.disconnected", { revocation: result.revocation }), { variant: result.revocation === "failed" ? "warning" : "success" });
+      toast(t("connections.disconnected", { revocation: result.revocation }), {
+        variant: result.revocation === "failed" ? "warning" : "success",
+      });
       onDone(result.connection);
     });
   }

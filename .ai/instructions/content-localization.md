@@ -25,4 +25,4 @@ Load when changing `lang/`, `src/i18n/`, or user-visible strings. Load [next-int
 
 ## Validation
 
-`npm run i18n:check`. Compare English and German key trees and exercise changed surfaces in both locales.
+`bun run i18n:check`. Compare English and German key trees and exercise changed surfaces in both locales.

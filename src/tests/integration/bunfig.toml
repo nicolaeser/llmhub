@@ -1,0 +1,5 @@
+env = false
+
+[test]
+root = "src/tests/integration"
+preload = ["./src/tests/register-server-only.mjs", "./src/tests/integration/support/register.mjs", "./src/tests/integration/setup.ts"]

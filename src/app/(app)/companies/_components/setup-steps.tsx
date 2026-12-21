@@ -6,9 +6,7 @@ import { useTranslations } from "next-intl";
 import type { SetupStep, StructurePayload } from "@/types/structure";
 
 export function setupDone(data: StructurePayload): Record<SetupStep, boolean> {
-  const capped = [...data.orgs, ...data.teams, ...data.projects, ...data.members].some(
-    (row) => row.budget.maxBudget > 0,
-  );
+  const capped = [...data.orgs, ...data.teams, ...data.projects, ...data.members].some((row) => row.budget.maxBudget > 0);
   return {
     org: data.orgs.length > 0,
     team: data.teams.length > 0,

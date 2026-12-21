@@ -42,12 +42,7 @@ export default function LabelKeysCard({
         <Card.Description>{t("hint")}</Card.Description>
       </Card.Header>
       <Card.Content>
-        <LabelKeysEditor
-          keys={keys}
-          inherited={inherited.filter((key) => !keys.includes(key))}
-          canManage={canManage}
-          onSave={save}
-        />
+        <LabelKeysEditor keys={keys} inherited={inherited.filter((key) => !keys.includes(key))} canManage={canManage} onSave={save} />
       </Card.Content>
     </Card>
   );

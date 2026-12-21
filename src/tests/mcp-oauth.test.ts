@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { pkceChallenge, seal } from "@/lib/crypto";
 import { McpError } from "@/lib/mcp/errors";
 import {
@@ -122,7 +122,9 @@ test("discovery follows the 401 challenge to the resource and authorization serv
     "POST https://mcp.test/mcp": () =>
       new Response(null, {
         status: 401,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp", scope="files:read"' },
+        headers: {
+          "WWW-Authenticate": 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp", scope="files:read"',
+        },
       }),
     "GET https://mcp.test/.well-known/oauth-protected-resource/mcp": () =>
       Response.json({ resource: "https://mcp.test/mcp", authorization_servers: ["https://auth.test/tenant"] }),
@@ -307,7 +309,12 @@ test("token requests authenticate the client and parse the grant", async () => {
   assert.equal(server.seen[1]!.headers.Authorization, undefined);
 
   await assert.rejects(
-    tokenRequest(server.fetch, "https://auth.test/token", { clientId: "c", clientSecret: "", authMethod: "none" }, { grant_type: "refresh_token" }),
+    tokenRequest(
+      server.fetch,
+      "https://auth.test/token",
+      { clientId: "c", clientSecret: "", authMethod: "none" },
+      { grant_type: "refresh_token" },
+    ),
     (err) => err instanceof McpError && err.code === "MCP_OAUTH_TOKEN" && err.detail === "invalid_grant",
   );
   await assert.rejects(

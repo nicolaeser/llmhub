@@ -13,15 +13,12 @@ function signedMessage(direction: SignedDirection, timestamp: string, body: stri
 }
 
 function mac(key: Buffer, direction: SignedDirection, timestamp: string, body: string): string {
-  return createHmac("sha256", key).update(signedMessage(direction, timestamp, body), "utf8").digest("hex");
+  return createHmac("sha256", key)
+    .update(signedMessage(direction, timestamp, body), "utf8")
+    .digest("hex");
 }
 
-export function signUpdaterBody(
-  key: Buffer,
-  body: string,
-  now: number,
-  direction: SignedDirection = "request",
-): string {
+export function signUpdaterBody(key: Buffer, body: string, now: number, direction: SignedDirection = "request"): string {
   const timestamp = String(Math.trunc(now));
   return `t=${timestamp},s=${mac(key, direction, timestamp, body)}`;
 }

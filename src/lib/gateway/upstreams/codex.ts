@@ -80,9 +80,7 @@ function codexText(body: JsonMap): JsonMap | null {
 }
 
 export function chatToCodex(body: JsonMap, isSignature: ReasoningSignatureCheck = isCodexSignature): JsonMap {
-  const messages = (Array.isArray(body.messages) ? body.messages : [])
-    .map(asRecord)
-    .filter((message): message is JsonMap => message !== null);
+  const messages = (Array.isArray(body.messages) ? body.messages : []).map(asRecord).filter((message): message is JsonMap => message !== null);
   const instructions = messages
     .filter((message) => INSTRUCTION_ROLES.has(asString(message.role)))
     .map((message) => stringifyContent(message.content).trim())
@@ -132,9 +130,7 @@ export function chatToCodex(body: JsonMap, isSignature: ReasoningSignatureCheck 
 
 export function codexModelFacts(model: JsonMap): ModelFacts {
   const facts: ModelFacts = {};
-  const tiers = Array.isArray(model.service_tiers)
-    ? model.service_tiers.map((tier) => asString(asRecord(tier)?.id)).filter(Boolean)
-    : null;
+  const tiers = Array.isArray(model.service_tiers) ? model.service_tiers.map((tier) => asString(asRecord(tier)?.id)).filter(Boolean) : null;
   const legacy = Array.isArray(model.additional_speed_tiers)
     ? asStringArray(model.additional_speed_tiers).includes(CODEX_LEGACY_FAST_TIER)
       ? [CODEX_FAST_TIER]

@@ -75,7 +75,10 @@ export function snakeName(value: string): string {
 }
 
 export function argName(raw: string, fallback = "value"): string {
-  const cleaned = raw.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   const named = /^[A-Za-z]/.test(cleaned) ? cleaned : cleaned ? `p_${cleaned}` : fallback;
   return named.slice(0, 64).replace(/_+$/, "");
 }
@@ -120,7 +123,10 @@ export function sanitizeExample(value: unknown, key = "", depth = 0): unknown {
   if (typeof value === "string") return safeExampleText(key, value);
   if (typeof value === "number" || typeof value === "boolean" || value === null) return key && secretName(key) ? undefined : value;
   if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_EXAMPLE_ITEMS).map((item) => sanitizeExample(item, key, depth + 1)).filter((item) => item !== undefined);
+    const items = value
+      .slice(0, MAX_EXAMPLE_ITEMS)
+      .map((item) => sanitizeExample(item, key, depth + 1))
+      .filter((item) => item !== undefined);
     return items;
   }
   const map = asMap(value);

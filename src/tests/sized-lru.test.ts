@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SizedLru } from "@/lib/utils/sized-lru";
 
 test("evicts the least recently used entries once the size budget is exceeded", () => {

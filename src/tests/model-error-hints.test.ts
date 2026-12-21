@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { test, afterEach } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { allowModel, modelChain } from "@/lib/gateway/access/gate";
 import { withDeployment } from "@/lib/gateway/dispatch/chat";
@@ -192,9 +192,7 @@ test("outsidePool keeps backward-compatible defaults and formats concrete hints 
 test("pool mismatch errors on HTTP routes include concrete resolution and routing hints", async () => {
   seedGroups();
 
-  const extraOnSub = await errorBody(
-    await subscriptionChat(gatewayRequest("/api/subscription/v1/chat/completions", chatBody("qwen-local"))),
-  );
+  const extraOnSub = await errorBody(await subscriptionChat(gatewayRequest("/api/subscription/v1/chat/completions", chatBody("qwen-local"))));
   assert.deepEqual(extraOnSub, {
     status: 404,
     code: "model_not_found",
@@ -240,18 +238,14 @@ test("pool mismatch errors on HTTP routes include concrete resolution and routin
     message: "model plan-extra -> plan-only has no API route; call plan-extra without api/ on /api/subscription/v1",
   });
 
-  const planOnApi = await errorBody(
-    await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("plan-only"))),
-  );
+  const planOnApi = await errorBody(await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("plan-only"))));
   assert.deepEqual(planOnApi, {
     status: 404,
     code: "model_not_found",
     message: "model plan-only is only served by subscriptions; call it through /api/subscription/v1",
   });
 
-  const planExtraOnApi = await errorBody(
-    await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("plan-extra"))),
-  );
+  const planExtraOnApi = await errorBody(await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("plan-extra"))));
   assert.deepEqual(planExtraOnApi, {
     status: 404,
     code: "model_not_found",
@@ -265,18 +259,14 @@ test("model access denials include canonical alias and extra-name or variant res
   seedGroups();
   gateway.key = virtualKeyRow({ models: ["plan-only"] });
 
-  const extraDenied = await errorBody(
-    await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("qwen-local"))),
-  );
+  const extraDenied = await errorBody(await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("qwen-local"))));
   assert.deepEqual(extraDenied, {
     status: 403,
     code: "model_access_denied",
     message: "model qwen-local -> qwen4-35b-a3b is not allowed for this key",
   });
 
-  const canonicalDenied = await errorBody(
-    await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("qwen4-35b-a3b"))),
-  );
+  const canonicalDenied = await errorBody(await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("qwen4-35b-a3b"))));
   assert.deepEqual(canonicalDenied, {
     status: 403,
     code: "model_access_denied",
@@ -301,9 +291,7 @@ test("model access denials include canonical alias and extra-name or variant res
     message: "model qwen4-35b-a3b is not allowed for this key",
   });
 
-  const variantDenied = await errorBody(
-    await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("gpt-5.5-fast"))),
-  );
+  const variantDenied = await errorBody(await apiChat(gatewayRequest("/api/v1/chat/completions", chatBody("gpt-5.5-fast"))));
   assert.deepEqual(variantDenied, {
     status: 403,
     code: "model_access_denied",
@@ -313,9 +301,7 @@ test("model access denials include canonical alias and extra-name or variant res
   assert.throws(
     () => allowModel(restrictedPrincipal(["plan-only"]), "qwen4-35b-a3b", "api/qwen-local\r\n"),
     (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 403 &&
-      err.message === "model qwen-local -> qwen4-35b-a3b is not allowed for this key",
+      err instanceof GateError && err.status === 403 && err.message === "model qwen-local -> qwen4-35b-a3b is not allowed for this key",
   );
 });
 
@@ -346,10 +332,7 @@ test("fallback denials and fallback pool mismatches do not blame the primary req
       modelChain(restrictedPrincipal(["gpt-5.5"], { requestedModel: "gpt-alias" }), "gpt-5.5", {
         fallbacks: ["plan-only"],
       }),
-    (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 403 &&
-      err.message === "fallback model plan-only is not allowed for this key",
+    (err: unknown) => err instanceof GateError && err.status === 403 && err.message === "fallback model plan-only is not allowed for this key",
   );
 
   const failing = async () => {
@@ -361,9 +344,7 @@ test("fallback denials and fallback pool mismatches do not blame the primary req
       principal: restrictedPrincipal([], { pool: "subscription", requestedModel: "plan-extra" }),
     }),
     (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 404 &&
-      err.message === "model qwen4-35b-a3b has no subscription route; use api/qwen4-35b-a3b",
+      err instanceof GateError && err.status === 404 && err.message === "model qwen4-35b-a3b has no subscription route; use api/qwen4-35b-a3b",
   );
 
   await assert.rejects(
@@ -392,10 +373,6 @@ test("internal-only models still return standard unknown model 404 without leaki
     [subscriptionChat, "/api/subscription/v1/chat/completions", "internal-extra"],
   ] as const) {
     const res = await errorBody(await surface(gatewayRequest(path, chatBody(model))));
-    assert.deepEqual(
-      res,
-      { status: 404, code: "model_not_found", message: "no deployment for model" },
-      `${path} ${model}`,
-    );
+    assert.deepEqual(res, { status: 404, code: "model_not_found", message: "no deployment for model" }, `${path} ${model}`);
   }
 });

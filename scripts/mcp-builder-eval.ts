@@ -85,7 +85,14 @@ function reviewOptions(complete: McpBuilderComplete | null): EvalReviewOptions |
 async function runCase(entry: EvalCase, complete: McpBuilderComplete | null, review: EvalReviewOptions | null): Promise<Row[]> {
   if (entry.kind === "spec") {
     const produced = importEvalSpecs(entry.sources, entry.address);
-    return [{ case: entry.name, mode: "import", score: scoreBuild(produced, entry.expected), note: `${produced.documents} document(s), ${produced.formats.join("+") || "none"}` }];
+    return [
+      {
+        case: entry.name,
+        mode: "import",
+        score: scoreBuild(produced, entry.expected),
+        note: `${produced.documents} document(s), ${produced.formats.join("+") || "none"}`,
+      },
+    ];
   }
   const pages = evalDocsPages(entry.sources);
   const inventory = evalInventory(pages, entry.address);
@@ -93,12 +100,21 @@ async function runCase(entry: EvalCase, complete: McpBuilderComplete | null, rev
     {
       case: entry.name,
       mode: "inventory",
-      score: scoreBuild(inventoryProduced(inventory, entry.expected.baseUrl ?? ""), { ...entry.expected, auth: undefined, operations: entry.expected.operations.map(({ method, path: route }) => ({ method, path: route })) }),
+      score: scoreBuild(inventoryProduced(inventory, entry.expected.baseUrl ?? ""), {
+        ...entry.expected,
+        auth: undefined,
+        operations: entry.expected.operations.map(({ method, path: route }) => ({ method, path: route })),
+      }),
       note: `${inventory.operations.length} operation(s) found without a model, operations only`,
     },
   ];
   if (!complete) {
-    rows.push({ case: entry.name, mode: "model", score: null, note: "skipped: set MCP_EVAL_BASE_URL and MCP_EVAL_MODEL (MCP_EVAL_API_KEY optional)" });
+    rows.push({
+      case: entry.name,
+      mode: "model",
+      score: null,
+      note: "skipped: set MCP_EVAL_BASE_URL and MCP_EVAL_MODEL (MCP_EVAL_API_KEY optional)",
+    });
     return rows;
   }
   try {
@@ -106,7 +122,12 @@ async function runCase(entry: EvalCase, complete: McpBuilderComplete | null, rev
     const reviewed = produced.review
       ? `, Jev passed ${produced.review.passed} fixed ${produced.review.fixed} unresolved ${produced.review.unresolved} unreviewed ${produced.review.unreviewed}, findings ${JSON.stringify(produced.review.categories)}`
       : ", Jev off";
-    rows.push({ case: entry.name, mode: "model", score: scoreBuild(produced, entry.expected), note: `${produced.tools.length} tool(s)${reviewed}` });
+    rows.push({
+      case: entry.name,
+      mode: "model",
+      score: scoreBuild(produced, entry.expected),
+      note: `${produced.tools.length} tool(s)${reviewed}`,
+    });
   } catch (err) {
     rows.push({ case: entry.name, mode: "model", score: null, note: `failed: ${err instanceof Error ? err.message : "error"}` });
   }
@@ -133,13 +154,15 @@ async function main(): Promise<void> {
     const label = `${row.case}:${row.mode}`;
     process.stdout.write(`${row.score ? scoreLine(label, row.score) : label.padEnd(18)}  ${row.note}\n`);
     if (verbose && row.score) {
-      for (const finding of row.score.findings) process.stdout.write(`    ${finding.category.padEnd(18)} ${finding.operation} ${finding.field}: ${finding.problem}\n`);
+      for (const finding of row.score.findings)
+        process.stdout.write(`    ${finding.category.padEnd(18)} ${finding.operation} ${finding.field}: ${finding.problem}\n`);
     }
   }
   const scored = rows.filter((row) => row.score);
   const mean = scored.reduce((sum, row) => sum + row.score!.score, 0) / Math.max(1, scored.length);
   const categories: Record<string, number> = {};
-  for (const row of scored) for (const [category, count] of Object.entries(row.score!.categories)) categories[category] = (categories[category] ?? 0) + (count ?? 0);
+  for (const row of scored)
+    for (const [category, count] of Object.entries(row.score!.categories)) categories[category] = (categories[category] ?? 0) + (count ?? 0);
   process.stdout.write(`\nmean score ${Math.round(mean * 1000) / 10}% over ${scored.length} run(s)\n`);
   if (Object.keys(categories).length) process.stdout.write(`findings by category ${JSON.stringify(categories)}\n`);
 }

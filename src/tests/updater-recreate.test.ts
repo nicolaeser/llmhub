@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createConfigFor, networkingFor } from "../../scripts/updater/container-config.mjs";
 import { recreateContainer, recoverLeftovers, replaceStoppedContainers, waitHealthy } from "../../scripts/updater/recreate.mjs";
 
 function harness(fail = "") {
-  const old = { Id: "old", Name: "/app", Image: "old-image", State: { Running: true, Status: "running", ExitCode: 0 }, Config: { StopTimeout: 330 }, HostConfig: {}, Mounts: [] };
+  const old = {
+    Id: "old",
+    Name: "/app",
+    Image: "old-image",
+    State: { Running: true, Status: "running", ExitCode: 0 },
+    Config: { StopTimeout: 330 },
+    HostConfig: {},
+    Mounts: [],
+  };
   const containers = new Map<string, typeof old>([[old.Id, structuredClone(old)]]);
   const calls: string[] = [];
   const docker = {
@@ -37,7 +45,12 @@ function harness(fail = "") {
     },
     logs: async () => "",
   };
-  const options = { imageRef: "app:latest", image: { Id: "new-image" }, onPhase: async () => {}, waitOptions: { pollMs: 1, settleMs: 0, healthyTimeoutMs: 5 } };
+  const options = {
+    imageRef: "app:latest",
+    image: { Id: "new-image" },
+    onPhase: async () => {},
+    waitOptions: { pollMs: 1, settleMs: 0, healthyTimeoutMs: 5 },
+  };
   return { old, containers, calls, docker, options };
 }
 
@@ -53,9 +66,15 @@ for (const failure of ["stop", "rename", "create"]) {
 
 test("phase reporting errors cannot prevent rollback", async () => {
   const h = harness("create");
-  await assert.rejects(recreateContainer(h.docker, h.old, { ...h.options, onPhase: async (phase: string) => {
-    if (phase === "rolling_back") throw new Error("report failed");
-  } }), /response lost/);
+  await assert.rejects(
+    recreateContainer(h.docker, h.old, {
+      ...h.options,
+      onPhase: async (phase: string) => {
+        if (phase === "rolling_back") throw new Error("report failed");
+      },
+    }),
+    /response lost/,
+  );
   assert.equal(h.containers.get("old")?.State.Running, true);
   assert.equal(h.containers.has("new"), false);
 });
@@ -76,7 +95,13 @@ test("an unresolved backup is preserved before any stop", async () => {
 });
 
 test("a created but never running container cannot pass the settle window", async () => {
-  await assert.rejects(waitHealthy({ inspectContainer: async () => ({ State: { Status: "created", Running: false } }) }, "new", { settleMs: 0, healthyTimeoutMs: 0 }), /did not start/);
+  await assert.rejects(
+    waitHealthy({ inspectContainer: async () => ({ State: { Status: "created", Running: false } }) }, "new", {
+      settleMs: 0,
+      healthyTimeoutMs: 0,
+    }),
+    /did not start/,
+  );
 });
 
 test("recovery validates a running replacement before deleting its backup", async () => {
@@ -154,7 +179,16 @@ test("failed recovery start keeps the backup discoverable for the next updater r
   const h = harness();
   h.containers.get("old")!.Name = "/app-llmhub-old";
   h.containers.get("old")!.State.Running = false;
-  await recoverLeftovers({ ...h.docker, start: async () => { throw new Error("port still occupied"); } }, "project=test", h.options.waitOptions);
+  await recoverLeftovers(
+    {
+      ...h.docker,
+      start: async () => {
+        throw new Error("port still occupied");
+      },
+    },
+    "project=test",
+    h.options.waitOptions,
+  );
   assert.equal(h.containers.get("old")?.Name, "/app-llmhub-old");
   await recoverLeftovers(h.docker, "project=test", h.options.waitOptions);
   assert.equal(h.containers.get("old")?.Name, "/app");
@@ -162,18 +196,39 @@ test("failed recovery start keeps the backup discoverable for the next updater r
 });
 
 test("a stopped container with stale healthy status is not accepted", async () => {
-  await assert.rejects(waitHealthy({ inspectContainer: async () => ({
-    Config: { Healthcheck: { Test: ["CMD", "health"] } },
-    State: { Status: "dead", Running: false, ExitCode: 1, Health: { Status: "healthy" } },
-  }) }, "new", { healthyTimeoutMs: 0 }), /exit code 1/);
+  await assert.rejects(
+    waitHealthy(
+      {
+        inspectContainer: async () => ({
+          Config: { Healthcheck: { Test: ["CMD", "health"] } },
+          State: { Status: "dead", Running: false, ExitCode: 1, Health: { Status: "healthy" } },
+        }),
+      },
+      "new",
+      { healthyTimeoutMs: 0 },
+    ),
+    /exit code 1/,
+  );
 });
 
 test("a failed stop that leaves the old container running cannot report a successful rollback", async () => {
   const h = harness();
-  await assert.rejects(recreateContainer({ ...h.docker, stop: async () => { throw new Error("stop timed out"); } }, h.old, {
-    ...h.options,
-    waitOptions: { ...h.options.waitOptions, timeoutMs: 0 },
-  }), (err: Error & { rolledBack?: boolean }) => err.rolledBack === false && /rollback did not complete/.test(err.message));
+  await assert.rejects(
+    recreateContainer(
+      {
+        ...h.docker,
+        stop: async () => {
+          throw new Error("stop timed out");
+        },
+      },
+      h.old,
+      {
+        ...h.options,
+        waitOptions: { ...h.options.waitOptions, timeoutMs: 0 },
+      },
+    ),
+    (err: Error & { rolledBack?: boolean }) => err.rolledBack === false && /rollback did not complete/.test(err.message),
+  );
   assert.equal(h.containers.get("old")?.State.Running, true);
   assert.ok(!h.calls.includes("start old"));
 });
@@ -182,19 +237,58 @@ test("fresh migration bypasses ordinary unhealthy and timeout failures", async (
   const now = new Date().toISOString();
   let reads = 0;
   const states: unknown[] = [];
-  await waitHealthy({
-    inspectContainer: async () => ({ State: { StartedAt: now, Running: true, Status: "running", Health: { Status: reads < 2 ? "unhealthy" : "healthy" } }, Config: { Healthcheck: { Test: ["CMD", "health"] } } }),
-    readFile: async () => JSON.stringify({ version: 1, bootId: "boot", state: ++reads < 3 ? "migrating" : "starting", schemaChanged: false,
-      bootStartedAt: now, heartbeatAt: now, migrationStartedAt: now }),
-  }, "new", { pollMs: 1, healthyTimeoutMs: 0, onStartup: async (status: { state: string }) => { states.push(status.state); } });
+  await waitHealthy(
+    {
+      inspectContainer: async () => ({
+        State: { StartedAt: now, Running: true, Status: "running", Health: { Status: reads < 2 ? "unhealthy" : "healthy" } },
+        Config: { Healthcheck: { Test: ["CMD", "health"] } },
+      }),
+      readFile: async () =>
+        JSON.stringify({
+          version: 1,
+          bootId: "boot",
+          state: ++reads < 3 ? "migrating" : "starting",
+          schemaChanged: false,
+          bootStartedAt: now,
+          heartbeatAt: now,
+          migrationStartedAt: now,
+        }),
+    },
+    "new",
+    {
+      pollMs: 1,
+      healthyTimeoutMs: 0,
+      onStartup: async (status: { state: string }) => {
+        states.push(status.state);
+      },
+    },
+  );
   assert.deepEqual(states, ["migrating", "migrating", "starting"]);
 });
 
 test("schema-changing startup failure requires manual recovery", async () => {
   const now = new Date().toISOString();
-  await assert.rejects(waitHealthy({
-    inspectContainer: async () => ({ State: { StartedAt: now, Running: true, Status: "running", Health: { Status: "unhealthy" } }, Config: { Healthcheck: { Test: ["CMD", "health"] } } }),
-    readFile: async () => JSON.stringify({ version: 1, bootId: "boot", state: "starting", schemaChanged: true,
-      bootStartedAt: now, heartbeatAt: now, migrationStartedAt: now }),
-  }, "new", { pollMs: 1, healthyTimeoutMs: 0 }), { manualRecovery: true });
+  await assert.rejects(
+    waitHealthy(
+      {
+        inspectContainer: async () => ({
+          State: { StartedAt: now, Running: true, Status: "running", Health: { Status: "unhealthy" } },
+          Config: { Healthcheck: { Test: ["CMD", "health"] } },
+        }),
+        readFile: async () =>
+          JSON.stringify({
+            version: 1,
+            bootId: "boot",
+            state: "starting",
+            schemaChanged: true,
+            bootStartedAt: now,
+            heartbeatAt: now,
+            migrationStartedAt: now,
+          }),
+      },
+      "new",
+      { pollMs: 1, healthyTimeoutMs: 0 },
+    ),
+    { manualRecovery: true },
+  );
 });

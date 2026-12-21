@@ -10,12 +10,7 @@ import { clientClosedError, GateError, isClientClosed } from "@/lib/gateway/erro
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import {
-  LIST_DOCUMENTS_TOOL,
-  LIST_KNOWLEDGE_BASES_TOOL,
-  READ_DOCUMENT_TOOL,
-  SEARCH_KNOWLEDGE_TOOL,
-} from "@/lib/mcp/knowledge-tool-names";
+import { LIST_DOCUMENTS_TOOL, LIST_KNOWLEDGE_BASES_TOOL, READ_DOCUMENT_TOOL, SEARCH_KNOWLEDGE_TOOL } from "@/lib/mcp/knowledge-tool-names";
 import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import { searchableStore } from "@/lib/rag/api";
 import { rankingOptions } from "@/lib/rag/rank";
@@ -47,7 +42,6 @@ export const MAX_PASSAGE_CHARS = 4_000;
 export const MAX_LISTED_KNOWLEDGE_BASES = 100;
 export const DEFAULT_READ_CHUNKS = 20;
 export const DEFAULT_LIST_DOCUMENTS = 50;
-
 
 const VECTOR_STORES_PATH = "/v1/vector_stores";
 const NOT_FOUND = "Knowledge base not found.";
@@ -218,8 +212,7 @@ function ownedBy(owner: VectorStoreOwner): StoreFilter {
 }
 
 function sharedIn(orgId: string): StoreFilter {
-  return (store, { fns }) =>
-    fns.and(store.orgId.eq(orgId), store.projectId.isNull(), store.memberId.isNull(), store.userId.isNull());
+  return (store, { fns }) => fns.and(store.orgId.eq(orgId), store.projectId.isNull(), store.memberId.isNull(), store.userId.isNull());
 }
 
 function principalStores(principal: Principal): StoreFilter | null {
@@ -342,7 +335,8 @@ async function searchKnowledge(ctx: KnowledgeContext): Promise<McpToolOutcome> {
   if (requested.length) {
     const found = new Set(stores.map((store) => store.id));
     const missing = requested.filter((id) => !found.has(id));
-    if (missing.length) return failure(`${NOT_FOUND} Unknown ids: ${missing.join(", ")}. Call ${LIST_KNOWLEDGE_BASES_TOOL} for the available ones.`);
+    if (missing.length)
+      return failure(`${NOT_FOUND} Unknown ids: ${missing.join(", ")}. Call ${LIST_KNOWLEDGE_BASES_TOOL} for the available ones.`);
   }
   if (!stores.length) return failure("No knowledge base is available to you through this server.");
   const queries = (args.queries ?? [args.query ?? ""]).filter(Boolean);
@@ -383,7 +377,10 @@ async function listKnowledgeBases(ctx: KnowledgeContext): Promise<McpToolOutcome
     };
   });
   const text = bases
-    .map((base) => `- ${base.name || base.id} (id ${base.id}, ${base.documents} documents, ${base.status})${base.description ? `: ${base.description}` : ""}`)
+    .map(
+      (base) =>
+        `- ${base.name || base.id} (id ${base.id}, ${base.documents} documents, ${base.status})${base.description ? `: ${base.description}` : ""}`,
+    )
     .join("\n");
   return success(text, { knowledge_bases: bases });
 }
@@ -460,7 +457,9 @@ async function listDocuments(ctx: KnowledgeContext): Promise<McpToolOutcome> {
     updated_at: row.updatedAt.toISOString(),
   }));
   const nextOffset = rows.length > limit ? offset + limit : null;
-  const lines = documents.map((doc) => `- ${clipped(doc.title, 200)} (document_id ${doc.id}, ${doc.status})${doc.source_url ? ` ${doc.source_url}` : ""}`);
+  const lines = documents.map(
+    (doc) => `- ${clipped(doc.title, 200)} (document_id ${doc.id}, ${doc.status})${doc.source_url ? ` ${doc.source_url}` : ""}`,
+  );
   const footer = nextOffset === null ? "" : `More documents follow: call ${LIST_DOCUMENTS_TOOL} again with offset ${nextOffset}.`;
   const text = documents.length ? [lines.join("\n"), footer].filter(Boolean).join("\n\n") : "No documents at this offset.";
   return success(text, { knowledge_base_id: store.id, documents, next_offset: nextOffset });
@@ -494,7 +493,8 @@ export async function callKnowledge(
     return await handler({ spec, args, caller, signal });
   } catch (err) {
     if (err instanceof ToolInputError) return failure(err.message);
-    if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError))) return failure(`${tool} stopped because the request ended or ran out of time.`);
+    if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError)))
+      return failure(`${tool} stopped because the request ended or ran out of time.`);
     if (err instanceof GateError) return { ...failure(`${tool} failed: ${err.message}`), cause: err };
     logger.warn("mcp.knowledge_failed", { tool, ...errorFields(err) });
     return failure(`${tool} failed.`);

@@ -13,14 +13,7 @@ import { requestLogLabels } from "@/lib/gateway/request-logs/request-log-detail"
 import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
 import { allOf, outsideConnect, requestLogWhere, type RowFilter } from "@/lib/gateway/request-logs/request-log-where";
 import { money } from "@/lib/utils/money";
-import type {
-  MediaCapture,
-  MediaChargeLine,
-  MediaModality,
-  MediaOperation,
-  MediaPriceSource,
-  MediaRoute,
-} from "@/types/media";
+import type { MediaCapture, MediaChargeLine, MediaModality, MediaOperation, MediaPriceSource, MediaRoute } from "@/types/media";
 import type { AuthenticatedSession } from "@/types/auth";
 
 export const MEDIA_USAGE_DAYS = [1, 7, 14, 30, 90] as const;
@@ -106,7 +99,15 @@ export function failedStatus(status: number): boolean {
 function storedPatterns(route: MediaRoute): { exact: string[]; like: string[] } {
   const stored = [`${API_PREFIX}${route.path}`, route.path];
   if (!route.path.includes("{")) return { exact: stored, like: [] };
-  return { exact: [], like: stored.map((path) => path.split(/\{[^}]+\}/).map(escapeLike).join("%")) };
+  return {
+    exact: [],
+    like: stored.map((path) =>
+      path
+        .split(/\{[^}]+\}/)
+        .map(escapeLike)
+        .join("%"),
+    ),
+  };
 }
 
 export function mediaRoutesOf(modality?: MediaModality): MediaRoute[] {
@@ -117,8 +118,7 @@ export function mediaEndpointFilter(routes: readonly MediaRoute[]): RowFilter<"R
   const patterns = routes.map(storedPatterns);
   const exact = [...new Set(patterns.flatMap((pattern) => pattern.exact))];
   const like = [...new Set(patterns.flatMap((pattern) => pattern.like))];
-  return (log, { fns }) =>
-    fns.or(...(exact.length ? [log.endpoint.in(exact)] : []), ...like.map((pattern) => log.endpoint.like(pattern)));
+  return (log, { fns }) => fns.or(...(exact.length ? [log.endpoint.in(exact)] : []), ...like.map((pattern) => log.endpoint.like(pattern)));
 }
 
 function mediaLogWhere(routes: readonly MediaRoute[], scope: ReturnType<typeof spendScope>, model = ""): RowFilter<"RequestLog"> {

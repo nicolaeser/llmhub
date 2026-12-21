@@ -1,7 +1,7 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 
 const AUDIO = new Uint8Array([73, 68, 51, 4, 0, 0, 1, 2, 3, 4]);

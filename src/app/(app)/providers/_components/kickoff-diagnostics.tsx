@@ -51,7 +51,7 @@ export default function KickoffDiagnostics({ id, canManage }: { id: string; canM
             reload();
           }}
         >
-          {({ isPending }) => isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={14} aria-hidden />}
+          {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={14} aria-hidden />)}
         </Button>
       </div>
       <LoadError state={state} />
@@ -90,7 +90,11 @@ export default function KickoffDiagnostics({ id, canManage }: { id: string; canM
               <p className="min-w-0 flex-1 basis-48 text-xs text-muted">{t("hint")}</p>
             </div>
           ) : null}
-          {result ? <p role="status" className="text-sm">{t("result", { result })}</p> : null}
+          {result ? (
+            <p role="status" className="text-sm">
+              {t("result", { result })}
+            </p>
+          ) : null}
         </>
       ) : null}
     </section>

@@ -13,9 +13,7 @@ type Shown = Exclude<AppConfirmation, { kind: "redirect" }>;
 
 export default function AppConfirmCard({ confirmation }: { confirmation: Shown }) {
   const t = useTranslations("AppConnect");
-  const [result, setResult] = useState<AppReturnResult | null>(
-    confirmation.kind === "return" ? confirmation.result : null,
-  );
+  const [result, setResult] = useState<AppReturnResult | null>(confirmation.kind === "return" ? confirmation.result : null);
   const [failed, setFailed] = useState(false);
   const [pending, start] = useTransition();
   const navigated = useRef(false);
@@ -45,10 +43,7 @@ export default function AppConfirmCard({ confirmation }: { confirmation: Shown }
 
   if (result) {
     return (
-      <AccountShell
-        title={heading(result.error ? "returnDeniedHeading" : "returnHeading")}
-        subtitle={t("returnSubtitle")}
-      >
+      <AccountShell title={heading(result.error ? "returnDeniedHeading" : "returnHeading")} subtitle={t("returnSubtitle")}>
         <div className="space-y-5">
           <Alert status={result.error ? "default" : "success"}>
             <Alert.Indicator />

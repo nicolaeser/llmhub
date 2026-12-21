@@ -16,8 +16,7 @@ export function reportCadence(value: string): ReportCadence {
 
 function periodFrom(cadence: ReportCadence, start: number): ReportPeriod {
   const first = new Date(start);
-  const end =
-    cadence === "weekly" ? start + 7 * DAY_MS : Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1);
+  const end = cadence === "weekly" ? start + 7 * DAY_MS : Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1);
   return {
     cadence,
     key: `${cadence}:${first.toISOString().slice(0, 10)}`,
@@ -35,10 +34,7 @@ function currentStart(cadence: ReportCadence, at: Date): number {
 
 export function lastCompletedPeriod(cadence: ReportCadence, now = new Date()): ReportPeriod {
   const current = new Date(currentStart(cadence, new Date(now.getTime() - REPORT_GRACE_MS)));
-  const start =
-    cadence === "weekly"
-      ? current.getTime() - 7 * DAY_MS
-      : Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1);
+  const start = cadence === "weekly" ? current.getTime() - 7 * DAY_MS : Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1);
   return periodFrom(cadence, start);
 }
 

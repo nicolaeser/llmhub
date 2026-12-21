@@ -130,11 +130,7 @@ export async function providersAdopted(q: Queryable = db): Promise<boolean> {
 
 type StoredLink = { providerId: string | null; issuer: string };
 
-export function linkedProvider(
-  link: StoredLink,
-  providers: readonly ProviderSettings[],
-  adoptedId: string | null,
-): ProviderSettings | null {
+export function linkedProvider(link: StoredLink, providers: readonly ProviderSettings[], adoptedId: string | null): ProviderSettings | null {
   if (link.providerId) return providers.find((provider) => provider.id === link.providerId) ?? null;
   const legacy = adoptedId ? providers.find((provider) => provider.id === adoptedId) : undefined;
   if (legacy) return legacy;
@@ -148,10 +144,7 @@ export async function storedLinkResolver(providers: readonly ProviderSettings[])
   return (link: StoredLink) => linkedProvider(link, providers, adoptedId);
 }
 
-export async function providerForStoredLink(
-  link: StoredLink,
-  providers: readonly ProviderSettings[],
-): Promise<ProviderSettings | null> {
+export async function providerForStoredLink(link: StoredLink, providers: readonly ProviderSettings[]): Promise<ProviderSettings | null> {
   return (await storedLinkResolver(providers))(link);
 }
 

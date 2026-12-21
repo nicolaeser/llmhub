@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { allowUnpaused } from "@/lib/gateway/access/gate";
 import { sessionPrincipal } from "@/lib/gateway/access/principal";
@@ -147,11 +147,23 @@ test("the longest pause wins and an open pause outlasts every timed one", () => 
     ]),
     { scope: "org", until: hoursFromNow(3) },
   );
-  assert.deepEqual(longestPause([{ scope: "key", until: hoursFromNow(5) }, { scope: "project", until: "" }]), {
-    scope: "project",
-    until: "",
-  });
-  assert.deepEqual(longestPause([{ scope: "key", until: "" }, { scope: "org", until: "" }]), { scope: "key", until: "" });
+  assert.deepEqual(
+    longestPause([
+      { scope: "key", until: hoursFromNow(5) },
+      { scope: "project", until: "" },
+    ]),
+    {
+      scope: "project",
+      until: "",
+    },
+  );
+  assert.deepEqual(
+    longestPause([
+      { scope: "key", until: "" },
+      { scope: "org", until: "" },
+    ]),
+    { scope: "key", until: "" },
+  );
   assert.equal(heldPause("org", { paused: true, pausedUntil: hoursFromNow(-1) }, NOW), null);
   assert.equal(heldPause("org", undefined, NOW), null);
   assert.deepEqual(rowPause("team", { paused: true, pausedUntil: null }, NOW), { scope: "team", until: "" });
@@ -199,19 +211,13 @@ test("the gate rejects keys whose person, project, department, or company is pau
   const later = new Date(Date.now() + 3 * HOUR_MS).toISOString();
   assert.equal(rejection(running), "");
   assert.equal(rejection({ ...running, scopePause: { scope: "org", until: "" } }), "this key's company is paused");
-  assert.equal(
-    rejection({ ...running, scopePause: { scope: "team", until } }),
-    `this key's department is paused until ${until}`,
-  );
+  assert.equal(rejection({ ...running, scopePause: { scope: "team", until } }), `this key's department is paused until ${until}`);
   assert.equal(rejection({ ...running, scopePause: { scope: "project", until } }), `this key's project is paused until ${until}`);
   assert.equal(rejection({ ...running, scopePause: { scope: "member", until: "" } }), "this key's person is paused");
   const ownOpen = principalOf({ paused: true, pausedUntil: null });
   assert.equal(rejection({ ...ownOpen, scopePause: { scope: "org", until: later } }), "this key is paused");
   const ownTimed = principalOf({ paused: true, pausedUntil: new Date(until) });
-  assert.equal(
-    rejection({ ...ownTimed, scopePause: { scope: "org", until: later } }),
-    `this key's company is paused until ${later}`,
-  );
+  assert.equal(rejection({ ...ownTimed, scopePause: { scope: "org", until: later } }), `this key's company is paused until ${later}`);
 });
 
 test("pause inputs for companies, departments, projects, and people take the same hours as keys", () => {

@@ -15,13 +15,13 @@ export const POST = managementRoute(PERMISSIONS.TENANCY_MANAGE, async ({ req }) 
   const body = await readBody(req, memberCreateSchema);
   const before = new Set((await loadStructure()).members.map((row) => row.id));
   const structure = await saveMember({
-      alias: body.name,
-      email: body.email,
-      orgId: body.org_id,
-      teamId: body.team_id ?? "",
-      blocked: body.blocked,
-      logContent: body.log_content,
-    });
+    alias: body.name,
+    email: body.email,
+    orgId: body.org_id,
+    teamId: body.team_id ?? "",
+    blocked: body.blocked,
+    logContent: body.log_content,
+  });
   const created = structure.members.find((row) => !before.has(row.id));
   if (!created) throw notFound("member");
   return respond(serializeMember(created, structure), 201);

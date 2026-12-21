@@ -18,14 +18,7 @@ import {
   showsAccountFields,
 } from "@/components/keys/key-fields";
 import { isActionFail } from "@/lib/http/action-result";
-import {
-  draftAccessValid,
-  draftBasicsValid,
-  draftNetworkValid,
-  draftOfKey,
-  draftScheduleValid,
-  keyFieldsOf,
-} from "@/lib/keys/draft";
+import { draftAccessValid, draftBasicsValid, draftNetworkValid, draftOfKey, draftScheduleValid, keyFieldsOf } from "@/lib/keys/draft";
 import type { KeyDraft, KeyOptions, KeySection, VirtualKeyView } from "@/types/keys";
 import { updateKeyAction } from "../../_action";
 

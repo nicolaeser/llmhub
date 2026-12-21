@@ -16,9 +16,7 @@ export function byAlias<T extends { alias: string }>(rows: T[], alias: string, w
   return row;
 }
 
-export function budgetHolders(
-  structure: StructurePayload,
-): { kind: BudgetKind; id: string; alias: string; budget: BudgetView }[] {
+export function budgetHolders(structure: StructurePayload): { kind: BudgetKind; id: string; alias: string; budget: BudgetView }[] {
   return [
     ...structure.orgs.map((row) => ({ kind: "org" as const, ...row })),
     ...structure.teams.map((row) => ({ kind: "team" as const, ...row })),

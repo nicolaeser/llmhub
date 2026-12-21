@@ -25,15 +25,7 @@ export type WidgetHandlers = {
   onIssued: (issued: EmbedWidgetIssued, widget: EmbedWidgetView) => void;
 };
 
-export default function WidgetActions({
-  widget,
-  name,
-  handlers,
-}: {
-  widget: EmbedWidgetView;
-  name: string;
-  handlers: WidgetHandlers;
-}) {
+export default function WidgetActions({ widget, name, handlers }: { widget: EmbedWidgetView; name: string; handlers: WidgetHandlers }) {
   const t = useTranslations("Embed.page");
   const tCommon = useTranslations("Common");
   const showError = useErrorToast();
@@ -107,12 +99,7 @@ export default function WidgetActions({
             {actions.map((action) => {
               const Icon = ICONS[action];
               return (
-                <Dropdown.Item
-                  key={action}
-                  id={action}
-                  textValue={label(action)}
-                  variant={action === "delete" ? "danger" : "default"}
-                >
+                <Dropdown.Item key={action} id={action} textValue={label(action)} variant={action === "delete" ? "danger" : "default"}>
                   <Icon size={14} aria-hidden />
                   {label(action)}
                 </Dropdown.Item>

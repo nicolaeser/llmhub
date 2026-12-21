@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { AuthError, inputErrorCode, parseAuthInput } from "@/lib/auth/errors";
 import {
   newPasswordSchema,
@@ -39,10 +39,22 @@ test("new passwords follow the shared password policy", () => {
 });
 
 test("password policy failures surface as dedicated error codes", () => {
-  assert.equal(codeOf(() => parseAuthInput(newPasswordSchema, "short1")), "WEAK_PASSWORD");
-  assert.equal(codeOf(() => parseAuthInput(newPasswordSchema, "password123")), "PASSWORD_GUESSABLE");
-  assert.equal(codeOf(() => parseAuthInput(passwordSignInSchema, {})), "VALIDATION");
-  assert.equal(codeOf(() => parseAuthInput(newPasswordSchema, "correct-horse-1")), null);
+  assert.equal(
+    codeOf(() => parseAuthInput(newPasswordSchema, "short1")),
+    "WEAK_PASSWORD",
+  );
+  assert.equal(
+    codeOf(() => parseAuthInput(newPasswordSchema, "password123")),
+    "PASSWORD_GUESSABLE",
+  );
+  assert.equal(
+    codeOf(() => parseAuthInput(passwordSignInSchema, {})),
+    "VALIDATION",
+  );
+  assert.equal(
+    codeOf(() => parseAuthInput(newPasswordSchema, "correct-horse-1")),
+    null,
+  );
   const weak = registerSchema.safeParse({ username: "ada", email: "ada@example.com", password: "short1" });
   assert.equal(weak.success, false);
   if (!weak.success) assert.equal(inputErrorCode(weak.error), "WEAK_PASSWORD");

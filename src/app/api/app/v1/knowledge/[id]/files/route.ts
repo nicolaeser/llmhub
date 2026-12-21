@@ -13,7 +13,6 @@ export const GET = appRoute({ permission: PERMISSIONS.KNOWLEDGE_READ, params: id
   return { documents: detail.documents, creators: detail.creators, truncated: detail.truncated, store };
 });
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: idParamsSchema, form: MAX_UPLOAD_BYTES },
-  ({ params, form }) => uploadKnowledgeFile(params.id, form ?? new FormData()),
+export const POST = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: idParamsSchema, form: MAX_UPLOAD_BYTES }, ({ params, form }) =>
+  uploadKnowledgeFile(params.id, form ?? new FormData()),
 );

@@ -30,10 +30,7 @@ export function policyChain(target: Pick<PolicyTarget, "scope" | "id" | "orgId" 
     { scope: "team", id: target.teamId },
     { scope: "org", id: target.orgId },
   ];
-  return [
-    { scope: target.scope, id: target.id },
-    ...parents.filter((ref) => ref.id && SPECIFICITY[ref.scope] > SPECIFICITY[target.scope]),
-  ];
+  return [{ scope: target.scope, id: target.id }, ...parents.filter((ref) => ref.id && SPECIFICITY[ref.scope] > SPECIFICITY[target.scope])];
 }
 
 export function isInheritAll(layer: PolicyLayer): boolean {

@@ -13,7 +13,7 @@ import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { seal } from "@/lib/crypto";
 import { defaultGuardrails } from "@/lib/gateway/safety/guardrails";
@@ -126,7 +126,14 @@ function anthropicEvent(type: string, payload: JsonMap): string {
 function sseEvents(text: string): JsonMap[] {
   return text
     .split("\n\n")
-    .map((block) => block.split("\n").find((line) => line.startsWith("data:"))?.slice(5).trim() ?? "")
+    .map(
+      (block) =>
+        block
+          .split("\n")
+          .find((line) => line.startsWith("data:"))
+          ?.slice(5)
+          .trim() ?? "",
+    )
     .filter((data) => data && data !== "[DONE]")
     .map((data) => JSON.parse(data) as JsonMap);
 }
@@ -227,10 +234,7 @@ test("chat bodies get the instruction at the end of the leading system message",
   assert.deepEqual(plain.messages, [{ role: "system", content: `Be brief.\n\n${INSTRUCTION}` }, user]);
 
   const parts = withChatPiiInstruction({ model: MODEL, messages: [{ role: "developer", content: [CACHED_RULES] }, user] });
-  assert.deepEqual(parts.messages, [
-    { role: "developer", content: [CACHED_RULES, { type: "text", text: `\n\n${INSTRUCTION}` }] },
-    user,
-  ]);
+  assert.deepEqual(parts.messages, [{ role: "developer", content: [CACHED_RULES, { type: "text", text: `\n\n${INSTRUCTION}` }] }, user]);
 
   const bare = withChatPiiInstruction({ model: MODEL, messages: [user, { role: "system", content: "Late note" }] });
   assert.deepEqual((bare.messages as JsonMap[])[0], { role: "system", content: INSTRUCTION });
@@ -426,7 +430,9 @@ test("streamed Responses restore placeholders split across chat chunks in text a
   const chunk = (delta: JsonMap, finish: string | null = null) =>
     `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
   const call = (args: string, start = false) => ({
-    tool_calls: [{ index: 0, ...(start ? { id: "call_1", type: "function" } : {}), function: { ...(start ? { name: "send" } : {}), arguments: args } }],
+    tool_calls: [
+      { index: 0, ...(start ? { id: "call_1", type: "function" } : {}), function: { ...(start ? { name: "send" } : {}), arguments: args } },
+    ],
   });
   gateway.reply = () =>
     sseResponse([

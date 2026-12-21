@@ -183,9 +183,7 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
                     <Alert status="accent">
                       <Alert.Indicator />
                       <Alert.Content>
-                        <Alert.Description>
-                          {canInstall ? t("installOnly") : canRead ? t("readOnly") : t("connectOnly")}
-                        </Alert.Description>
+                        <Alert.Description>{canInstall ? t("installOnly") : canRead ? t("readOnly") : t("connectOnly")}</Alert.Description>
                       </Alert.Content>
                     </Alert>
                   )}

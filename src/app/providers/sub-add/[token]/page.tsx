@@ -106,9 +106,7 @@ export default function SubAddPage({ params }: { params: Promise<{ token: string
     <div className="space-y-6">
       <div className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">{t("title")}</h1>
-        <p className="text-sm text-muted">
-          {t("intro", { named: offer.instance ? "true" : "false", instance: offer.instance })}
-        </p>
+        <p className="text-sm text-muted">{t("intro", { named: offer.instance ? "true" : "false", instance: offer.instance })}</p>
         <p className="text-sm break-words text-foreground">{t("label", { label: offer.label })}</p>
         <p className="text-xs text-muted">
           {t("limits", {
@@ -134,12 +132,7 @@ export default function SubAddPage({ params }: { params: Promise<{ token: string
 
       {adding && canAddMore ? (
         <>
-          <ShareNotice
-            instance={offer.instance}
-            manageable={offer.manageable}
-            accepted={accepted}
-            onAcceptedChange={setAccepted}
-          />
+          <ShareNotice instance={offer.instance} manageable={offer.manageable} accepted={accepted} onAcceptedChange={setAccepted} />
           <Card className="gap-5">
             <Card.Header>
               <Card.Title>{t("pickTitle")}</Card.Title>

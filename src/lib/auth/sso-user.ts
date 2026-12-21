@@ -6,12 +6,7 @@ import { suspendCredentials } from "@/lib/auth/credentials";
 import { sessionUserId } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
 import { emailDomainAllowed } from "@/lib/auth/oidc-presets";
-import {
-  applyDirectoryRole,
-  directoryOrgId,
-  directoryRoleId,
-  scimGroupValues,
-} from "@/lib/auth/directory-roles";
+import { applyDirectoryRole, directoryOrgId, directoryRoleId, scimGroupValues } from "@/lib/auth/directory-roles";
 import { securityEvent } from "@/lib/auth/security-events";
 import { refuseIfNoOperators } from "@/lib/bootstrap/operators";
 import { logger } from "@/lib/logging/logger";
@@ -68,7 +63,9 @@ async function matchUser(identity: OidcIdentity): Promise<{ user: SsoAccount | n
     : null;
   if (provisioned) return { user: provisioned, identityId: null };
   const byEmail = identity.email
-    ? await db.orm.public.User.where({ email: identity.email }).select(...USER_FIELDS).first()
+    ? await db.orm.public.User.where({ email: identity.email })
+        .select(...USER_FIELDS)
+        .first()
     : null;
   return { user: byEmail, identityId: null };
 }
@@ -143,9 +140,7 @@ async function linkSsoUser(identity: OidcIdentity, provider: ProviderSettings, i
 export async function sessionHeldBy(sessionCookie: string | undefined, identity: OidcIdentity): Promise<boolean> {
   const userId = await sessionUserId(sessionCookie);
   if (!userId) return false;
-  const link = await db.orm.public.UserIdentity.where({ issuer: identity.issuer, subject: identity.subject })
-    .select("userId")
-    .first();
+  const link = await db.orm.public.UserIdentity.where({ issuer: identity.issuer, subject: identity.subject }).select("userId").first();
   return link?.userId === userId;
 }
 

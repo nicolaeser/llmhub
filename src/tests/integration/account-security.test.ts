@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { test, afterAll, beforeEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { verifyPassword } from "@/lib/auth/password";
@@ -22,7 +22,7 @@ import { enrollTotp, givePassword, secondFactorFailures, totpCode, wrongTotpCode
 import { sessionOf, TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 beforeEach(() => setRequestHeaders({}));
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
@@ -60,10 +60,7 @@ test("an account without an authenticator sets one up from its session and gets 
 
     const abandoned = await startOwnTotpEnrollment(session);
     assert.deepEqual(await cancelOwnTotpEnrollment(session), { cancelled: true });
-    await assert.rejects(
-      confirmOwnTotpEnrollment(session, { code: await totpCode(abandoned.secret) }),
-      authError("TWO_FACTOR_CHANGED"),
-    );
+    await assert.rejects(confirmOwnTotpEnrollment(session, { code: await totpCode(abandoned.secret) }), authError("TWO_FACTOR_CHANGED"));
 
     const enrollment = await startOwnTotpEnrollment(session);
     await assert.rejects(
@@ -91,19 +88,13 @@ test("replacing the authenticator needs a step-up code and a code from the new s
     const { user, session, secret, current } = await signedInUser(data);
     await openSession(user.id);
 
-    await assert.rejects(
-      startTotpReplacement(session, { code: await wrongTotpCode(secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(startTotpReplacement(session, { code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
     assert.equal((await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow()).pendingSecret, null);
 
     const enrollment = await startTotpReplacement(session, { code: await totpCode(secret) });
     assert.notEqual(enrollment.secret, secret);
 
-    await assert.rejects(
-      confirmTotpReplacement(session, { code: await wrongTotpCode(enrollment.secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(confirmTotpReplacement(session, { code: await wrongTotpCode(enrollment.secret) }), authError("INVALID_SECOND_FACTOR"));
     assert.equal(await secondFactorFailures(user.id), 1);
 
     assert.deepEqual(await confirmTotpReplacement(session, { code: await totpCode(enrollment.secret) }), {
@@ -114,10 +105,7 @@ test("replacing the authenticator needs a step-up code and a code from the new s
     assert.equal(typeof stored.lastTimeStep, "number");
     const sessions = await db.orm.public.Session.where({ userId: user.id }).select("id").all();
     assert.deepEqual(sessions, [{ id: current.id }]);
-    await assert.rejects(
-      startTotpReplacement(session, { code: await totpCode(secret, 1) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(startTotpReplacement(session, { code: await totpCode(secret, 1) }), authError("INVALID_SECOND_FACTOR"));
   } finally {
     await data.cleanup();
   }
@@ -130,21 +118,12 @@ test("regenerating recovery codes needs a step-up code and invalidates the old c
     const before = await db.orm.public.RecoveryCode.where({ userId: user.id }).select("codeHash").all();
 
     await assert.rejects(regenerateRecoveryCodes(session, { code: "nope" }), authError("INVALID_SECOND_FACTOR"));
-    assert.deepEqual(
-      await db.orm.public.RecoveryCode.where({ userId: user.id }).select("codeHash").all(),
-      before,
-    );
+    assert.deepEqual(await db.orm.public.RecoveryCode.where({ userId: user.id }).select("codeHash").all(), before);
 
     const { recoveryCodes: fresh } = await regenerateRecoveryCodes(session, { code: await totpCode(secret) });
     assert.equal(fresh.length, recoveryCodes.length);
-    await assert.rejects(
-      regenerateRecoveryCodes(session, { code: recoveryCodes[0] }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
-    assert.equal(
-      (await regenerateRecoveryCodes(session, { code: fresh[0] })).recoveryCodes.length,
-      recoveryCodes.length,
-    );
+    await assert.rejects(regenerateRecoveryCodes(session, { code: recoveryCodes[0] }), authError("INVALID_SECOND_FACTOR"));
+    assert.equal((await regenerateRecoveryCodes(session, { code: fresh[0] })).recoveryCodes.length, recoveryCodes.length);
   } finally {
     await data.cleanup();
   }
@@ -162,16 +141,10 @@ test("adding or removing a passkey needs a step-up code", async () => {
       name: "laptop",
     });
 
-    await assert.rejects(
-      startPasskeyRegistration(session, { code: await wrongTotpCode(secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(startPasskeyRegistration(session, { code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
     assert.equal((await db.orm.public.AuthCeremony.where({ userId: user.id }).all()).length, 0);
 
-    await assert.rejects(
-      removeOwnPasskey(session, { id: passkey.id, code: await wrongTotpCode(secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(removeOwnPasskey(session, { id: passkey.id, code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
     assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).all()).length, 1);
 
     const options = await startPasskeyRegistration(session, { code: await totpCode(secret) });
@@ -201,20 +174,14 @@ test("changing the own password checks identifiers, is throttled, and signs out 
       changeOwnPassword(session, { currentPassword: password, newPassword: `${hexName}Kx7` }),
       authError("PASSWORD_GUESSABLE"),
     );
-    await assert.rejects(
-      changeOwnPassword(session, { currentPassword: password, newPassword: password }),
-      authError("PASSWORD_REUSED"),
-    );
+    await assert.rejects(changeOwnPassword(session, { currentPassword: password, newPassword: password }), authError("PASSWORD_REUSED"));
     const next = `Nx-${uniqueName("pw").slice(-12)}-4k`;
     assert.deepEqual(await changeOwnPassword(session, { currentPassword: password, newPassword: next }), {
       changed: true,
     });
     const updated = await db.orm.public.User.where({ id: user.id }).firstOrThrow();
     assert.equal(await verifyPassword(updated.password, next), true);
-    assert.deepEqual(
-      await db.orm.public.Session.where({ userId: user.id }).select("id").all(),
-      [{ id: current.id }],
-    );
+    assert.deepEqual(await db.orm.public.Session.where({ userId: user.id }).select("id").all(), [{ id: current.id }]);
 
     const stale = sessionOf(updated, { sessionId: current.id });
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -223,10 +190,7 @@ test("changing the own password checks identifiers, is throttled, and signs out 
         authError("PASSWORD_INCORRECT"),
       );
     }
-    await assert.rejects(
-      changeOwnPassword(stale, { currentPassword: next, newPassword: "Yy-5-9q8w7e6r" }),
-      authError("RATE_LIMITED"),
-    );
+    await assert.rejects(changeOwnPassword(stale, { currentPassword: next, newPassword: "Yy-5-9q8w7e6r" }), authError("RATE_LIMITED"));
   } finally {
     await data.cleanup();
   }

@@ -84,9 +84,7 @@ export const injectionPolicySchema = z.object({
 export const secretsPolicySchema = z.object({
   enabled: z.boolean(),
   action: z.enum(GUARDRAIL_ACTIONS),
-  entities: z
-    .array(z.string().refine((id) => SECRET_ENTITIES.includes(id)))
-    .max(SECRET_ENTITIES.length),
+  entities: z.array(z.string().refine((id) => SECRET_ENTITIES.includes(id))).max(SECRET_ENTITIES.length),
 });
 
 export const guardrailRulesSchema = z

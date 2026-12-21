@@ -250,9 +250,7 @@ export default function AuthFilesDialog({
             <Alert.Indicator />
             <Alert.Content>
               <Alert.Title>{t("summary", { outcome })}</Alert.Title>
-              <Alert.Description>
-                {t("counts", { created: count("created"), updated: count("updated"), failed })}
-              </Alert.Description>
+              <Alert.Description>{t("counts", { created: count("created"), updated: count("updated"), failed })}</Alert.Description>
             </Alert.Content>
           </Alert>
           {cleanup && count("created") + count("updated") > 0 ? (
@@ -454,22 +452,12 @@ export default function AuthFilesDialog({
               </>
             ) : (
               <>
-                <TextField
-                  fullWidth
-                  value={server.url}
-                  onChange={(url) => setServer((current) => ({ ...current, url }))}
-                  isDisabled={pending}
-                >
+                <TextField fullWidth value={server.url} onChange={(url) => setServer((current) => ({ ...current, url }))} isDisabled={pending}>
                   <Label>{t("serverUrl")}</Label>
                   <Input inputMode="url" autoComplete="off" placeholder="http://127.0.0.1:8317" />
                   <Description>{t("serverUrlHint")}</Description>
                 </TextField>
-                <TextField
-                  fullWidth
-                  value={server.key}
-                  onChange={(key) => setServer((current) => ({ ...current, key }))}
-                  isDisabled={pending}
-                >
+                <TextField fullWidth value={server.key} onChange={(key) => setServer((current) => ({ ...current, key }))} isDisabled={pending}>
                   <Label>{t("serverKey")}</Label>
                   <Input type="password" autoComplete="off" />
                   <Description>{t("serverKeyHint")}</Description>

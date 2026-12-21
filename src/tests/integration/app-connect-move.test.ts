@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { containsPattern } from "@/lib/db/like";
 import { PERMISSIONS as P } from "@/lib/auth/permissions";
@@ -30,7 +30,7 @@ import type { SignInSession } from "@/types/providers";
 const MODEL = "claude-it-move";
 let server: Server | null = null;
 
-after(async () => {
+afterAll(async () => {
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   await closeDatabase();
 });
@@ -110,7 +110,7 @@ test("a refused claim of a used invite notifies once per recorded refusal and th
     assert.equal(await refusals(reader.user.id, share.id), 2);
 
     const page = await call(connectGet, { token: reader.token });
-    const view = (page.data?.shares as ConnectShareView[]).find((row) => row.id === share.id);
+    const view = (page.data!.shares as ConnectShareView[]).find((row) => row.id === share.id);
     assert.deepEqual([view?.claimed, view?.refusedPeer, Boolean(view?.refusedAt)], [true, "hub-two", true]);
     const feed = await call(feedRoute, { token: reader.token });
     assert.match(JSON.stringify(feed.data), /hub-two tried to use the invite of/);
@@ -130,7 +130,9 @@ test("joining with an invite another hub already used answers CONNECT_INVITE_USE
   server = createServer((req, res) => {
     req.resume();
     res.writeHead(409, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "this invite was already used by another hub", type: "conflict", code: "invite_already_used" } }));
+    res.end(
+      JSON.stringify({ error: { message: "this invite was already used by another hub", type: "conflict", code: "invite_already_used" } }),
+    );
   });
   await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", () => resolve()));
   try {
@@ -222,7 +224,7 @@ test("a request served to a connected hub is not live, but the list, usage and t
     const usage = await call(usageGet, { token: viewer.token, search: `?days=1&keyId=${share.keyId}` });
     assert.equal((usage.data as { count?: number } | null)?.count, 1, "usage counts it");
     const page = await call(connectGet, { token: viewer.token });
-    const view = (page.data?.shares as ConnectShareView[]).find((row) => row.id === share.id);
+    const view = (page.data!.shares as ConnectShareView[]).find((row) => row.id === share.id);
     assert.equal(view?.usage.requests, 1, "the share stats count it");
   } finally {
     await purgeShareActivity([share.keyId, local.id]);
@@ -291,7 +293,10 @@ test("joining with privacy flags and toggling them through PUT /connect/links/{i
     });
     assert.equal(dropLogging.status, 200, JSON.stringify(dropLogging));
     const afterLogging = dropLogging.data?.link as ConnectLinkView;
-    assert.deepEqual([afterLogging.requireNoLogging, afterLogging.requireNoPii, afterLogging.held, afterLogging.holdReason], [false, true, true, "pii"]);
+    assert.deepEqual(
+      [afterLogging.requireNoLogging, afterLogging.requireNoPii, afterLogging.held, afterLogging.holdReason],
+      [false, true, true, "pii"],
+    );
 
     const dropPii = await call(linkLoggingRoute, {
       method: "PUT",

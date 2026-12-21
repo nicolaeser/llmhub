@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import { test } from "bun:test";
 import { seedDevelopment, validateSeedTarget } from "../../scripts/seed-dev.mjs";
 import { insertDevelopmentFixtures } from "../../scripts/seed-dev-fixtures.mjs";
 
@@ -15,10 +15,16 @@ const args = ["--reset-local=llmhub_dev"];
 
 test("seed-dev refuses production before any subprocess or database work", async () => {
   let calls = 0;
-  await assert.rejects(seedDevelopment({
-    env: { ...env, NODE_ENV: "production" }, args,
-    run: async () => { calls += 1; },
-  }), /production resets are forbidden/);
+  await assert.rejects(
+    seedDevelopment({
+      env: { ...env, NODE_ENV: "production" },
+      args,
+      run: async () => {
+        calls += 1;
+      },
+    }),
+    /production resets are forbidden/,
+  );
   assert.equal(calls, 0);
   const result = spawnSync(process.execPath, ["scripts/seed-dev.mjs", ...args], {
     cwd: root,
@@ -46,7 +52,9 @@ test("seed-dev rejects unsafe or ambiguous targets without starting work", async
     "invalid",
   ];
   let calls = 0;
-  const run = async () => { calls += 1; };
+  const run = async () => {
+    calls += 1;
+  };
   for (const DATABASE_URL of targets) {
     await assert.rejects(seedDevelopment({ env: { ...env, DATABASE_URL }, args, run }));
   }
@@ -64,32 +72,46 @@ test("seed-dev rejects unsafe or ambiguous targets without starting work", async
 
 test("seed-dev allows explicit local development targets", () => {
   for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
-    assert.equal(validateSeedTarget({ ...env, DATABASE_URL: `postgresql://example:example@${host}:5433/llmhub_dev?schema=public` }, args), "llmhub_dev");
+    assert.equal(
+      validateSeedTarget({ ...env, DATABASE_URL: `postgresql://example:example@${host}:5433/llmhub_dev?schema=public` }, args),
+      "llmhub_dev",
+    );
   }
 });
 
 test("seed-dev replays migration history, verifies it, then inserts fixtures with one frozen target", async () => {
   const calls: { command: string[]; target: string }[] = [];
   const source = { ...env };
-  await seedDevelopment({ env: source, args, run: async (command: string[], childEnv: typeof env) => {
-    calls.push({ command, target: childEnv.DATABASE_URL });
-    source.DATABASE_URL = "postgresql://remote/production";
-  } });
+  await seedDevelopment({
+    env: source,
+    args,
+    run: async (command: string[], childEnv: typeof env) => {
+      calls.push({ command, target: childEnv.DATABASE_URL });
+      source.DATABASE_URL = "postgresql://remote/production";
+    },
+  });
   assert.deepEqual(calls, [
     { command: ["scripts/seed-dev-reset.mjs", ...args], target: env.DATABASE_URL },
     { command: ["scripts/migrate-deploy.mjs"], target: env.DATABASE_URL },
     { command: ["node_modules/prisma/dist/prisma.js", "db", "verify", "--strict"], target: env.DATABASE_URL },
-    { command: ["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], target: env.DATABASE_URL },
+    { command: ["--conditions=react-server", "scripts/seed-dev-data.mjs", ...args], target: env.DATABASE_URL },
   ]);
 });
 
 test("seed-dev stops on a failed reset or migration verification", async () => {
   for (const failingStep of [1, 2, 3]) {
     let calls = 0;
-    await assert.rejects(seedDevelopment({ env, args, run: async () => {
-      calls += 1;
-      if (calls === failingStep) throw new Error("migration failed");
-    } }), /migration failed/);
+    await assert.rejects(
+      seedDevelopment({
+        env,
+        args,
+        run: async () => {
+          calls += 1;
+          if (calls === failingStep) throw new Error("migration failed");
+        },
+      }),
+      /migration failed/,
+    );
     assert.equal(calls, failingStep);
   }
 });
@@ -97,21 +119,30 @@ test("seed-dev stops on a failed reset or migration verification", async () => {
 test("development fixtures contain only related product data and never operators or credentials", async () => {
   const rows = new Map<string, Record<string, unknown>[]>();
   const allowed = new Set(["Organization", "Team", "Project", "Member"]);
-  const models = new Proxy({}, { get: (_target, model: string) => {
-    assert.ok(allowed.has(model), `unexpected fixture model ${model}`);
-    return { create: async (data: Record<string, unknown>) => {
-      const list = rows.get(model) ?? [];
-      const row = { ...data, id: `${model}-${list.length + 1}` };
-      list.push(row);
-      rows.set(model, list);
-      return row;
-    } };
-  } });
+  const models = new Proxy(
+    {},
+    {
+      get: (_target, model: string) => {
+        assert.ok(allowed.has(model), `unexpected fixture model ${model}`);
+        return {
+          create: async (data: Record<string, unknown>) => {
+            const list = rows.get(model) ?? [];
+            const row = { ...data, id: `${model}-${list.length + 1}` };
+            list.push(row);
+            rows.set(model, list);
+            return row;
+          },
+        };
+      },
+    },
+  );
   let transactions = 0;
-  await insertDevelopmentFixtures({ transaction: async (work: (client: object) => Promise<void>) => {
-    transactions += 1;
-    await work({ orm: { public: models } });
-  } });
+  await insertDevelopmentFixtures({
+    transaction: async (work: (client: object) => Promise<void>) => {
+      transactions += 1;
+      await work({ orm: { public: models } });
+    },
+  });
   assert.equal(transactions, 1);
   assert.equal(rows.get("Organization")?.length, 1);
   for (const model of ["Team", "Project", "Member"]) {
@@ -119,7 +150,10 @@ test("development fixtures contain only related product data and never operators
     for (const row of rows.get(model) ?? []) assert.equal(row.orgId, "Organization-1");
   }
   for (const model of ["Project", "Member"]) {
-    assert.deepEqual(rows.get(model)?.map((row) => row.teamId), ["Team-1", "Team-2"]);
+    assert.deepEqual(
+      rows.get(model)?.map((row) => row.teamId),
+      ["Team-1", "Team-2"],
+    );
   }
   for (const records of rows.values()) {
     for (const row of records) {
@@ -130,7 +164,7 @@ test("development fixtures contain only related product data and never operators
 });
 
 test("the fixture subprocess also refuses production before loading Prisma", () => {
-  const result = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], {
+  const result = spawnSync(process.execPath, ["--conditions=react-server", "scripts/seed-dev-data.mjs", ...args], {
     cwd: root,
     env: { ...process.env, NODE_ENV: "production", DATABASE_URL: "invalid", APP_SECRET: "" },
     encoding: "utf8",
@@ -156,11 +190,11 @@ test("the fixture subprocess loads the existing Prisma service with a database-f
       },
     };
   `;
-  const result = spawnSync(process.execPath, [
-    "--conditions=react-server", "--import", "tsx",
-    "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
-    "scripts/seed-dev-data.mjs", ...args,
-  ], { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" });
+  const result = spawnSync(
+    process.execPath,
+    ["--conditions=react-server", "--import", `data:text/javascript,${encodeURIComponent(preload)}`, "scripts/seed-dev-data.mjs", ...args],
+    { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" },
+  );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /fixtures-disconnected/);
 });

@@ -27,14 +27,23 @@ async function loadEntries(serverId: string): Promise<NarrowEntry[]> {
     : tokens.tokens.flatMap((token) => {
         const server = token.servers.find((item) => item.serverId === serverId);
         return server
-          ? [{ id: token.id, kind: "token" as const, name: token.name, owner: token.owner.label, access: server.access, subject: `${TOKEN_SUBJECT}:${token.id}` }]
+          ? [
+              {
+                id: token.id,
+                kind: "token" as const,
+                name: token.name,
+                owner: token.owner.label,
+                access: server.access,
+                subject: `${TOKEN_SUBJECT}:${token.id}`,
+              },
+            ]
           : [];
       });
   const fromApps: NarrowEntry[] = isActionFail(apps)
     ? []
     : apps.grants.flatMap((grant) => {
         const server = grant.servers.find((item) => item.id === serverId);
-        const access = server ? MCP_RULE_ACCESS.find((level) => level === server.access) ?? "inherit" : "inherit";
+        const access = server ? (MCP_RULE_ACCESS.find((level) => level === server.access) ?? "inherit") : "inherit";
         return server ? [{ id: grant.id, kind: "oauth" as const, name: grant.clientName, owner: grant.targetName, access, subject: null }] : [];
       });
   return [...fromTokens, ...fromApps];
@@ -57,7 +66,12 @@ export default function AccessNarrow({ entries, onCheck }: { entries: NarrowEntr
   const level = (entry: NarrowEntry) => <span className="text-sm">{t("tokenLevel", { access: entry.access })}</span>;
   const check = (entry: NarrowEntry) =>
     onCheck && entry.subject ? (
-      <Button size="sm" variant="tertiary" aria-label={t("narrow.checkLabel", { name: entry.name })} onPress={() => entry.subject && onCheck(entry.subject)}>
+      <Button
+        size="sm"
+        variant="tertiary"
+        aria-label={t("narrow.checkLabel", { name: entry.name })}
+        onPress={() => entry.subject && onCheck(entry.subject)}
+      >
         <SearchCheck size={14} aria-hidden />
         {t("narrow.check")}
       </Button>

@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
-export const POST = appRoute(
-  { permission: MANAGER, platformOnly: true, params: instanceParamsSchema, body: emptyBodySchema },
-  ({ params }) => refreshToolsFromInstance({ serverId: params.id, instanceId: params.instanceId }),
+export const POST = appRoute({ permission: MANAGER, platformOnly: true, params: instanceParamsSchema, body: emptyBodySchema }, ({ params }) =>
+  refreshToolsFromInstance({ serverId: params.id, instanceId: params.instanceId }),
 );

@@ -34,10 +34,7 @@ export function measureVideo(operation: MediaOperation, body: JsonMap, json: unk
   const fallback = spec?.defaults.seconds ?? 0;
   const seconds = answered || requested || fallback;
   const size = first([label(answer.size), label(body.size), label(spec?.defaults.size)], "");
-  const resolution = first(
-    [label(answer.resolution), label(body.resolution), resolutionOfSize(size), label(spec?.defaults.resolution)],
-    "",
-  );
+  const resolution = first([label(answer.resolution), label(body.resolution), resolutionOfSize(size), label(spec?.defaults.resolution)], "");
   const match: MediaRateMatch = { ...(size ? { size } : {}), ...(resolution ? { resolution } : {}) };
   const estimated = !answered && !requested;
   if (!seconds) return { operation, quantities: [{ unit: "request", quantity: 1 }], estimated: true };

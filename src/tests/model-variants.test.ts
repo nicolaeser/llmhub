@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { splitVariant, variantAlias, variantBody, variantsOf } from "@/lib/gateway/catalog/model-variants";
 import {
   applyProviderServiceMode,
@@ -127,10 +127,9 @@ test("ChatGPT accounts get the tier their catalog offers plus the Codex routing 
 test("Daybreak reaches only OpenAI and ChatGPT and picks the program the account offers", () => {
   const auto = { access_programs: { cyber: "daybreak" } };
   assert.deepEqual(applyProviderServiceMode("openai", auto).body.access_programs, { cyber: "daybreak_blue" });
-  assert.deepEqual(
-    applyProviderServiceMode("codex", auto, "", "m", { accessPrograms: ["standard", "daybreak_red"] }).body.access_programs,
-    { cyber: "daybreak_red" },
-  );
+  assert.deepEqual(applyProviderServiceMode("codex", auto, "", "m", { accessPrograms: ["standard", "daybreak_red"] }).body.access_programs, {
+    cyber: "daybreak_red",
+  });
   assert.deepEqual(
     applyProviderServiceMode("codex", auto, "", "m", { accessPrograms: ["daybreak_red", "daybreak_blue"] }).body.access_programs,
     { cyber: "daybreak_blue" },
@@ -154,10 +153,7 @@ test("mode support tells confirmed, unverified, and missing routes apart", () =>
   assert.equal(modeSupport({ kind: "codex", model: "m", facts: { serviceTiers: ["priority"] } }, "ultrafast"), "none");
   assert.equal(modeSupport({ kind: "codex", model: "m", facts: { serviceTiers: ["priority"] } }, "fast"), "confirmed");
   assert.equal(modeSupport({ kind: "codex", model: "m", facts: { accessPrograms: ["standard"] } }, "daybreak"), "none");
-  assert.equal(
-    modeSupport({ kind: "codex", model: "m", facts: { accessPrograms: ["daybreak_blue"] } }, "daybreak", "daybreak_red"),
-    "none",
-  );
+  assert.equal(modeSupport({ kind: "codex", model: "m", facts: { accessPrograms: ["daybreak_blue"] } }, "daybreak", "daybreak_red"), "none");
   assert.equal(modeSupport({ kind: "claude", model: "claude-opus-4-8" }, "fast"), "confirmed");
   assert.equal(modeSupport({ kind: "claude", model: "claude-sonnet-4-6" }, "fast"), "none");
   assert.equal(modeSupport({ kind: "claude", model: "claude-opus-4-8" }, "ultrafast"), "none");
@@ -207,10 +203,7 @@ test("ChatGPT catalogs report service tiers and access programs per model", () =
 });
 
 test("tiers and programs survive the Responses and ChatGPT conversions", () => {
-  const { body } = responsesToChat(
-    { model: "m", input: "hi", service_tier: "ultrafast", access_programs: { cyber: "daybreak_red" } },
-    [],
-  );
+  const { body } = responsesToChat({ model: "m", input: "hi", service_tier: "ultrafast", access_programs: { cyber: "daybreak_red" } }, []);
   assert.equal(body.service_tier, "ultrafast");
   assert.deepEqual(body.access_programs, { cyber: "daybreak_red" });
   const codex = chatToCodex({
@@ -287,7 +280,9 @@ test("a real model named like a variant wins over the variant", async () => {
   assert.equal(chatUpstream()?.model, FAST);
   assert.equal(chatUpstream()?.service_tier, undefined);
   const { GET } = await import("@/app/api/v1/models/route");
-  const list = (await (await GET(new Request("http://hub.local/api/v1/models", { headers: { authorization: "Bearer sk-hub-test" } }))).json()) as {
+  const list = (await (
+    await GET(new Request("http://hub.local/api/v1/models", { headers: { authorization: "Bearer sk-hub-test" } }))
+  ).json()) as {
     data: JsonMap[];
   };
   assert.equal(list.data.filter((model) => model.id === FAST).length, 1);
@@ -318,7 +313,10 @@ test("the models list shows variants a route can serve and retrieves them by id"
   const fast = list.data.find((model) => model.id === FAST);
   assert.equal(fast?.variant, "fast");
   assert.equal(fast?.display_name, `${MODEL} (Fast)`);
-  assert.equal(list.data.some((model) => model.id === `${MODEL}-ultrafast`), false);
+  assert.equal(
+    list.data.some((model) => model.id === `${MODEL}-ultrafast`),
+    false,
+  );
   const subscription = await import("@/app/api/subscription/v1/models/route");
   const viaApi = (await (await subscription.GET(new Request("http://hub.local/api/subscription/v1/models", { headers }))).json()) as {
     data: JsonMap[];

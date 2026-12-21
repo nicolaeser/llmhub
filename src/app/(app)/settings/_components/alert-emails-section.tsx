@@ -44,13 +44,7 @@ export default function AlertEmailsSection({
           </Alert.Content>
         </Alert>
       )}
-      <TextField
-        fullWidth
-        value={recipients}
-        onChange={onRecipientsChange}
-        isDisabled={isDisabled}
-        isInvalid={invalid.length > 0 || tooMany}
-      >
+      <TextField fullWidth value={recipients} onChange={onRecipientsChange} isDisabled={isDisabled} isInvalid={invalid.length > 0 || tooMany}>
         <Label>{t("recipients")}</Label>
         <TextArea rows={3} placeholder="ops@example.com" />
         <Description>{t("recipientsHint", { max: MAX_ALERT_EMAILS })}</Description>
@@ -60,12 +54,7 @@ export default function AlertEmailsSection({
             : t("recipientsTooMany", { max: MAX_ALERT_EMAILS })}
         </FieldError>
       </TextField>
-      <AlertEventsField
-        value={events}
-        onChange={onEventsChange}
-        isDisabled={isDisabled}
-        isInvalid={list.length > 0 && events.length === 0}
-      />
+      <AlertEventsField value={events} onChange={onEventsChange} isDisabled={isDisabled} isInvalid={list.length > 0 && events.length === 0} />
     </SettingSection>
   );
 }

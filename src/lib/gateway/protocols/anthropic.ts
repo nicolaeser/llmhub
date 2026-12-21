@@ -7,16 +7,7 @@ import type { JsonMap } from "@/types/gateway";
 const DEFAULT_MAX_TOKENS = 4096;
 const MODERN_MAX_TOKENS = 32_000;
 const MODERN_MIN_VERSION = 4;
-const COUNT_TOKENS_KEYS = [
-  "model",
-  "messages",
-  "system",
-  "tools",
-  "tool_choice",
-  "thinking",
-  "output_config",
-  "cache_control",
-];
+const COUNT_TOKENS_KEYS = ["model", "messages", "system", "tools", "tool_choice", "thinking", "output_config", "cache_control"];
 const GATEWAY_ONLY_KEYS = ["tags", "tag", "user", "fallbacks", "fallback"];
 const MIN_THINKING_BUDGET = 1024;
 const ANTHROPIC_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -103,9 +94,7 @@ export function claudeVersion(model: unknown): number | null {
 
 function defaultMaxTokens(model: unknown): number {
   const version = claudeVersion(model);
-  return (version !== null && version >= MODERN_MIN_VERSION) || claude47OrLater(model)
-    ? MODERN_MAX_TOKENS
-    : DEFAULT_MAX_TOKENS;
+  return (version !== null && version >= MODERN_MIN_VERSION) || claude47OrLater(model) ? MODERN_MAX_TOKENS : DEFAULT_MAX_TOKENS;
 }
 
 export function claude47OrLater(model: unknown): boolean {
@@ -116,10 +105,7 @@ export function claude47OrLater(model: unknown): boolean {
 
 export function claudeSignedThinking(block: JsonMap): boolean {
   return (
-    typeof block.signature === "string" &&
-    block.signature !== "" &&
-    !isResponsesSignature(block.signature) &&
-    !isDevinSignature(block.signature)
+    typeof block.signature === "string" && block.signature !== "" && !isResponsesSignature(block.signature) && !isDevinSignature(block.signature)
   );
 }
 
@@ -187,12 +173,7 @@ function textBlocks(content: unknown): JsonMap[] {
     }
     const rec = asRecord(part);
     if (!rec) continue;
-    const text =
-      typeof rec.text === "string"
-        ? rec.text
-        : typeof rec.refusal === "string"
-          ? rec.refusal
-          : "";
+    const text = typeof rec.text === "string" ? rec.text : typeof rec.refusal === "string" ? rec.refusal : "";
     if (text) out.push(withCache({ type: "text", text }, rec));
   }
   return out;
@@ -317,9 +298,7 @@ function stopSequences(body: JsonMap): string[] {
 }
 
 export function chatToAnthropic(body: JsonMap): JsonMap {
-  const system: JsonMap[] = textBlocks(
-    typeof body.system === "string" || Array.isArray(body.system) ? body.system : "",
-  );
+  const system: JsonMap[] = textBlocks(typeof body.system === "string" || Array.isArray(body.system) ? body.system : "");
   const turns: { role: "user" | "assistant"; content: JsonMap[] }[] = [];
   const add = (role: "user" | "assistant", blocks: JsonMap[]) => {
     if (!blocks.length) return;
@@ -338,11 +317,7 @@ export function chatToAnthropic(body: JsonMap): JsonMap {
     else add("user", contentBlocks(rec.content));
   }
   const requestedMax =
-    typeof body.max_tokens === "number"
-      ? body.max_tokens
-      : typeof body.max_completion_tokens === "number"
-        ? body.max_completion_tokens
-        : null;
+    typeof body.max_tokens === "number" ? body.max_tokens : typeof body.max_completion_tokens === "number" ? body.max_completion_tokens : null;
   const native = asRecord(body.thinking);
   const reasoning = native ? null : reasoningConfig(body.model, body.reasoning_effort, requestedMax);
   const out: JsonMap = {
@@ -351,18 +326,13 @@ export function chatToAnthropic(body: JsonMap): JsonMap {
       role: turn.role,
       content:
         turn.role === "user"
-          ? [
-              ...turn.content.filter((block) => block.type === "tool_result"),
-              ...turn.content.filter((block) => block.type !== "tool_result"),
-            ]
+          ? [...turn.content.filter((block) => block.type === "tool_result"), ...turn.content.filter((block) => block.type !== "tool_result")]
           : turn.content,
     })),
     max_tokens: reasoning?.maxTokens ?? requestedMax ?? defaultMaxTokens(body.model),
   };
   if (system.length) {
-    out.system = system.some((block) => block.cache_control)
-      ? system
-      : system.map((block) => block.text).join("\n");
+    out.system = system.some((block) => block.cache_control) ? system : system.map((block) => block.text).join("\n");
   }
   const thinking = native ?? reasoning?.thinking ?? null;
   const thinkingOn = thinking !== null && thinking.type !== "disabled";
@@ -394,8 +364,7 @@ export function chatToAnthropic(body: JsonMap): JsonMap {
     if (choice) out.tool_choice = choice;
   }
   const meta = asRecord(body.metadata);
-  const userId =
-    typeof meta?.user_id === "string" ? meta.user_id : typeof body.user === "string" ? body.user : "";
+  const userId = typeof meta?.user_id === "string" ? meta.user_id : typeof body.user === "string" ? body.user : "";
   if (userId) out.metadata = { user_id: userId };
   return out;
 }
@@ -510,12 +479,7 @@ export class AnthropicSseTranslator {
   private translate(event: string, data: JsonMap): string | null {
     if (event === "error") {
       const err = asRecord(data.error);
-      const message =
-        typeof err?.message === "string"
-          ? err.message
-          : typeof data.error === "string"
-            ? data.error
-            : JSON.stringify(data);
+      const message = typeof err?.message === "string" ? err.message : typeof data.error === "string" ? data.error : JSON.stringify(data);
       throw new Error(message);
     }
     if (event === "message_start") {

@@ -33,12 +33,7 @@ export async function stageTotpEnrollment(userId: string): Promise<string> {
 
 export async function pendingEnrollmentSecret(userId: string): Promise<string> {
   const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
-  if (
-    !row?.pendingSecret ||
-    !row.pendingAt ||
-    row.enabledAt ||
-    Date.now() - row.pendingAt.getTime() > TOTP_ENROLLMENT_WINDOW_MS
-  ) {
+  if (!row?.pendingSecret || !row.pendingAt || row.enabledAt || Date.now() - row.pendingAt.getTime() > TOTP_ENROLLMENT_WINDOW_MS) {
     throw new AuthError("TWO_FACTOR_CHANGED");
   }
   return row.pendingSecret;

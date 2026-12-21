@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import {
   DEVIN_SESSION_EXPIRES_AT,
   devinHeaders,
@@ -243,7 +243,12 @@ test("discovered variants decide the levels and the fast or priority tier", () =
 
 test("the model catalog groups variants under one base model with vendor and context", () => {
   const config = (uid: string, label: string, vendor: number, context: number, multimodal = true) =>
-    new ProtoWriter().string(1, label).varint(5, multimodal ? 1 : 0).varint(10, vendor).varint(18, context).string(22, uid);
+    new ProtoWriter()
+      .string(1, label)
+      .varint(5, multimodal ? 1 : 0)
+      .varint(10, vendor)
+      .varint(18, context)
+      .string(22, uid);
   const data = new ProtoWriter()
     .message(1, config("swe-2-high", "SWE-2 High", 1, 262_000))
     .message(1, config("swe-2-max", "SWE-2 Max", 1, 262_000))
@@ -278,7 +283,13 @@ test("chat messages become Devin prompts with tools, images, and tool results", 
       messages: [
         { role: "system", content: "Be brief." },
         { role: "developer", content: [{ type: "text", text: "Use tools." }] },
-        { role: "user", content: [{ type: "text", text: "Look" }, { type: "image_url", image_url: { url: image } }] },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Look" },
+            { type: "image_url", image_url: { url: image } },
+          ],
+        },
         {
           role: "assistant",
           content: "",
@@ -318,7 +329,10 @@ test("chat messages become Devin prompts with tools, images, and tool results", 
 
 test("remote images and unsupported content parts are refused", () => {
   const remote = { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/y.png" } }] }] };
-  assert.throws(() => chatToDevin(remote), (err: unknown) => err instanceof GateError && err.status === 400);
+  assert.throws(
+    () => chatToDevin(remote),
+    (err: unknown) => err instanceof GateError && err.status === 400,
+  );
   const audio = { messages: [{ role: "user", content: [{ type: "input_audio", input_audio: {} }] }] };
   assert.throws(() => chatToDevin(audio), /input_audio/);
 });
@@ -427,10 +441,22 @@ test("response frames stream as chat chunks with reasoning, text, a signed think
   const smile = new TextEncoder().encode("é");
   const out = [
     ...translator.push({ flag: 0, payload: new ProtoWriter().string(9, "thinking").finish() }),
-    ...translator.push({ flag: 0, payload: new ProtoWriter().bytes(10, Uint8Array.from([7, 8])).string(21, "anthropic").finish() }),
+    ...translator.push({
+      flag: 0,
+      payload: new ProtoWriter()
+        .bytes(10, Uint8Array.from([7, 8]))
+        .string(21, "anthropic")
+        .finish(),
+    }),
     ...translator.push({ flag: 0, payload: new ProtoWriter().string(3, "Caf").bytes(3, smile.subarray(0, 1)).finish() }),
     ...translator.push({ flag: 0, payload: new ProtoWriter().bytes(3, smile.subarray(1)).finish() }),
-    ...translator.push({ flag: 0, payload: new ProtoWriter().message(7, usage(10, 4, 100, 50, "claude-opus-5-5-high")).varint(5, 2).finish() }),
+    ...translator.push({
+      flag: 0,
+      payload: new ProtoWriter()
+        .message(7, usage(10, 4, 100, 50, "claude-opus-5-5-high"))
+        .varint(5, 2)
+        .finish(),
+    }),
     ...translator.push({ flag: CONNECT_FLAG_END_STREAM, payload: new TextEncoder().encode("{}") }),
   ];
   const parsed = chunks(out);
@@ -475,11 +501,7 @@ test("tool call deltas stream under one index and finish as tool_calls", () => {
 });
 
 test("a whole reply aggregates into one chat completion and a cut stream fails", () => {
-  const raw = joined(
-    frame(new ProtoWriter().string(3, "Pong")),
-    frame(new ProtoWriter().message(7, usage(3, 1, 0, 0)).varint(5, 3)),
-    trailer(),
-  );
+  const raw = joined(frame(new ProtoWriter().string(3, "Pong")), frame(new ProtoWriter().message(7, usage(3, 1, 0, 0)).varint(5, 3)), trailer());
   const json = devinCompletion(raw, "alias");
   const choice = (json.choices as JsonMap[])[0]!;
   assert.equal((choice.message as JsonMap).content, "Pong");
@@ -616,20 +638,33 @@ test("devin deployments belong to the subscription pool and post Connect frames 
   assert.equal(routePool({ kind: "devin" }), "subscription");
   const url = "https://server.codeium.com/exa.api_server_pb.ApiServerService/GetChatMessage";
   assert.equal(joinPath(dep, "/chat/completions"), url);
-  assert.throws(() => joinPath(dep, "/embeddings"), (err: unknown) => err instanceof GateError && err.status === 400);
+  assert.throws(
+    () => joinPath(dep, "/embeddings"),
+    (err: unknown) => err instanceof GateError && err.status === 400,
+  );
   const auth = { key: "tok", headers: signInHeaders("devin", { access: "tok", refresh: "tok", accountId: "", residency: "" }) };
   const headers = upstreamHeaders(dep, auth);
   assert.equal(headers.Authorization, "Basic tok-tok");
   assert.equal(headers["Content-Type"], "application/connect+proto");
-  const prepared = prepareBody(dep, "/chat/completions", { model: "alias", reasoning_effort: "max", messages: [{ role: "user", content: "x" }] });
+  const prepared = prepareBody(dep, "/chat/completions", {
+    model: "alias",
+    reasoning_effort: "max",
+    messages: [{ role: "user", content: "x" }],
+  });
   assert.equal(prepared.model, "claude-opus-5-5-max");
-  respondWith(() =>
-    new Response(joined(frame(new ProtoWriter().string(3, "Pong")), frame(new ProtoWriter().message(7, usage(3, 1, 0, 0))), trailer()), {
-      status: 200,
-      headers: { "content-type": "application/connect+proto" },
-    }),
+  respondWith(
+    () =>
+      new Response(joined(frame(new ProtoWriter().string(3, "Pong")), frame(new ProtoWriter().message(7, usage(3, 1, 0, 0))), trailer()), {
+        status: 200,
+        headers: { "content-type": "application/connect+proto" },
+      }),
   );
-  const result = await proxyJson({ dep, auth, path: "/chat/completions", body: { model: "alias", messages: [{ role: "user", content: "Ping" }] } });
+  const result = await proxyJson({
+    dep,
+    auth,
+    path: "/chat/completions",
+    body: { model: "alias", messages: [{ role: "user", content: "Ping" }] },
+  });
   assert.equal(result.status, 200);
   assert.equal(calls[0]!.url, url);
   const sent = connectFrames(calls[0]!.body).frames[0]!.payload;

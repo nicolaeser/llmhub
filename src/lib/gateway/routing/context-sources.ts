@@ -1,12 +1,4 @@
-import {
-  baseName,
-  matchKey,
-  snapshotBase,
-  splitTag,
-  taggedAlias,
-  vendorOf,
-  vendorsCompatible,
-} from "@/lib/gateway/catalog/model-catalog";
+import { baseName, matchKey, snapshotBase, splitTag, taggedAlias, vendorOf, vendorsCompatible } from "@/lib/gateway/catalog/model-catalog";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import type { ContextIndex, ContextWindow, KnownWindow, WindowProvider, WindowRoute } from "@/types/routing";
 
@@ -58,8 +50,7 @@ export function contextIndex(providers: WindowProvider[], routes: WindowRoute[])
 
 function largest(candidates: Candidate[]): Candidate | null {
   return candidates.reduce<Candidate | null>(
-    (best, next) =>
-      !best || next.tokens > best.tokens || (next.tokens === best.tokens && next.from < best.from) ? next : best,
+    (best, next) => (!best || next.tokens > best.tokens || (next.tokens === best.tokens && next.from < best.from) ? next : best),
     null,
   );
 }

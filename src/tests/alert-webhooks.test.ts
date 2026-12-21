@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { alertWebhooksSchema } from "@/schemas/settings";
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
@@ -12,8 +12,7 @@ const db = {
 
 recordedDb.base = {
   Setting: {
-    first: (call) =>
-      matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(db.enterprise) } : null,
+    first: (call) => (matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(db.enterprise) } : null),
   },
   GatewayAuditLog: {
     create: (call) => {
@@ -132,9 +131,7 @@ test("fireAlert delivers only to webhooks subscribed to the event, each with its
   const ops = calls.find((c) => c.url === "https://ops.test/hook");
   const finance = calls.find((c) => c.url === "https://finance.test/hook");
   assert.ok(ops && finance);
-  const expected = createHmac("sha256", "ops-secret")
-    .update(`${ops.headers["X-LLMHub-Timestamp"]}.${ops.body}`)
-    .digest("hex");
+  const expected = createHmac("sha256", "ops-secret").update(`${ops.headers["X-LLMHub-Timestamp"]}.${ops.body}`).digest("hex");
   assert.equal(ops.headers["X-LLMHub-Signature"], `sha256=${expected}`);
   assert.equal(finance.headers["X-LLMHub-Signature"], undefined);
   assert.equal(JSON.parse(ops.body).id, JSON.parse(finance.body).id);
@@ -213,9 +210,7 @@ test("deliverWebhook sends Slack and Teams payloads and signs the exact body", a
     type: "plain_text",
     text: "key <!channel> & co was blocked by ops",
   });
-  const expected = createHmac("sha256", "s")
-    .update(`${slack.headers["X-LLMHub-Timestamp"]}.${slack.body}`)
-    .digest("hex");
+  const expected = createHmac("sha256", "s").update(`${slack.headers["X-LLMHub-Timestamp"]}.${slack.body}`).digest("hex");
   assert.equal(slack.headers["X-LLMHub-Signature"], `sha256=${expected}`);
 
   const teamsBody = JSON.parse(teams.body);

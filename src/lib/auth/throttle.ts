@@ -61,9 +61,7 @@ export async function clearFailedAttempts(key: string) {
   await db.orm.public.LoginAttempt.where({ key }).deleteAndCount();
 }
 
-export async function secondFactorThrottle(
-  userId: string,
-): Promise<{ blocked: boolean; retryAfterSeconds: number }> {
+export async function secondFactorThrottle(userId: string): Promise<{ blocked: boolean; retryAfterSeconds: number }> {
   const now = Date.now();
   let retryAfterSeconds = 0;
   for (const window of SECOND_FACTOR_WINDOWS) {
@@ -76,10 +74,7 @@ export async function secondFactorThrottle(
       .all();
     if (failures.length >= window.limit) {
       const oldest = failures[failures.length - 1].createdAt.getTime();
-      retryAfterSeconds = Math.max(
-        retryAfterSeconds,
-        Math.ceil((oldest + window.ms - now) / 1000),
-      );
+      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((oldest + window.ms - now) / 1000));
     }
   }
   return { blocked: retryAfterSeconds > 0, retryAfterSeconds };

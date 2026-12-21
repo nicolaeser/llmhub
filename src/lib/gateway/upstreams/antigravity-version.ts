@@ -5,8 +5,7 @@ import { cancelQuietly } from "@/lib/utils/streams";
 import type { AntigravityVersionState } from "@/types/providers";
 
 export const ANTIGRAVITY_CLIENT_VERSION = "2.29.0";
-export const ANTIGRAVITY_MANIFEST_URL =
-  "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml";
+export const ANTIGRAVITY_MANIFEST_URL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml";
 export const ANTIGRAVITY_VERSION_TTL_MS = 6 * 3_600_000;
 export const ANTIGRAVITY_VERSION_RETRY_MS = 30 * 60_000;
 export const ANTIGRAVITY_MANIFEST_MAX_BYTES = 4096;

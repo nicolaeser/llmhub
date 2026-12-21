@@ -35,7 +35,11 @@ export async function adoptMcpInstances(q: Queryable = db): Promise<{ instances:
   const pending = await q.orm.public.McpInstallation.where((installation) => installation.slug.isNull())
     .select("id", "serverId", "name")
     .include("org", (org) => org.select("alias"))
-    .orderBy([(installation) => installation.serverId.asc(), (installation) => installation.createdAt.asc(), (installation) => installation.id.asc()])
+    .orderBy([
+      (installation) => installation.serverId.asc(),
+      (installation) => installation.createdAt.asc(),
+      (installation) => installation.id.asc(),
+    ])
     .all();
   const takenByServer = new Map<string, Set<string>>();
   let instances = 0;
@@ -47,7 +51,9 @@ export async function adoptMcpInstances(q: Queryable = db): Promise<{ instances:
     }
     if (await adoptInstance(q, row, taken)) instances += 1;
   }
-  const left = await q.orm.public.McpInstallation.where((installation) => installation.slug.isNull()).select("id").first();
+  const left = await q.orm.public.McpInstallation.where((installation) => installation.slug.isNull())
+    .select("id")
+    .first();
   if (!left) await q.orm.public.Setting.createAndCount([{ key: MCP_INSTANCES_ADOPTED, value: "1" }], { onConflict: "skip" });
   return { instances };
 }

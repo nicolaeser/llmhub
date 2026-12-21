@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { companyStores, ownedStores, ownsStore, readableStores, readsStore, scopeOf, storeOwner } from "@/lib/rag/scope";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { VectorStoreOwner } from "@/types/rag";
 
 function principal(input: { orgId?: string; userId?: string; memberId?: string; projectId?: string; keyed?: boolean }): Principal {
-  const key = input.keyed === false
-    ? undefined
-    : ({ token_id: "key-1", project_id: input.projectId ?? "", member_id: input.memberId ?? "" } as VirtualKeyView);
+  const key =
+    input.keyed === false
+      ? undefined
+      : ({ token_id: "key-1", project_id: input.projectId ?? "", member_id: input.memberId ?? "" } as VirtualKeyView);
   return {
     actor: "sk-test",
     key,
@@ -92,9 +93,6 @@ test("Prisma filters mirror the in-memory access rules", () => {
     projectId: null,
     memberId: null,
   });
-  assert.deepEqual(readableStores(principal({ orgId: "acme", memberId: "m1" })), [
-    { orgId: "acme", memberId: "m1" },
-    companyStores("acme"),
-  ]);
+  assert.deepEqual(readableStores(principal({ orgId: "acme", memberId: "m1" })), [{ orgId: "acme", memberId: "m1" }, companyStores("acme")]);
   assert.deepEqual(readableStores(principal({ userId: "u1" })), [ownedStores(principal({ userId: "u1" }))]);
 });

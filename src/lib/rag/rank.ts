@@ -89,8 +89,7 @@ export function scoreFiles(
     const comparable = index.dims === query.length;
     for (let i = 0; i < index.ids.length; i++) {
       const scale = index.scales[i]!;
-      const cosine =
-        comparable && scale ? Math.max(0, quantizedDot(query, index.vectors, i * index.dims, index.dims, scale)) : 0;
+      const cosine = comparable && scale ? Math.max(0, quantizedDot(query, index.vectors, i * index.dims, index.dims, scale)) : 0;
       const text = useText ? textScores[f]![i]! / maxText : 0;
       const score = blendScore(cosine, text, useText, ranking);
       if (score > 0) out.push({ file, slot: i, score });

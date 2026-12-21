@@ -229,7 +229,9 @@ export async function updateConsoleStore(
 
 export async function deleteConsoleStore(session: AuthenticatedSession, id: string): Promise<string> {
   const row = await visibleStore(session, id);
-  const uploads = await db.orm.public.StoredObject.where({ owner: consoleFileOwner(row.id) }).select("id").all();
+  const uploads = await db.orm.public.StoredObject.where({ owner: consoleFileOwner(row.id) })
+    .select("id")
+    .all();
   await deleteVectorStore(row.id);
   for (const upload of uploads) await deleteObject(upload.id, consoleFileOwner(row.id));
   await writeAudit({
@@ -270,11 +272,7 @@ export async function uploadConsoleFile(
   return { store: await viewOf(row.id), document: await documentView(row.id, file.fileId) };
 }
 
-export async function removeConsoleFile(
-  session: AuthenticatedSession,
-  storeId: string,
-  fileId: string,
-): Promise<VectorStoreView> {
+export async function removeConsoleFile(session: AuthenticatedSession, storeId: string, fileId: string): Promise<VectorStoreView> {
   const row = await visibleStore(session, storeId);
   if (!(await detachFile(row.id, fileId))) throw new Error("NOT_FOUND");
   await deleteObject(fileId, consoleFileOwner(row.id));

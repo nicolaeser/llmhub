@@ -14,7 +14,9 @@ function signedMessage(direction, timestamp, body) {
 }
 
 function mac(key, direction, timestamp, body) {
-  return createHmac("sha256", key).update(signedMessage(direction, timestamp, body), "utf8").digest("hex");
+  return createHmac("sha256", key)
+    .update(signedMessage(direction, timestamp, body), "utf8")
+    .digest("hex");
 }
 
 export function signBody(key, body, now, direction = "request") {

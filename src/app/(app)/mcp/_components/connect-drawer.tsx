@@ -1,19 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import {
-  Alert,
-  Card,
-  Disclosure,
-  Drawer,
-  Label,
-  ListBox,
-  Radio,
-  RadioGroup,
-  Select,
-  Separator,
-  Tabs,
-} from "@heroui/react";
+import { Alert, Card, Disclosure, Drawer, Label, ListBox, Radio, RadioGroup, Select, Separator, Tabs } from "@heroui/react";
 import { Blocks, LibraryBig, SearchX, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -41,15 +29,7 @@ import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import { MAX_KNOWLEDGE_SERVER_STORES } from "@/schemas/mcp";
 import { loadMcpTokenKnowledgeBasesAction } from "../_action";
 import ConnectTokenPanel, { type ConnectToken } from "./connect-token";
-import {
-  CONNECT_KB,
-  connectParams,
-  connectTargetOf,
-  entryNameOf,
-  serverSlugs,
-  targetPath,
-  type ConnectTarget,
-} from "./connect-target";
+import { CONNECT_KB, connectParams, connectTargetOf, entryNameOf, serverSlugs, targetPath, type ConnectTarget } from "./connect-target";
 
 const HELP_TOPICS = ["noTools", "auth", "network", "sse"] as const;
 
@@ -291,7 +271,8 @@ function ConnectBody({
     stores,
   );
   const storeId = target.kind === "kb" ? target.storeId : null;
-  const storeList = storeId && !knownStores.some((store) => store.id === storeId) ? [...knownStores, { id: storeId, name: storeId }] : knownStores;
+  const storeList =
+    storeId && !knownStores.some((store) => store.id === storeId) ? [...knownStores, { id: storeId, name: storeId }] : knownStores;
   const storeName = storeList.find((store) => store.id === storeId)?.name ?? "";
   const server = target.kind === "server" ? servers.find((row) => row.id === target.serverId) : null;
 
@@ -304,7 +285,11 @@ function ConnectBody({
   }
 
   const title =
-    target.kind === "server" ? (server?.name ?? "") : target.kind === "system" ? tBuiltIn("name", { id: "system" }) : storeName || tBuiltIn("name", { id: "kb" });
+    target.kind === "server"
+      ? (server?.name ?? "")
+      : target.kind === "system"
+        ? tBuiltIn("name", { id: "system" })
+        : storeName || tBuiltIn("name", { id: "kb" });
   const path = targetPath(target);
   const entry: McpEntry = {
     name: entryNameOf(target, { slugs: serverSlugs(servers), storeName }),
@@ -314,7 +299,14 @@ function ConnectBody({
   const shell = shellChoice ?? detectedShell;
   const toolName = t("toolName", { tool: tool.id });
   const steps = mcpSetup(tool.id, { origin, entry, auth, token: auth === "key" ? (token?.secret ?? "") : "", shell });
-  const kbIds = kb && canIssue && grantable.data ? (storeId ? (grantable.data.some((store) => store.id === storeId) ? [storeId] : []) : grantable.data.map((store) => store.id).slice(0, MAX_KNOWLEDGE_SERVER_STORES)) : null;
+  const kbIds =
+    kb && canIssue && grantable.data
+      ? storeId
+        ? grantable.data.some((store) => store.id === storeId)
+          ? [storeId]
+          : []
+        : grantable.data.map((store) => store.id).slice(0, MAX_KNOWLEDGE_SERVER_STORES)
+      : null;
   const Icon = iconOf(target);
 
   return (
@@ -352,7 +344,9 @@ function ConnectBody({
             label={t("auth")}
             value={auth}
             columns={2}
-            options={[...MCP_AUTH_MODES].reverse().map((mode) => ({ id: mode, label: t("authOption", { mode }), hint: t("authHint", { mode }) }))}
+            options={[...MCP_AUTH_MODES]
+              .reverse()
+              .map((mode) => ({ id: mode, label: t("authOption", { mode }), hint: t("authHint", { mode }) }))}
             onChange={(next) => setSearchParams({ auth: next === "key" ? "token" : null })}
           />
           {auth === "oauth" && !canIssue ? (

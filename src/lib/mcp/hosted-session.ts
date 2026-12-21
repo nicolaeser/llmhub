@@ -104,7 +104,8 @@ export function pointerValue(document: unknown, pointer: string): unknown {
   for (const raw of pointer.split("/").slice(1)) {
     const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
     if (Array.isArray(current)) current = /^\d+$/.test(key) ? current[Number(key)] : undefined;
-    else if (current && typeof current === "object") current = Object.hasOwn(current, key) ? (current as Record<string, unknown>)[key] : undefined;
+    else if (current && typeof current === "object")
+      current = Object.hasOwn(current, key) ? (current as Record<string, unknown>)[key] : undefined;
     else return undefined;
   }
   return current;
@@ -116,7 +117,10 @@ function cookieValue(response: Response, name: string): string {
     const pair = line.split(";")[0] ?? "";
     const equals = pair.indexOf("=");
     if (equals > 0 && pair.slice(0, equals).trim() === name) {
-      const raw = pair.slice(equals + 1).trim().replace(/^"(.*)"$/, "$1");
+      const raw = pair
+        .slice(equals + 1)
+        .trim()
+        .replace(/^"(.*)"$/, "$1");
       try {
         return decodeURIComponent(raw);
       } catch {

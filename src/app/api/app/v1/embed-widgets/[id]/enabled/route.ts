@@ -5,7 +5,6 @@ import { idParamsSchema } from "@/schemas/app/strict";
 
 export const dynamic = "force-dynamic";
 
-export const PUT = appRoute(
-  { permission: null, params: idParamsSchema, body: embedWidgetEnabledBodySchema },
-  ({ params, body }) => setEmbedWidgetEnabled({ ...body, id: params.id }),
+export const PUT = appRoute({ permission: null, params: idParamsSchema, body: embedWidgetEnabledBodySchema }, ({ params, body }) =>
+  setEmbedWidgetEnabled({ ...body, id: params.id }),
 );

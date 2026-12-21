@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, groupRow, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { prepareBody } from "@/lib/gateway/dispatch/upstream";
 import { anthropicParamsFor } from "@/lib/gateway/protocols/anthropic-model-params";

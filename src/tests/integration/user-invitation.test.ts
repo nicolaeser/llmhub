@@ -1,11 +1,11 @@
 import "./support/mail-env";
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { inviteUser } from "@/lib/auth/users";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 test("an invitation that cannot be sent leaves no user, token, or audit row behind", async () => {
   const owner = await ownerSession();
@@ -22,9 +22,9 @@ test("an invitation that cannot be sent leaves no user, token, or audit row behi
       rows: aggregate.count(),
     }));
     assert.equal(tokens.rows, 0);
-    const audits = await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id, action: "user.create" }).aggregate(
-      (aggregate) => ({ rows: aggregate.count() }),
-    );
+    const audits = await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id, action: "user.create" }).aggregate((aggregate) => ({
+      rows: aggregate.count(),
+    }));
     assert.equal(audits.rows, 0);
   } finally {
     await db.orm.public.User.where({ email }).deleteAndCount();

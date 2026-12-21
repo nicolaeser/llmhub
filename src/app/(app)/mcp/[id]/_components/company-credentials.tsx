@@ -49,10 +49,7 @@ export default function CompanyCredentials({
 
   const known = new Map(companies.map((company) => [company.id, company]));
   const listed: Company[] = canRead
-    ? [
-        ...companies,
-        ...server.installations.filter((row) => !known.has(row.orgId)).map((row) => ({ id: row.orgId, alias: row.orgLabel })),
-      ]
+    ? [...companies, ...server.installations.filter((row) => !known.has(row.orgId)).map((row) => ({ id: row.orgId, alias: row.orgLabel }))]
     : companies.filter((company) => setsUp(company.id));
   const needle = query.trim().toLowerCase();
   const rows = listed.filter((company) => !needle || company.alias.toLowerCase().includes(needle));
@@ -121,7 +118,11 @@ export default function CompanyCredentials({
   }
 
   function level(company: Company) {
-    return <span className="text-sm text-foreground">{t("server.companies.access", { access: companyRuleOf(server, company.id)?.access ?? "inherit" })}</span>;
+    return (
+      <span className="text-sm text-foreground">
+        {t("server.companies.access", { access: companyRuleOf(server, company.id)?.access ?? "inherit" })}
+      </span>
+    );
   }
 
   function actions(company: Company) {

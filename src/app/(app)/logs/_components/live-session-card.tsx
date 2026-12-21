@@ -34,9 +34,7 @@ export default function LiveSessionCard({
         <IconTile icon={agentIcon(tile.agent)} tone={generating ? "success" : "neutral"} size="sm" />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-foreground">
-              {tile.sessionId ? session.title(tile.agent) : t("apiRequest")}
-            </span>
+            <span className="text-sm font-medium text-foreground">{tile.sessionId ? session.title(tile.agent) : t("apiRequest")}</span>
             <Chip size="sm" variant="soft" color={generating ? "success" : "default"}>
               {t("state", { state: generating ? "generating" : "waiting" })}
             </Chip>
@@ -73,9 +71,7 @@ export default function LiveSessionCard({
         </ul>
       ) : answered?.output ? (
         <div className="space-y-2">
-          <p className="text-xs text-muted">
-            {t("lastOutput", { model: answered.request.model || tLive("unknownModel") })}
-          </p>
+          <p className="text-xs text-muted">{t("lastOutput", { model: answered.request.model || tLive("unknownModel") })}</p>
           <LiveOutputView output={answered.output} />
         </div>
       ) : null}

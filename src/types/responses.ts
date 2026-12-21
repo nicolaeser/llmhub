@@ -16,9 +16,7 @@ export type RequestIssue = {
   errors?: RequestIssue[][];
 };
 
-export type ParsedRequest<T> =
-  | { ok: true; data: T }
-  | { ok: false; message: string; param: string | null };
+export type ParsedRequest<T> = { ok: true; data: T } | { ok: false; message: string; param: string | null };
 
 export type ChatStreamEncoder = {
   start(): string[];
@@ -28,9 +26,7 @@ export type ChatStreamEncoder = {
   keepAlive?(): string;
 };
 
-export type ToolCallEvent =
-  | { type: "start"; slot: number; id: string; name: string }
-  | { type: "args"; slot: number; delta: string };
+export type ToolCallEvent = { type: "start"; slot: number; id: string; name: string } | { type: "args"; slot: number; delta: string };
 
 export type ToolCallEntry = {
   id: string;

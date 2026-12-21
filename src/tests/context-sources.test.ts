@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { contextRange, contextWindowOf } from "@/app/(app)/models/_components/deployment-draft";
 import { contextIndex, resolveContextWindow, windowKey } from "@/lib/gateway/routing/context-sources";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
@@ -186,10 +186,16 @@ test("console helpers keep the source of each window and summarize estimates", (
     max: 1_000_000,
     borrowed: "some",
   });
-  assert.deepEqual(contextRange([{ tokens: 400_000, from: "A" }, { tokens: 400_000, from: "B" }]), {
-    range: "single",
-    min: 400_000,
-    max: 400_000,
-    borrowed: "all",
-  });
+  assert.deepEqual(
+    contextRange([
+      { tokens: 400_000, from: "A" },
+      { tokens: 400_000, from: "B" },
+    ]),
+    {
+      range: "single",
+      min: 400_000,
+      max: 400_000,
+      borrowed: "all",
+    },
+  );
 });

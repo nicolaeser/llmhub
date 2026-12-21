@@ -19,10 +19,6 @@ export function canManage(actor: GrantActor, current: readonly Permission[]): bo
   return actor.isOwner || isSubset(current, actor.permissions);
 }
 
-export function assertCanManage(
-  actor: GrantActor,
-  current: readonly Permission[],
-  code: "ROLE_PROTECTED" | "USER_PROTECTED",
-): void {
+export function assertCanManage(actor: GrantActor, current: readonly Permission[], code: "ROLE_PROTECTED" | "USER_PROTECTED"): void {
   if (!canManage(actor, current)) throw new AuthError(code);
 }

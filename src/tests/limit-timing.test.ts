@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { countdown, exhaustionAt, nearReset } from "@/app/(app)/providers/_components/limit-timing";
 
 const NOW = Date.parse("2026-10-22T12:00:00Z");

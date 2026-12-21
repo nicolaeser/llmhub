@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   allowlistOf,
   companyStateOf,
@@ -14,14 +14,7 @@ import {
   toolRowsOf,
   type StepRole,
 } from "@/app/(app)/mcp/_components/server-view";
-import type {
-  McpInstallationStatusView,
-  McpReadiness,
-  McpReadinessAction,
-  McpReadinessState,
-  McpServerView,
-  McpToolSpec,
-} from "@/types/mcp";
+import type { McpInstallationStatusView, McpReadiness, McpReadinessAction, McpReadinessState, McpServerView, McpToolSpec } from "@/types/mcp";
 
 function tool(name: string, extra: Partial<McpToolSpec> = {}): McpToolSpec {
   return { name, title: "", description: "", inputSchema: {}, ...extra };
@@ -70,7 +63,11 @@ function server(change: Partial<McpServerView> = {}): McpServerView {
   };
 }
 
-function readiness(state: McpReadinessState, nextAction: McpReadinessAction = { kind: "none" }, signIn: "oauth" | "static" = "static"): McpReadiness {
+function readiness(
+  state: McpReadinessState,
+  nextAction: McpReadinessAction = { kind: "none" },
+  signIn: "oauth" | "static" = "static",
+): McpReadiness {
   return {
     serverId: "srv",
     state,
@@ -134,11 +131,19 @@ test("nextStepOf picks exactly one next step per state", () => {
   assert.deepEqual(nextStepOf(server({ enabled: false }), null, USER), { kind: "none" });
   assert.deepEqual(nextStepOf(server({ authType: "oauth" }), null, MANAGER), { kind: "shared_signin", again: "false" });
   assert.deepEqual(
-    nextStepOf(server({ authType: "oauth", oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "" } }), null, MANAGER),
+    nextStepOf(
+      server({ authType: "oauth", oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "" } }),
+      null,
+      MANAGER,
+    ),
     { kind: "shared_signin", again: "true" },
   );
   assert.deepEqual(
-    nextStepOf(server({ authType: "oauth", oauth: { status: "active", scope: "", needsScope: "repo", expiresAt: null, connectedAt: "" } }), null, MANAGER),
+    nextStepOf(
+      server({ authType: "oauth", oauth: { status: "active", scope: "", needsScope: "repo", expiresAt: null, connectedAt: "" } }),
+      null,
+      MANAGER,
+    ),
     { kind: "shared_signin", again: "more" },
   );
   assert.deepEqual(nextStepOf(server({ lastError: "MCP_TIMEOUT" }), null, MANAGER), { kind: "recheck" });
@@ -153,7 +158,11 @@ test("nextStepOf picks exactly one next step per state", () => {
     { kind: "connect_client" },
   );
   assert.deepEqual(
-    nextStepOf(server({ credentialMode: "person" }), readiness("needs_my_credential", { kind: "connect_personal", serverId: "srv" }, "oauth"), USER),
+    nextStepOf(
+      server({ credentialMode: "person" }),
+      readiness("needs_my_credential", { kind: "connect_personal", serverId: "srv" }, "oauth"),
+      USER,
+    ),
     { kind: "personal", auth: "oauth", again: false },
   );
   assert.deepEqual(
@@ -177,7 +186,9 @@ test("companyStateOf reads the stored company credential and its last check", ()
   assert.equal(companyStateOf(installation({ authType: "none", hasSecret: false })), "unchecked");
   assert.equal(companyStateOf(installation({ authType: "oauth" })), "signin");
   assert.equal(
-    companyStateOf(installation({ authType: "oauth", oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "" } })),
+    companyStateOf(
+      installation({ authType: "oauth", oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "" } }),
+    ),
     "expired",
   );
   assert.equal(companyStateOf(installation({ lastError: "MCP_HTTP_401", checkedAt: "2026-12-01T10:00:00.000Z" })), "error");
@@ -212,7 +223,10 @@ test("mode choices compare mode and fallback and serverInputOf keeps stored valu
     credentialMode: "company",
     credentialFallback: "none",
   });
-  assert.equal(sameMode({ credentialMode: "person", credentialFallback: "none" }, { credentialMode: "person", credentialFallback: "shared" }), false);
+  assert.equal(
+    sameMode({ credentialMode: "person", credentialFallback: "none" }, { credentialMode: "person", credentialFallback: "shared" }),
+    false,
+  );
   const input = serverInputOf(server({ toolsRestricted: true, allowedTools: ["list_issues"] }), { name: "Renamed" });
   assert.equal(input.id, "srv");
   assert.equal(input.name, "Renamed");

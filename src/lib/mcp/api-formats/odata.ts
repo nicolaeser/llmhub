@@ -26,7 +26,22 @@ const EDM: Record<string, JsonMap> = {
   "Edm.Binary": { type: "string", format: "byte" },
   "Edm.Stream": { type: "string", format: "binary" },
 };
-const UNQUOTED = new Set(["Edm.Byte", "Edm.SByte", "Edm.Int16", "Edm.Int32", "Edm.Int64", "Edm.Decimal", "Edm.Double", "Edm.Single", "Edm.Boolean", "Edm.Guid", "Edm.Date", "Edm.DateTimeOffset", "Edm.TimeOfDay", "Edm.Duration"]);
+const UNQUOTED = new Set([
+  "Edm.Byte",
+  "Edm.SByte",
+  "Edm.Int16",
+  "Edm.Int32",
+  "Edm.Int64",
+  "Edm.Decimal",
+  "Edm.Double",
+  "Edm.Single",
+  "Edm.Boolean",
+  "Edm.Guid",
+  "Edm.Date",
+  "Edm.DateTimeOffset",
+  "Edm.TimeOfDay",
+  "Edm.Duration",
+]);
 
 type Property = { name: string; type: string; nullable: boolean; description: string };
 
@@ -98,22 +113,38 @@ function modelOf(root: XmlNode): Model {
       for (const node of childrenNamed(schema, kind)) {
         const name = attribute(node, "Name");
         if (!name) continue;
-        const key = childrenNamed(node, "Key").flatMap((entry) => childrenNamed(entry, "PropertyRef").map((ref) => attribute(ref, "Name")).filter(Boolean));
+        const key = childrenNamed(node, "Key").flatMap((entry) =>
+          childrenNamed(entry, "PropertyRef")
+            .map((ref) => attribute(ref, "Name"))
+            .filter(Boolean),
+        );
         register(model.structs, name, {
           name,
           base: attribute(node, "BaseType"),
           keys: key,
           properties: propertiesOf(node, "Property"),
-          navigation: childrenNamed(node, "NavigationProperty").map((nav) => attribute(nav, "Name")).filter(Boolean),
+          navigation: childrenNamed(node, "NavigationProperty")
+            .map((nav) => attribute(nav, "Name"))
+            .filter(Boolean),
           description: descriptionOf(node),
         });
       }
     }
     for (const node of childrenNamed(schema, "EnumType")) {
       const name = attribute(node, "Name");
-      if (name) register(model.enums, name, childrenNamed(node, "Member").map((member) => attribute(member, "Name")).filter(Boolean));
+      if (name)
+        register(
+          model.enums,
+          name,
+          childrenNamed(node, "Member")
+            .map((member) => attribute(member, "Name"))
+            .filter(Boolean),
+        );
     }
-    for (const [kind, map] of [["Function", model.functions], ["Action", model.actions]] as const) {
+    for (const [kind, map] of [
+      ["Function", model.functions],
+      ["Action", model.actions],
+    ] as const) {
       for (const node of childrenNamed(schema, kind)) {
         const name = attribute(node, "Name");
         if (!name) continue;
@@ -121,7 +152,13 @@ function modelOf(root: XmlNode): Model {
         const existing = map.get(name);
         if (existing && !existing.bound) continue;
         const returns = childrenNamed(node, "ReturnType")[0];
-        register(map, name, { name, bound, parameters: propertiesOf(node, "Parameter"), returns: returns ? attribute(returns, "Type") : "", description: descriptionOf(node) });
+        register(map, name, {
+          name,
+          bound,
+          parameters: propertiesOf(node, "Parameter"),
+          returns: returns ? attribute(returns, "Type") : "",
+          description: descriptionOf(node),
+        });
       }
     }
   }
@@ -253,7 +290,12 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
         summary: `List ${name}`,
         tags: [name],
         parameters: listParams(navigation.length > 0),
-        responses: { "200": { description: `${name} records`, content: jsonContent({ type: "object", properties: { value: { type: "array", items: entity } } }) } },
+        responses: {
+          "200": {
+            description: `${name} records`,
+            content: jsonContent({ type: "object", properties: { value: { type: "array", items: entity } } }),
+          },
+        },
         "x-llmhub-items": "/value",
         "x-llmhub-pagination": { kind: "link", next: "/@odata.nextLink" },
       },
@@ -279,7 +321,11 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
         operationId: uniqueName(`get_${singular}`, taken),
         summary: `Get a ${struct.name} by key`,
         tags: [name],
-        parameters: [...params, queryParam("$select", { type: "string" }, "Comma-separated properties to return."), ...(navigation.length ? [queryParam("$expand", { type: "string" }, "Comma-separated navigation properties to include.")] : [])],
+        parameters: [
+          ...params,
+          queryParam("$select", { type: "string" }, "Comma-separated properties to return."),
+          ...(navigation.length ? [queryParam("$expand", { type: "string" }, "Comma-separated navigation properties to include.")] : []),
+        ],
         responses: { "200": { description: struct.name, content: jsonContent(entity) } },
       },
     });
@@ -298,7 +344,13 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
     operations.push({
       method: "DELETE",
       path,
-      operation: { operationId: uniqueName(`delete_${singular}`, taken), summary: `Delete a ${struct.name}`, tags: [name], parameters: params, responses: { "204": { description: "Deleted" } } },
+      operation: {
+        operationId: uniqueName(`delete_${singular}`, taken),
+        summary: `Delete a ${struct.name}`,
+        tags: [name],
+        parameters: params,
+        responses: { "204": { description: "Deleted" } },
+      },
     });
   }
   for (const singleton of childrenNamed(container, "Singleton")) {
@@ -306,11 +358,26 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
     const struct = structOf(model, attribute(singleton, "Type"));
     if (!name || !struct || !/^[A-Za-z_][\w.-]*$/.test(name)) continue;
     const entity = entitySchema(model, struct, SCHEMA_DEPTH, false);
-    operations.push({ method: "GET", path: `/${name}`, operation: { operationId: uniqueName(`get_${snakeName(name)}`, taken), summary: `Get ${name}`, tags: [name], responses: { "200": { description: name, content: jsonContent(entity) } } } });
+    operations.push({
+      method: "GET",
+      path: `/${name}`,
+      operation: {
+        operationId: uniqueName(`get_${snakeName(name)}`, taken),
+        summary: `Get ${name}`,
+        tags: [name],
+        responses: { "200": { description: name, content: jsonContent(entity) } },
+      },
+    });
     operations.push({
       method: "PATCH",
       path: `/${name}`,
-      operation: { operationId: uniqueName(`update_${snakeName(name)}`, taken), summary: `Update ${name}`, tags: [name], requestBody: { required: true, content: jsonContent(entity) }, responses: { "204": { description: "Updated" } } },
+      operation: {
+        operationId: uniqueName(`update_${snakeName(name)}`, taken),
+        summary: `Update ${name}`,
+        tags: [name],
+        requestBody: { required: true, content: jsonContent(entity) },
+        responses: { "204": { description: "Updated" } },
+      },
     });
   }
   for (const node of childrenNamed(container, "FunctionImport")) {
@@ -323,14 +390,31 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
     const method = legacy && /post/i.test(attribute(node, "HttpMethod")) ? "POST" : "GET";
     const description = callable?.description || descriptionOf(node);
     const result = returns ? typeSchema(model, returns, SCHEMA_DEPTH) : {};
-    const responses = { "200": { description: "Result", content: jsonContent(collectionInner(returns) ? { type: "object", properties: { value: result } } : result) } };
+    const responses = {
+      "200": {
+        description: "Result",
+        content: jsonContent(collectionInner(returns) ? { type: "object", properties: { value: result } } : result),
+      },
+    };
     const params = parameters.map((parameter) => {
-      const entry: JsonMap = { name: legacy ? parameter.name : argName(parameter.name, "value"), in: legacy ? "query" : "path", required: legacy ? !parameter.nullable : true, schema: typeSchema(model, parameter.type, 1) };
+      const entry: JsonMap = {
+        name: legacy ? parameter.name : argName(parameter.name, "value"),
+        in: legacy ? "query" : "path",
+        required: legacy ? !parameter.nullable : true,
+        schema: typeSchema(model, parameter.type, 1),
+      };
       if (parameter.description) entry.description = clip(parameter.description, 300);
       return entry;
     });
-    const path = legacy ? `/${name}` : `/${name}(${parameters.map((parameter) => `${parameter.name}=${literal(argName(parameter.name, "value"), parameter.type)}`).join(",")})`;
-    const operation: JsonMap = { operationId: uniqueName(snakeName(name), taken), summary: clip(description.split("\n")[0] || `Call function ${name}`, 200), tags: ["Functions"], responses };
+    const path = legacy
+      ? `/${name}`
+      : `/${name}(${parameters.map((parameter) => `${parameter.name}=${literal(argName(parameter.name, "value"), parameter.type)}`).join(",")})`;
+    const operation: JsonMap = {
+      operationId: uniqueName(snakeName(name), taken),
+      summary: clip(description.split("\n")[0] || `Call function ${name}`, 200),
+      tags: ["Functions"],
+      responses,
+    };
     if (description) operation.description = clip(description, 2_000);
     if (params.length) operation.parameters = params;
     if (method === "GET") operation["x-llmhub-action"] = "read";
@@ -355,7 +439,13 @@ export function csdlToOpenApi(source: string, url?: string): JsonMap | null {
       operationId: uniqueName(snakeName(name), taken),
       summary: clip(callable.description.split("\n")[0] || `Call action ${name}`, 200),
       tags: ["Actions"],
-      responses: { "200": { description: "Result", ...(callable.returns ? { content: jsonContent(typeSchema(model, callable.returns, SCHEMA_DEPTH)) } : {}) }, "204": { description: "Done" } },
+      responses: {
+        "200": {
+          description: "Result",
+          ...(callable.returns ? { content: jsonContent(typeSchema(model, callable.returns, SCHEMA_DEPTH)) } : {}),
+        },
+        "204": { description: "Done" },
+      },
     };
     if (callable.parameters.length) operation.requestBody = { required: required.length > 0, content: jsonContent(body) };
     if (callable.description) operation.description = clip(callable.description, 2_000);

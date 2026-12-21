@@ -134,14 +134,9 @@ function chatToolChoice(choice: ResponsesRequest["tool_choice"]): unknown {
   return { type: "function", function: { name: choice.name } };
 }
 
-export function responsesToChat(
-  request: ResponsesRequest,
-  history: JsonMap[],
-): { body: JsonMap; conversation: JsonMap[] } {
+export function responsesToChat(request: ResponsesRequest, history: JsonMap[]): { body: JsonMap; conversation: JsonMap[] } {
   const conversation = [...history, ...responsesInputToMessages(request.input)];
-  const messages = request.instructions
-    ? [{ role: "system", content: request.instructions }, ...conversation]
-    : conversation;
+  const messages = request.instructions ? [{ role: "system", content: request.instructions }, ...conversation] : conversation;
   const body: JsonMap = { model: request.model, messages };
   if (request.tools?.length) {
     body.tools = request.tools.map((tool) => {
@@ -217,10 +212,7 @@ export function responsesUsage(usage: unknown): JsonMap {
   const rec = asRecord(usage);
   const input = Number(rec?.prompt_tokens ?? rec?.input_tokens ?? 0) || 0;
   const output = Number(rec?.completion_tokens ?? rec?.output_tokens ?? 0) || 0;
-  const cached =
-    Number(
-      asRecord(rec?.prompt_tokens_details)?.cached_tokens ?? rec?.cache_read_input_tokens ?? 0,
-    ) || 0;
+  const cached = Number(asRecord(rec?.prompt_tokens_details)?.cached_tokens ?? rec?.cache_read_input_tokens ?? 0) || 0;
   const reasoning = Number(asRecord(rec?.completion_tokens_details)?.reasoning_tokens ?? 0) || 0;
   return {
     input_tokens: input,
@@ -387,18 +379,13 @@ export function inputItems(input: string | ResponsesInputItem[] | null | undefin
     const prefix = item.type === "message" ? "msg" : item.type === "reasoning" ? "rs" : "item";
     const withId: JsonMap = { id: `${prefix}_${newId()}`, ...item };
     if (item.type === "message" && typeof item.content === "string") {
-      withId.content = [
-        { type: item.role === "assistant" ? "output_text" : "input_text", text: item.content },
-      ];
+      withId.content = [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }];
     }
     return withId;
   });
 }
 
-export function pageItems(
-  items: JsonMap[],
-  query: { after?: string | null; limit?: string | null; order?: string | null },
-): JsonMap {
+export function pageItems(items: JsonMap[], query: { after?: string | null; limit?: string | null; order?: string | null }): JsonMap {
   const ordered = query.order === "asc" ? [...items] : [...items].reverse();
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
   const start = query.after ? ordered.findIndex((item) => item.id === query.after) + 1 : 0;

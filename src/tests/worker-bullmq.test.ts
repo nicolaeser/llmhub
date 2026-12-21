@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
-import test, { after, mock } from "node:test";
+import { test, afterAll, spyOn, jest } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { QUEUE_NAMES } from "@/lib/jobs/queues";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
@@ -38,17 +38,17 @@ const logLines: { level: string; event: string; [key: string]: unknown }[] = [];
 const capture = (line: string) => {
   logLines.push(JSON.parse(line));
 };
-mock.method(console, "log", capture);
-mock.method(console, "error", capture);
-mock.method(console, "warn", capture);
-const socketConnects = mock.method(net.Socket.prototype, "connect");
-mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
-after(() => mock.timers.reset());
+spyOn(console, "log").mockImplementation(capture);
+spyOn(console, "error").mockImplementation(capture);
+spyOn(console, "warn").mockImplementation(capture);
+const socketConnects = spyOn(net.Socket.prototype, "connect");
+jest.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+afterAll(() => jest.useRealTimers());
 const timerProbe = setTimeout(() => {}, 1);
 const mockedTimer: { unref(): unknown } = Object.getPrototypeOf(timerProbe);
-const unrefs = mock.method(mockedTimer, "unref");
+const unrefs = spyOn(mockedTimer, "unref");
 clearTimeout(timerProbe);
-const unrefed = (timer: unknown) => unrefs.mock.calls.some((call) => call.this === timer);
+const unrefed = (timer: unknown) => unrefs.mock.contexts.some((context) => context === timer);
 
 const g = globalThis as GlobalWithWorkerBoot;
 const bootAt = Date.now();
@@ -69,7 +69,9 @@ async function flush(condition: () => boolean = () => true) {
 
 const bullmqUnavailable = () => logLines.filter((line) => line.event === "worker.bullmq_unavailable");
 const leaseClaims = () =>
-  recordedDb.called("Setting", "createAndCount").flatMap((call) => (call.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock"));
+  recordedDb
+    .called("Setting", "createAndCount")
+    .flatMap((call) => (call.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock"));
 const sweeps = () => recordedDb.called("PasswordResetToken", "deleteAndCount");
 
 test("a worker with Redis configured but unreachable falls back to local timers without building BullMQ workers", async () => {
@@ -94,18 +96,18 @@ test("a worker with Redis configured but unreachable falls back to local timers 
     bullmqUnavailable().map(({ err, attempt, retryInMs }) => ({ err, attempt, retryInMs })),
     [{ err: "Redis is unreachable", attempt: 0, retryInMs: 5_000 }],
   );
-  assert.equal(socketConnects.mock.callCount(), 0);
+  assert.equal(socketConnects.mock.calls.length, 0);
 });
 
 test("a worker that booted without Redis keeps retrying BullMQ with backoff and keeps its local timers", async () => {
   const { getWorkerMode } = await import("@/worker/health");
   const localTimer = g.__llmhubWorkerTimer;
-  mock.timers.tick(4_999);
+  jest.advanceTimersByTime(4_999);
   await flush();
   assert.equal(bullmqUnavailable().length, 1);
-  mock.timers.tick(1);
+  jest.advanceTimersByTime(1);
   await flush(() => bullmqUnavailable().length === 2);
-  mock.timers.tick(10_000);
+  jest.advanceTimersByTime(10_000);
   await flush(() => bullmqUnavailable().length === 3);
   assert.deepEqual(
     bullmqUnavailable().map(({ attempt, retryInMs }) => [attempt, retryInMs]),
@@ -119,7 +121,7 @@ test("a worker that booted without Redis keeps retrying BullMQ with backoff and 
   assert.equal(g.__llmhubWorkerTimer, localTimer);
   assert.equal(unrefed(g.__llmhubBullmqRetry), true);
   assert.equal(g.__llmhubQueueWorkers, undefined);
-  assert.equal(socketConnects.mock.callCount(), 0);
+  assert.equal(socketConnects.mock.calls.length, 0);
 });
 
 test("BullMQ retries back off exponentially up to five minutes", async () => {
@@ -137,7 +139,7 @@ test("the local maintenance sweep runs only while this replica holds the lease",
 
   leaseHeldElsewhere = false;
   const claimsBefore = leaseClaims().length;
-  mock.timers.tick(bootAt + 60_000 - Date.now());
+  jest.advanceTimersByTime(bootAt + 60_000 - Date.now());
   await flush(() => sweeps().length === 1);
   assert.equal(leaseClaims().length, claimsBefore + 1);
   assert.equal(leaseClaims().at(-1)?.value, String(bootAt + 60_000 + 55_000));
@@ -148,9 +150,10 @@ test("claimLease takes a free or expired lease and yields to a live one", async 
   calls.length = 0;
   leaseHeldElsewhere = false;
   assert.equal(await claimLease("probe_lock", 1_000, 5_000), true);
-  assert.deepEqual(calls.map((call) => [call.model, call.method, call.args]), [
-    ["Setting", "createAndCount", [[{ key: "probe_lock", value: "6000" }], { onConflict: "skip" }]],
-  ]);
+  assert.deepEqual(
+    calls.map((call) => [call.model, call.method, call.args]),
+    [["Setting", "createAndCount", [[{ key: "probe_lock", value: "6000" }], { onConflict: "skip" }]]],
+  );
 
   calls.length = 0;
   leaseHeldElsewhere = true;
@@ -181,7 +184,7 @@ test("shutdown cancels the pending BullMQ retry and the local timers", async () 
   assert.equal(g.__llmhubWorkerTimer, undefined);
   assert.equal(g.__llmhubModelSyncTimer, undefined);
   assert.ok(logLines.some((line) => line.event === "worker.shutdown" && line.signal === "SIGTERM"));
-  mock.timers.tick(600_000);
+  jest.advanceTimersByTime(600_000);
   await flush();
   assert.equal(bullmqUnavailable().length, warnings);
   assert.equal(leaseClaims().length, claims);
@@ -190,7 +193,7 @@ test("shutdown cancels the pending BullMQ retry and the local timers", async () 
 test("starting the worker returns at once and never exits while Redis does not answer", async () => {
   const { startWorker } = await import("@/worker/boot");
   const { getWorkerMode } = await import("@/worker/health");
-  const exit = mock.method(process, "exit", () => undefined);
+  const exit = spyOn(process, "exit").mockImplementation((() => undefined) as typeof process.exit);
   g.__llmhubWorkerBoot = undefined;
   sharedRedis.__llmhubRedis = new Promise(() => {});
   assert.equal(startWorker(), undefined);
@@ -200,8 +203,8 @@ test("starting the worker returns at once and never exits while Redis does not a
   const pending = Symbol("pending");
   assert.equal(await Promise.race([boot, Promise.resolve(pending)]), pending);
   assert.notEqual(getWorkerMode(), "bullmq");
-  assert.equal(exit.mock.callCount(), 0);
-  exit.mock.restore();
+  assert.equal(exit.mock.calls.length, 0);
+  exit.mockRestore();
 });
 
 test("switching to BullMQ needs a live Redis, so the switch order is pinned in source", async () => {

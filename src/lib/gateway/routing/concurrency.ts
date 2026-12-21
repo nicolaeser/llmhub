@@ -27,12 +27,9 @@ export function concurrencyLimitedError(now = Date.now()): GateError {
 }
 
 export function keyConcurrencyLimitedError(kind: string, now = Date.now()): GateError {
-  return new GateError(
-    429,
-    "concurrency_limit_exceeded",
-    `too many concurrent requests from this API key on ${kind} accounts; retry shortly`,
-    { retryAt: now + CONCURRENCY_RETRY_MS },
-  );
+  return new GateError(429, "concurrency_limit_exceeded", `too many concurrent requests from this API key on ${kind} accounts; retry shortly`, {
+    retryAt: now + CONCURRENCY_RETRY_MS,
+  });
 }
 
 export function isConcurrencyLimited(err: unknown): err is GateError {

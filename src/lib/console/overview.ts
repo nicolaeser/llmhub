@@ -59,7 +59,9 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
   const nowDate = new Date(now);
 
   const [providerCount, health, models, directory, ownCompany, keys, usage, firstRequest] = await Promise.all([
-    readsProviders ? db.orm.public.ProviderConnection.aggregate((aggregate) => ({ providers: aggregate.count() })).then((row) => row.providers) : null,
+    readsProviders
+      ? db.orm.public.ProviderConnection.aggregate((aggregate) => ({ providers: aggregate.count() })).then((row) => row.providers)
+      : null,
     readsProviders ? loadProviderHealth(HEALTH_MINUTES) : null,
     readsModels ? loadModelPolicies() : null,
     readsCompanies && platform ? loadCompanyDirectory() : null,
@@ -150,11 +152,8 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
           total: keys.rows.length,
           active: keys.rows.filter(
             (key) =>
-              keyState(
-                { blocked: key.blocked, paused: key.paused, pausedUntil: key.paused_until },
-                nowDate,
-                keys.held[key.token_id],
-              ) === "active",
+              keyState({ blocked: key.blocked, paused: key.paused, pausedUntil: key.paused_until }, nowDate, keys.held[key.token_id]) ===
+              "active",
           ).length,
         }
       : null,

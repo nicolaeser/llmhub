@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const maxDuration = 60;
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: connectJoinBodySchema },
-  ({ body }) => joinConnectLink(body),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: connectJoinBodySchema }, ({ body }) =>
+  joinConnectLink(body),
 );

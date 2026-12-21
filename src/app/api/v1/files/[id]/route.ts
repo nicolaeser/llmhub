@@ -4,10 +4,7 @@ import { GateError } from "@/lib/gateway/errors";
 import { canReadObject, deleteObject, fileJson, getObject } from "@/lib/gateway/storage/objects";
 import { ownerId } from "@/lib/gateway/core";
 
-export async function GET(
-  req: Request,
-  ctx: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const principal = await gateRequest(req);
     const { id } = await ctx.params;
@@ -21,10 +18,7 @@ export async function GET(
   }
 }
 
-export async function DELETE(
-  req: Request,
-  ctx: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const principal = await gateRequest(req);
     const { id } = await ctx.params;

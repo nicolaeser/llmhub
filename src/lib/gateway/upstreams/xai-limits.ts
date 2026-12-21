@@ -48,12 +48,7 @@ function window(percent: number, windowSeconds: number, end: unknown): LimitWind
   };
 }
 
-export function xaiLimits(
-  weekly: JsonMap | null,
-  monthly: JsonMap | null,
-  plan: string,
-  now = Date.now(),
-): SubscriptionLimits {
+export function xaiLimits(weekly: JsonMap | null, monthly: JsonMap | null, plan: string, now = Date.now()): SubscriptionLimits {
   const windows: LimitWindow[] = [];
   const week = asRecord(weekly?.config);
   const weekPeriod = asRecord(week?.currentPeriod ?? week?.current_period);

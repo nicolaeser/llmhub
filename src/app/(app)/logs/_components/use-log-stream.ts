@@ -41,11 +41,7 @@ function withSince(base: string, since: string | null): string {
   return `${base}${base.includes("?") ? "&" : "?"}since=${encodeURIComponent(since)}`;
 }
 
-export function useLogStream(
-  filters: LogFilterValues | null,
-  since: string | null,
-  onRows: (batch: LiveLogRows) => void,
-): LogStream {
+export function useLogStream(filters: LogFilterValues | null, since: string | null, onRows: (batch: LiveLogRows) => void): LogStream {
   const filterKey = filters ? JSON.stringify(filters) : null;
   const base = useMemo(() => (filterKey ? logLiveUrl(JSON.parse(filterKey) as LogFilterValues, null) : null), [filterKey]);
   const [state, setState] = useState<StreamState>(() => idle(base));
@@ -119,9 +115,7 @@ export function useLogStream(
         const items = running.items.length ? running.items : NO_RUNNING;
         bufferRef.current = retainLiveBuffer(bufferRef.current, items);
         const output = publish(items);
-        update((current) =>
-          current.running === items && sameLiveOutput(current.output, output) ? null : { running: items, output },
-        );
+        update((current) => (current.running === items && sameLiveOutput(current.output, output) ? null : { running: items, output }));
       });
       next.addEventListener("output", (event) => {
         markOpen();

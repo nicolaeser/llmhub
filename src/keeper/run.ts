@@ -55,7 +55,10 @@ export async function runKeeper(): Promise<void> {
   process.once("SIGTERM", () => void stop("SIGTERM"));
   process.once("SIGINT", () => void stop("SIGINT"));
   logger.info("keeper.started", { cycleMs: KEEPER_CYCLE_MS, journal: await loginJournal.available() });
-  running = waitForDatabase(() => db.orm.public.ProviderLogin.aggregate((aggregate) => ({ logins: aggregate.count() })), { stopped: () => stopping, onAttempt: beat })
+  running = waitForDatabase(() => db.orm.public.ProviderLogin.aggregate((aggregate) => ({ logins: aggregate.count() })), {
+    stopped: () => stopping,
+    onAttempt: beat,
+  })
     .then(() => undefined)
     .finally(() => {
       running = null;

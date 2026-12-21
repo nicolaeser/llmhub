@@ -2,7 +2,7 @@ import { resetGateway, setOverride } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { applyGuardrails, withTrace } from "@/lib/gateway/access/gate";
 import { blocksRunning } from "@/lib/gateway/request-logs/log-live";
@@ -329,14 +329,17 @@ test("aggregateGuardrailStats counts totals, rules, PII entities, and top models
     inputHits: 2,
     outputHits: 1,
   });
-  assert.deepEqual(stats.byPii.find((row) => row.entity === "CREDIT_CARD"), {
-    entity: "CREDIT_CARD",
-    total: 1,
-    blocked: 1,
-    flaggedOrMasked: 0,
-    inputHits: 1,
-    outputHits: 0,
-  });
+  assert.deepEqual(
+    stats.byPii.find((row) => row.entity === "CREDIT_CARD"),
+    {
+      entity: "CREDIT_CARD",
+      total: 1,
+      blocked: 1,
+      flaggedOrMasked: 0,
+      inputHits: 1,
+      outputHits: 0,
+    },
+  );
   assert.deepEqual(stats.byModel, [
     { model: "gpt-4o", total: 2, blocked: 1, flagged: 1 },
     { model: "claude-sonnet", total: 1, blocked: 1, flagged: 0 },
@@ -346,7 +349,10 @@ test("aggregateGuardrailStats counts totals, rules, PII entities, and top models
 test("loadGuardrailStats enforces permissions before DB access and scopes queries by spendScope", async () => {
   for (const granted of [[], ["settings:read"], ["spend:read"]] as Permission[][]) {
     recordedDb.reset();
-    await assert.rejects(runAsPrincipal(sessionOf(granted), () => loadGuardrailStats(7)), /FORBIDDEN/);
+    await assert.rejects(
+      runAsPrincipal(sessionOf(granted), () => loadGuardrailStats(7)),
+      /FORBIDDEN/,
+    );
     assert.equal(recordedDb.called("RequestLog").length, 0);
   }
 

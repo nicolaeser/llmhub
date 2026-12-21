@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/setup/[shell]/route";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
@@ -51,9 +51,9 @@ test("authenticateBearer rejects setup tickets before any database lookup", asyn
   assert.deepEqual(recordedDb.calls, []);
 });
 
-test("setup commands reject a configured host containing shell punctuation before storing a ticket", async (t) => {
+test("setup commands reject a configured host containing shell punctuation before storing a ticket", async () => {
   const previous = process.env.NEXT_PUBLIC_APP_URL;
-  t.after(() => {
+  onTestFinished(() => {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
     else process.env.NEXT_PUBLIC_APP_URL = previous;
   });
@@ -75,10 +75,7 @@ test("createSetupTicket enforces permissions, validates tools and MCP access, se
 
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ]) } });
-  await assert.rejects(
-    () => createSetupTicket({ tool: "aider", mode: "llm", llm: { route: "api" } }),
-    /SETUP_TOOL_UNSUPPORTED/,
-  );
+  await assert.rejects(() => createSetupTicket({ tool: "aider", mode: "llm", llm: { route: "api" } }), /SETUP_TOOL_UNSUPPORTED/);
 
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ, PERMISSIONS.MCP_READ]) } });

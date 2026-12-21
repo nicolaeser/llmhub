@@ -1,19 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Alert,
-  Button,
-  buttonVariants,
-  Card,
-  Chip,
-  Label,
-  ListBox,
-  Select,
-  Spinner,
-  Table,
-  toast,
-} from "@heroui/react";
+import { Alert, Button, buttonVariants, Card, Chip, Label, ListBox, Select, Spinner, Table, toast } from "@heroui/react";
 import { Activity, ExternalLink, ShieldAlert, ShieldCheck, ShieldX, UserRound } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
@@ -74,8 +62,7 @@ export default function StatsTab({
     if (row.kind === "rule") return matchedRuleOf(row)?.action ?? null;
     if (row.kind === "injection") {
       if (!policy.injection.enabled) return null;
-      const covered =
-        policy.injection.checks.length === 0 || policy.injection.checks.includes(row.name as InjectionCheck);
+      const covered = policy.injection.checks.length === 0 || policy.injection.checks.includes(row.name as InjectionCheck);
       return covered ? policy.injection.action : null;
     }
     if (!policy.secrets.enabled) return null;
@@ -244,11 +231,7 @@ export default function StatsTab({
       {pending ? (
         <SectionLoading shape="table" rows={6} />
       ) : totals.evaluatedWithHits === 0 ? (
-        <EmptyState
-          icon={ShieldCheck}
-          title={t("activity.emptyTitle")}
-          description={t("activity.emptyHint", { n: days })}
-        />
+        <EmptyState icon={ShieldCheck} title={t("activity.emptyTitle")} description={t("activity.emptyHint", { n: days })} />
       ) : (
         <div className="space-y-5">
           <Card className="gap-4">
@@ -390,9 +373,7 @@ export default function StatsTab({
                           {byPii.map((row) => (
                             <Table.Row key={row.entity} id={row.entity}>
                               <Table.Cell>
-                                <span className="text-sm font-medium break-words text-foreground">
-                                  {t("entityLabel", { id: row.entity })}
-                                </span>
+                                <span className="text-sm font-medium break-words text-foreground">{t("entityLabel", { id: row.entity })}</span>
                               </Table.Cell>
                               <Table.Cell>
                                 <span className="text-sm tabular-nums">{count(row.total)}</span>

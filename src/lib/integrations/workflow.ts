@@ -115,12 +115,7 @@ function decide(
   );
 }
 
-async function requestNode(
-  node: WorkflowNode,
-  ctx: Record<string, unknown>,
-  deps: WorkflowDeps,
-  tool: string,
-): Promise<StepRecord> {
+async function requestNode(node: WorkflowNode, ctx: Record<string, unknown>, deps: WorkflowDeps, tool: string): Promise<StepRecord> {
   const method = (node.method ?? "GET").toUpperCase();
   const path = String(render(node.path ?? "/", ctx));
   const operation = node.endpointId || node.operation || `${method} ${path}`;
@@ -217,7 +212,14 @@ export async function executeWorkflow(
       const known = deps.endpoints.find((item) => item.operationId === operation);
       decision = decide(deps, tool, operation, known?.sideEffect ?? "read", input);
       const ok = decision.decision === "allow" && (!decision.approval || Boolean(deps.approved));
-      return { id: node.id, type: node.type, ok, operation, error: ok ? undefined : decision.reason === "allow_rule" ? "approval_required" : decision.reason, output: decision };
+      return {
+        id: node.id,
+        type: node.type,
+        ok,
+        operation,
+        error: ok ? undefined : decision.reason === "allow_rule" ? "approval_required" : decision.reason,
+        output: decision,
+      };
     }
     if (node.type === "request") return requestNode(node, ctx, deps, tool);
     if (node.type === "transform") return { id: node.id, type: node.type, ok: true, output: transform(node, ctx) };
@@ -265,7 +267,12 @@ export async function executeWorkflow(
           steps.push(record);
           (ctx.steps as Record<string, unknown>)[child.id] = record.output ?? null;
           if (!record.ok && !record.skipped) {
-            const status = record.error === "approval_required" ? "approval_required" : record.error === "deny_rule" || record.error === "deny_by_default" ? "denied" : "failed";
+            const status =
+              record.error === "approval_required"
+                ? "approval_required"
+                : record.error === "deny_rule" || record.error === "deny_by_default"
+                  ? "denied"
+                  : "failed";
             return { status, output: null, steps, error: record.error ?? "step_failed", operation: record.operation ?? "", decision };
           }
         }
@@ -306,7 +313,12 @@ export async function executeWorkflow(
     steps.push(record);
     (ctx.steps as Record<string, unknown>)[node.id] = record.output ?? null;
     if (!record.ok && !record.skipped) {
-      const status = record.error === "approval_required" ? "approval_required" : record.error === "deny_rule" || record.error === "deny_by_default" ? "denied" : "failed";
+      const status =
+        record.error === "approval_required"
+          ? "approval_required"
+          : record.error === "deny_rule" || record.error === "deny_by_default"
+            ? "denied"
+            : "failed";
       return { status, output: record.output ?? null, steps, error: record.error ?? "step_failed", operation: record.operation ?? "", decision };
     }
     if (node.type === "output") {
@@ -343,6 +355,6 @@ export function defaultPolicyFor(endpoint: EndpointDraft): ExecutionPolicy {
   return {
     ...DEFAULT_EXECUTION_POLICY,
     requiresApproval: endpoint.sideEffect === "destructive" || endpoint.sideEffect === "sensitive",
-    ...endpoint.sideEffect === "read" ? { maxRetries: 1 } : {},
+    ...(endpoint.sideEffect === "read" ? { maxRetries: 1 } : {}),
   };
 }

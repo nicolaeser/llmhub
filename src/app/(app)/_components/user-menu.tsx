@@ -41,7 +41,11 @@ export default function UserMenu({ user, variant }: { user: ConsoleUser; variant
   const showError = useErrorToast();
   const build = useBuildStatus();
   const { resolvedTheme, setTheme } = useTheme();
-  const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const mounted = useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
   const isDark = mounted ? resolvedTheme !== "light" : true;
   const signOut = useRef<HTMLFormElement>(null);
   const [, startLocale] = useTransition();

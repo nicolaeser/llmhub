@@ -6,30 +6,11 @@ import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { APP_PLATFORMS, liveSession } from "@/lib/auth/session-kind";
 import { SESSION_FACTORS, requestMeta } from "@/lib/auth/session";
-import {
-  passkeyRegistrationOptions,
-  passkeysAvailable,
-  registerPasskey,
-} from "@/lib/auth/passkeys";
+import { passkeyRegistrationOptions, passkeysAvailable, registerPasskey } from "@/lib/auth/passkeys";
 import { RECOVERY_CODE_COUNT, newRecoveryCodes } from "@/lib/auth/recovery-codes";
-import {
-  guardSecondFactor,
-  remainingRecoveryCodes,
-  requireStepUp,
-} from "@/lib/auth/second-factor";
-import {
-  LOGIN_ATTEMPT_WINDOW_MS,
-  clearFailedAttempts,
-  releaseAttempts,
-  reserveAttempts,
-} from "@/lib/auth/throttle";
-import {
-  matchTotp,
-  newTotpSecret,
-  openTotpSecret,
-  sealTotpSecret,
-  totpEnrollment,
-} from "@/lib/auth/totp";
+import { guardSecondFactor, remainingRecoveryCodes, requireStepUp } from "@/lib/auth/second-factor";
+import { LOGIN_ATTEMPT_WINDOW_MS, clearFailedAttempts, releaseAttempts, reserveAttempts } from "@/lib/auth/throttle";
+import { matchTotp, newTotpSecret, openTotpSecret, sealTotpSecret, totpEnrollment } from "@/lib/auth/totp";
 import {
   TOTP_ENROLLMENT_WINDOW_MS,
   discardPendingEnrollment,
@@ -37,12 +18,7 @@ import {
   pendingEnrollmentSecret,
   stageTotpEnrollment,
 } from "@/lib/auth/totp-enrollment";
-import {
-  recordSecurityEvent,
-  securityEvent,
-  securityEventViews,
-  userActor,
-} from "@/lib/auth/security-events";
+import { recordSecurityEvent, securityEvent, securityEventViews, userActor } from "@/lib/auth/security-events";
 import {
   changePasswordSchema,
   passkeyFinishSchema,
@@ -148,9 +124,7 @@ export async function changeOwnPassword(session: AuthenticatedSession, raw: unkn
   const userId = session.user.id;
   assertPasswordPolicy(input.newPassword, [session.user.email, session.user.username]);
   const throttleKey = `password-change:${userId}`;
-  const reservation = await reserveAttempts([
-    { key: throttleKey, limit: PASSWORD_CHANGE_FAILURES, windowMs: LOGIN_ATTEMPT_WINDOW_MS },
-  ]);
+  const reservation = await reserveAttempts([{ key: throttleKey, limit: PASSWORD_CHANGE_FAILURES, windowMs: LOGIN_ATTEMPT_WINDOW_MS }]);
   const current = session.user.password;
   const matches = await verifyPassword(current, input.currentPassword);
   if (!matches) throw new AuthError("PASSWORD_INCORRECT");
@@ -189,9 +163,7 @@ export async function confirmOwnTotpEnrollment(session: AuthenticatedSession, ra
   const { code } = parseAuthInput(totpCodeSchema, raw);
   const userId = session.user.id;
   const pendingSecret = await pendingEnrollmentSecret(userId);
-  const step = await guardSecondFactor(userId, () =>
-    matchTotp(openTotpSecret(userId, pendingSecret), code, null),
-  );
+  const step = await guardSecondFactor(userId, () => matchTotp(openTotpSecret(userId, pendingSecret), code, null));
   const { codes, hashes } = newRecoveryCodes();
   const meta = await requestMeta();
   const enrolled = await db.transaction(async (tx) => {
@@ -208,10 +180,7 @@ export async function cancelOwnTotpEnrollment(session: AuthenticatedSession) {
   return { cancelled: true as const };
 }
 
-export async function startTotpReplacement(
-  session: AuthenticatedSession,
-  raw: unknown,
-): Promise<TotpEnrollment> {
+export async function startTotpReplacement(session: AuthenticatedSession, raw: unknown): Promise<TotpEnrollment> {
   const { code } = parseAuthInput(stepUpSchema, raw);
   const userId = session.user.id;
   await requireStepUp(userId, code);
@@ -231,18 +200,11 @@ export async function confirmTotpReplacement(session: AuthenticatedSession, raw:
   const { code } = parseAuthInput(totpCodeSchema, raw);
   const userId = session.user.id;
   const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
-  if (
-    !row?.enabledAt ||
-    !row.pendingSecret ||
-    !row.pendingAt ||
-    Date.now() - row.pendingAt.getTime() > REPLACEMENT_WINDOW_MS
-  ) {
+  if (!row?.enabledAt || !row.pendingSecret || !row.pendingAt || Date.now() - row.pendingAt.getTime() > REPLACEMENT_WINDOW_MS) {
     throw new AuthError("TWO_FACTOR_CHANGED");
   }
   const pendingSecret = row.pendingSecret;
-  const step = await guardSecondFactor(userId, () =>
-    matchTotp(openTotpSecret(userId, pendingSecret), code, null),
-  );
+  const step = await guardSecondFactor(userId, () => matchTotp(openTotpSecret(userId, pendingSecret), code, null));
   const meta = await requestMeta();
   const replaced = await db.transaction(async (tx) => {
     const updated = await tx.orm.public.UserTotp.where({ userId, pendingSecret }).updateAndCount({
@@ -321,12 +283,7 @@ export async function startPasskeyRegistration(session: AuthenticatedSession, ra
 
 export async function finishPasskeyRegistration(session: AuthenticatedSession, raw: unknown) {
   const input = parseAuthInput(passkeyFinishSchema, raw);
-  return registerPasskey(
-    session.user.id,
-    input.name,
-    input.response,
-    (await requestMeta()).ipAddress,
-  );
+  return registerPasskey(session.user.id, input.name, input.response, (await requestMeta()).ipAddress);
 }
 
 export async function renameOwnPasskey(session: AuthenticatedSession, raw: unknown) {

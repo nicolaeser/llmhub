@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { transition } from "@/lib/integrations/lifecycle";
 import { authorizeTool, visibleTools, type CallableTool } from "@/lib/integrations/mcp-protocol";
 import { evaluatePolicy, stripFields } from "@/lib/integrations/policy";
@@ -107,8 +107,17 @@ test("mcp listing hides a tool the policy denies", () => {
     execution: { timeoutMs: 1000, maxRetries: 0, maxResponseBytes: 1000, requiresApproval: true, environment: "production" },
     approved: false,
   };
-  const read: CallableTool = { ...tool, name: "find_customers", operation: "find_customers", sideEffect: "read", execution: { ...tool.execution, requiresApproval: false } };
+  const read: CallableTool = {
+    ...tool,
+    name: "find_customers",
+    operation: "find_customers",
+    sideEffect: "read",
+    execution: { ...tool.execution, requiresApproval: false },
+  };
   assert.equal(authorizeTool(tool, {}, now, "production").decision, "deny");
   assert.equal(authorizeTool(read, {}, now, "production").decision, "allow");
-  assert.deepEqual(visibleTools([tool, read], now, "production").map((item) => item.name), ["find_customers"]);
+  assert.deepEqual(
+    visibleTools([tool, read], now, "production").map((item) => item.name),
+    ["find_customers"],
+  );
 });

@@ -75,4 +75,4 @@ Load before changing sign-in, sessions, account security, roles, permissions, fi
 
 ## Validation
 
-`npm test` (auto-mode-safeguards-privacy, pii-detector, auth-permissions, console-scope, console-nav, auth-cookie, auth-factors, auth-schemas, auth-flow, auth-request-guards, password, oidc, first-admin-setup, return-path, client-ip, pii, pii-policy, request-log-record, management-api, sentry-options, sentry-client, worker-sentry).
+`bun run test` (auto-mode-safeguards-privacy, pii-detector, auth-permissions, console-scope, console-nav, auth-cookie, auth-factors, auth-schemas, auth-flow, auth-request-guards, password, oidc, first-admin-setup, return-path, client-ip, pii, pii-policy, request-log-record, management-api, sentry-options, sentry-client, worker-sentry).

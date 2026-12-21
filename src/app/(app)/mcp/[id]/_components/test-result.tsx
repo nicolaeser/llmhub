@@ -27,7 +27,9 @@ export default function TestResult({ result, signIn = false }: { result: McpProb
             : t("form.testFailed")}
         </Alert.Title>
         <Alert.Description>
-          {result.connected ? t("protocol", { era: result.era ?? "unknown", version: result.protocolVersion }) : t("errors.code", { code: result.error })}
+          {result.connected
+            ? t("protocol", { era: result.era ?? "unknown", version: result.protocolVersion })
+            : t("errors.code", { code: result.error })}
         </Alert.Description>
       </Alert.Content>
     </Alert>

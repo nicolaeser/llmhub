@@ -11,7 +11,10 @@ function isArchiveCode(value: string): value is ArchiveErrorCode {
 
 export function archiveErrorCode(err: unknown, lockActive: boolean): ArchiveErrorCode {
   if (err instanceof S3Error) {
-    if (lockActive && (err.code === "InvalidRequest" || err.code === "InvalidBucketState" || err.code === "ObjectLockConfigurationNotFoundError")) {
+    if (
+      lockActive &&
+      (err.code === "InvalidRequest" || err.code === "InvalidBucketState" || err.code === "ObjectLockConfigurationNotFoundError")
+    ) {
       return "LOCK_UNSUPPORTED";
     }
     const code = s3ProbeCode(err).code;

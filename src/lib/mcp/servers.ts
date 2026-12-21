@@ -210,7 +210,11 @@ export async function createHostedMcpServer(raw: unknown) {
       description: input.description,
       url: input.baseUrl,
       kind: "hosted",
-      spec: { tools: input.tools, ...(input.headers ? { headers: input.headers } : {}), ...(input.session ? { session: input.session } : {}) } as JsonValue,
+      spec: {
+        tools: input.tools,
+        ...(input.headers ? { headers: input.headers } : {}),
+        ...(input.session ? { session: input.session } : {}),
+      } as JsonValue,
       authType: input.authType,
       authHeader: authUsesName(input.authType) ? input.authHeader : "",
       authSecret: input.secret.trim() ? seal(input.secret.trim()) : "",
@@ -602,11 +606,7 @@ export async function saveMcpAssignments(raw: unknown) {
   if (!editsMcpRules(session)) throw new AuthError("FORBIDDEN");
   const input = parse(mcpAssignmentsSchema, raw);
   const company = await mcpRuleCompany(session, input.orgId);
-  if (
-    company &&
-    !(await db.orm.public.McpServer.where({ id: input.serverId }).where(visibleToCompany(company)).select("id").first())
-  ) {
-
+  if (company && !(await db.orm.public.McpServer.where({ id: input.serverId }).where(visibleToCompany(company)).select("id").first())) {
     throw new Error("NOT_FOUND");
   }
   const before = await loadRow(input.serverId);

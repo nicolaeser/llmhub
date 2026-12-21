@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 const source = fileURLToPath(new URL("../../src", import.meta.url));
@@ -18,10 +18,6 @@ test("mutations update client state instead of refreshing the router or revalida
   const files = sourceFiles(source);
   assert.ok(files.length > 100);
   for (const file of files) {
-    assert.doesNotMatch(
-      readFileSync(file, "utf8"),
-      /\brevalidate(Path|Tag)\s*\(|\brouter\.refresh\s*\(/,
-      path.relative(source, file),
-    );
+    assert.doesNotMatch(readFileSync(file, "utf8"), /\brevalidate(Path|Tag)\s*\(|\brouter\.refresh\s*\(/, path.relative(source, file));
   }
 });

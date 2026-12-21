@@ -1,7 +1,7 @@
-import { isolateServices, isTestExecution, TEST_APP_SECRET } from "./support/service-env";
+import { isolateServices, TEST_APP_SECRET } from "./support/service-env";
 
-if (isTestExecution()) {
-  isolateServices(process.env);
-  if (!process.env.NODE_ENV) Reflect.set(process.env, "NODE_ENV", "development");
-  process.env.APP_SECRET ??= TEST_APP_SECRET;
-}
+const BUN_TEST_NODE_ENV = "test";
+
+isolateServices(process.env);
+if (!process.env.NODE_ENV || process.env.NODE_ENV === BUN_TEST_NODE_ENV) Reflect.set(process.env, "NODE_ENV", "development");
+process.env.APP_SECRET ??= TEST_APP_SECRET;

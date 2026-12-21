@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   claudeDesktopMcpConfig,
   isKnowledgeEntry,
@@ -135,7 +135,10 @@ test("browser sign-in snippets never contain the key and add each client's sign-
     assert.ok(!text.includes(values.key), `${tool.id} leaks the key`);
     assert.ok(!text.includes("Authorization"), `${tool.id} still sends a header`);
   }
-  assert.equal(codeOf("claudeCode", "add", oauth), `claude mcp add --transport http --scope user github ${github.url}\nclaude mcp add --transport http --scope user knowledge ${docs.url}`);
+  assert.equal(
+    codeOf("claudeCode", "add", oauth),
+    `claude mcp add --transport http --scope user github ${github.url}\nclaude mcp add --transport http --scope user knowledge ${docs.url}`,
+  );
   assert.ok(mcpGuide("claudeCode", oauth).steps.some((step) => step.id === "signin"));
   assert.equal(codeOf("codex", "config", oauth), `[mcp_servers.github]\nurl = "${github.url}"\n\n[mcp_servers.knowledge]\nurl = "${docs.url}"`);
   assert.equal(codeOf("codex", "login", oauth), "codex mcp login github\ncodex mcp login knowledge");

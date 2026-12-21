@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createFormatter, createTranslator, type Messages } from "next-intl";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";
@@ -32,9 +32,7 @@ function input(overrides: Partial<UsagePdfInput> = {}): UsagePdfInput {
       heading: "Ausgaben nach Modell",
       continued: "Ausgaben nach Modell (Fortsetzung)",
       columns: { model: "Modell", share: "Anteil", spend: "Ausgaben", prompt: "Prompt", completion: "Completion" },
-      rows: [
-        { name: "gpt", share: 1, shareLabel: "100 %", spend: "1,5000 €", prompt: "10", completion: "5" },
-      ],
+      rows: [{ name: "gpt", share: 1, shareLabel: "100 %", spend: "1,5000 €", prompt: "10", completion: "5" }],
       total: { name: "Gesamt", spend: "1,5000 €", prompt: "10", completion: "5" },
       empty: "Keine Ausgaben",
     },
@@ -97,8 +95,7 @@ test("usagePdf renders names outside Latin-1 with real glyphs instead of questio
       }
     }
   }
-  const faceOf = (char: string) =>
-    doc.texts.flatMap((text) => text.runs).find((run) => run.glyphs.some((glyph) => glyph.text === char))?.face;
+  const faceOf = (char: string) => doc.texts.flatMap((text) => text.runs).find((run) => run.glyphs.some((glyph) => glyph.text === char))?.face;
   assert.equal(faceOf("Ü"), "Geist-Regular");
   assert.equal(faceOf("ά"), "NotoSans-Regular");
   assert.equal(faceOf("模"), "NotoSansSC-Regular");
@@ -153,7 +150,10 @@ test("usagePdf puts the instance URL, edition, and page label on the letterhead"
   assert.ok(shown.includes("v2026.11.15.abc1234"));
   assert.ok(shown.includes("Page 1 of 1"));
   const pdf = latin1(bytes);
-  assert.match(pdf, /\/Subtype \/Link \/Rect \[[^\]]+\] \/Border \[0 0 0\] \/A << \/Type \/Action \/S \/URI \/URI \(https:\/\/hub\.example\.com\/\) >>/);
+  assert.match(
+    pdf,
+    /\/Subtype \/Link \/Rect \[[^\]]+\] \/Border \[0 0 0\] \/A << \/Type \/Action \/S \/URI \/URI \(https:\/\/hub\.example\.com\/\) >>/,
+  );
   assert.match(pdf, /\/Subject <FEFF00680074007400700073/);
 });
 
@@ -190,8 +190,7 @@ function labelTable(count: number): UsagePdfTable {
   };
 }
 
-const pageCount = (bytes: Uint8Array) =>
-  Number(latin1(bytes).match(/\/Type \/Pages \/Kids \[[^\]]*\] \/Count (\d+)/)?.[1]);
+const pageCount = (bytes: Uint8Array) => Number(latin1(bytes).match(/\/Type \/Pages \/Kids \[[^\]]*\] \/Count (\d+)/)?.[1]);
 const pageLabel = (page: number, total: number) => `Seite ${page} von ${total}`;
 
 test("usagePdf keeps a small label table on the first page instead of a near-empty second page", () => {
@@ -314,7 +313,12 @@ test("drawHeader fills the badge pill with the tone color and keeps the accent f
   }
   const plain = canvas();
   drawHeader(plain, { brand: "LLM Hub", title: "Request", subtitle: "gpt-5", badge: { label: "Draft" } });
-  assert.ok(plain.ops.filter((op) => / c .* h f$/.test(op)).at(-1)?.startsWith(fillOf(COLORS.accent)));
+  assert.ok(
+    plain.ops
+      .filter((op) => / c .* h f$/.test(op))
+      .at(-1)
+      ?.startsWith(fillOf(COLORS.accent)),
+  );
 });
 
 test("drawHeader moves content up when a header has no metadata line", () => {
@@ -361,7 +365,16 @@ test("usageStatsPdf lists the scope and filters under the subtitle", async () =>
 
 test("usagePdf wraps a long scope onto a second line and truncates only beyond that", () => {
   const scope = "Acme Beteiligungsgesellschaft für Forschung und Entwicklung mbH · Konsolen-Benutzer maximiliane.mustermann-schmidt";
-  const wrapped = texts(usagePdf(input({ details: [{ label: "Bereich", value: scope }, { label: "Filter", value: "Modell: gpt-5" }] })));
+  const wrapped = texts(
+    usagePdf(
+      input({
+        details: [
+          { label: "Bereich", value: scope },
+          { label: "Filter", value: "Modell: gpt-5" },
+        ],
+      }),
+    ),
+  );
   const at = wrapped.indexOf("Bereich");
   assert.equal(`${wrapped[at + 1]} ${wrapped[at + 2]}`, scope);
   assert.equal(wrapped[at + 3], "Filter");

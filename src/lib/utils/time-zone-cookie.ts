@@ -28,17 +28,8 @@ export function timeZoneFromCookieHeader(header: string): string | null {
   return null;
 }
 
-export function preferredTimeZone(sources: {
-  cookie: string | null;
-  legacy: string | null;
-  browser: string | null;
-}): string {
-  return (
-    cookieTimeZone(sources.cookie) ??
-    cookieTimeZone(sources.legacy) ??
-    cookieTimeZone(sources.browser) ??
-    FALLBACK_TIME_ZONE
-  );
+export function preferredTimeZone(sources: { cookie: string | null; legacy: string | null; browser: string | null }): string {
+  return cookieTimeZone(sources.cookie) ?? cookieTimeZone(sources.legacy) ?? cookieTimeZone(sources.browser) ?? FALLBACK_TIME_ZONE;
 }
 
 export function browserTimeZone(): string | null {

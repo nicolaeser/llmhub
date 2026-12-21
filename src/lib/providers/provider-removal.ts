@@ -52,9 +52,7 @@ export async function removeProviderConnection(id: string) {
     }
     const touched = [...new Set(routes.map((route) => route.groupAlias))];
     if (!touched.length) return { row, routes: 0, removedGroups: [], emptyGroups: [] };
-    const emptied = await tx.orm.public.ModelGroup.where((group, { fns }) =>
-      fns.and(group.alias.in(touched), group.deployments.none()),
-    )
+    const emptied = await tx.orm.public.ModelGroup.where((group, { fns }) => fns.and(group.alias.in(touched), group.deployments.none()))
       .select("alias", "enabled", "billingMode", "overflowGroup", "fallbackGroups", "autoRoutes", "mergeSystemMessages", "sessionAffinity")
       .include("priceWindows", (windows) => windows.count())
       .all();
@@ -64,7 +62,9 @@ export async function removeProviderConnection(id: string) {
     const referenced = new Set(others.flatMap((group) => [group.overflowGroup, ...asStringArray(group.fallbackGroups)]));
     const emptiedAliases = emptied.map((group) => group.alias);
     const priced = emptiedAliases.length
-      ? await tx.orm.public.MediaPrice.where((price) => price.alias.in(emptiedAliases)).select("alias").all()
+      ? await tx.orm.public.MediaPrice.where((price) => price.alias.in(emptiedAliases))
+          .select("alias")
+          .all()
       : [];
     const pricedAliases = new Set(priced.map((price) => price.alias));
     const removedGroups = catalogOwnedGroups(

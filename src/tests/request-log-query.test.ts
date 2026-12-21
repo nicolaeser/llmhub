@@ -1,7 +1,7 @@
 import "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   createdAtRange,
   logFilterParams,
@@ -152,7 +152,10 @@ test("spend and audit filters reuse the scope and date range", async () => {
   const audit = { objectType: "provider", createdAt: new Date("2026-10-02T00:00:00.000Z") };
   assert.equal(rowMatches(audit, await recordedFilter("GatewayAuditLog", auditLogWhere(filters, true))), true);
   assert.equal(rowMatches({ ...audit, createdAt: new Date(0) }, await recordedFilter("GatewayAuditLog", auditLogWhere(filters, true))), false);
-  assert.equal(rowMatches({ ...audit, createdAt: new Date(0) }, await recordedFilter("GatewayAuditLog", auditLogWhere(parseLogFilters({}), true))), true);
+  assert.equal(
+    rowMatches({ ...audit, createdAt: new Date(0) }, await recordedFilter("GatewayAuditLog", auditLogWhere(parseLogFilters({}), true))),
+    true,
+  );
   const hidden = await recordedFilter("GatewayAuditLog", auditLogWhere(parseLogFilters({}), false));
   for (const objectType of ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"]) {
     assert.equal(rowMatches({ ...audit, objectType }, hidden), false, objectType);

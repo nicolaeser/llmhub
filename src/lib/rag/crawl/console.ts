@@ -6,12 +6,7 @@ import { visibleStore } from "@/lib/rag/console";
 import { checkCrawlUrl, defaultCrawlDeps } from "@/lib/rag/crawl/fetch";
 import { previewCrawl } from "@/lib/rag/crawl/preview";
 import { createSource, sourceView, updateSource } from "@/lib/rag/sources";
-import {
-  MAX_SOURCE_NAME,
-  createCrawlSourceSchema,
-  crawlPreviewSchema,
-  updateCrawlSourceSchema,
-} from "@/schemas/knowledge-crawl";
+import { MAX_SOURCE_NAME, createCrawlSourceSchema, crawlPreviewSchema, updateCrawlSourceSchema } from "@/schemas/knowledge-crawl";
 import type { ZodType } from "zod";
 import type { KnowledgeSourceView } from "@/types/knowledge";
 import type { CrawlConfig, CrawlPreview } from "@/types/knowledge-crawl";
@@ -111,7 +106,14 @@ export async function updateCrawlSource(raw: unknown): Promise<KnowledgeSourceVi
     action: "knowledge_source.update",
     objectType: "knowledge_source",
     objectId: row.id,
-    before: { name: row.name, folderId: row.folderId, config: row.config, schedule: row.schedule, autoRemove: row.autoRemove, autoDiscover: row.autoDiscover },
+    before: {
+      name: row.name,
+      folderId: row.folderId,
+      config: row.config,
+      schedule: row.schedule,
+      autoRemove: row.autoRemove,
+      autoDiscover: row.autoDiscover,
+    },
     after: auditShape({ ...input, name }),
   });
   return sourceView(row.id);

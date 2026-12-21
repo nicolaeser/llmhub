@@ -58,11 +58,7 @@ export default function LogTable({
     return (
       row.memberLabel ||
       row.userLabel ||
-      (row.memberId
-        ? t("deleted", { kind: "member" })
-        : row.userId
-          ? t("deleted", { kind: "user" })
-          : tCommon("none"))
+      (row.memberId ? t("deleted", { kind: "member" }) : row.userId ? t("deleted", { kind: "user" }) : tCommon("none"))
     );
   }
 
@@ -80,9 +76,7 @@ export default function LogTable({
     return (
       <div className="min-w-32">
         {keyCell(row)}
-        {row.system || row.memberId || row.userId ? (
-          <p className="text-xs break-words text-muted">{personLabel(row)}</p>
-        ) : null}
+        {row.system || row.memberId || row.userId ? <p className="text-xs break-words text-muted">{personLabel(row)}</p> : null}
       </div>
     );
   }
@@ -90,9 +84,7 @@ export default function LogTable({
   function usage(row: RequestLogRow) {
     return (
       <div className="min-w-0 tabular-nums">
-        <p className="text-sm whitespace-nowrap">
-          {t("tokenFlow", { prompt: row.promptTokens, completion: row.completionTokens })}
-        </p>
+        <p className="text-sm whitespace-nowrap">{t("tokenFlow", { prompt: row.promptTokens, completion: row.completionTokens })}</p>
         <p className="text-xs whitespace-nowrap text-muted">
           {t("costLatency", { cost: format.number(row.cost, "money"), latency: row.latencyMs })}
         </p>
@@ -121,13 +113,7 @@ export default function LogTable({
 
   function detailButton(row: RequestLogRow) {
     return (
-      <Button
-        isIconOnly
-        size="sm"
-        variant="ghost"
-        aria-label={t("openDetails", { model: row.model })}
-        onPress={() => onOpen(row)}
-      >
+      <Button isIconOnly size="sm" variant="ghost" aria-label={t("openDetails", { model: row.model })} onPress={() => onOpen(row)}>
         <FileText size={14} aria-hidden />
       </Button>
     );
@@ -140,10 +126,7 @@ export default function LogTable({
 
   function changesCell(row: LogsPayload["audit"][number]) {
     return (
-      <code
-        title={[row.before, row.after].filter(Boolean).join("\n")}
-        className="line-clamp-2 max-w-md font-mono text-xs break-all text-muted"
-      >
+      <code title={[row.before, row.after].filter(Boolean).join("\n")} className="line-clamp-2 max-w-md font-mono text-xs break-all text-muted">
         {row.after || row.before || "—"}
       </code>
     );
@@ -188,30 +171,28 @@ export default function LogTable({
             itemKey={(row) => row.id}
             estimatePx={176}
             render={(row) => (
-            <RowCard
-              title={<span className="break-words">{row.model}</span>}
-              description={
-                <>
-                  {requestedModelLine(row)}
-                  {time(row.createdAt)}
-                  <span className="block font-mono text-xs break-words">{row.endpoint || tCommon("none")}</span>
-                </>
-              }
-              aside={detailButton(row)}
-              chips={
-                <>
-                  {statusChip(row)}
-                  {hasChecks(row) ? policyChips(row) : null}
-                </>
-              }
-              details={[
-                { label: t("columns.caller"), value: caller(row) },
-                { label: t("columns.usage"), value: usage(row) },
-                ...(row.labels.length
-                  ? [{ label: t("labels.title"), value: <LabelChips labels={row.labels} />, wide: true }]
-                  : []),
-              ]}
-            />
+              <RowCard
+                title={<span className="break-words">{row.model}</span>}
+                description={
+                  <>
+                    {requestedModelLine(row)}
+                    {time(row.createdAt)}
+                    <span className="block font-mono text-xs break-words">{row.endpoint || tCommon("none")}</span>
+                  </>
+                }
+                aside={detailButton(row)}
+                chips={
+                  <>
+                    {statusChip(row)}
+                    {hasChecks(row) ? policyChips(row) : null}
+                  </>
+                }
+                details={[
+                  { label: t("columns.caller"), value: caller(row) },
+                  { label: t("columns.usage"), value: usage(row) },
+                  ...(row.labels.length ? [{ label: t("labels.title"), value: <LabelChips labels={row.labels} />, wide: true }] : []),
+                ]}
+              />
             )}
           />
         </RowCards>
@@ -265,30 +246,28 @@ export default function LogTable({
                   estimatePx={80}
                   tableColumns={7}
                   render={(row) => (
-                  <Table.Row id={row.id}>
-                    <Table.Cell>
-                      <div className="max-w-xs min-w-44">
-                        <p className="text-sm font-medium break-words">{row.model}</p>
-                        {requestedModelLine(row)}
-                        <p className="font-mono text-xs break-words text-muted">{row.endpoint || tCommon("none")}</p>
-                        {row.labels.length ? (
-                          <div className="mt-1">
-                            <LabelChips labels={row.labels} />
-                          </div>
-                        ) : null}
-                      </div>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <span className="text-sm whitespace-nowrap text-muted tabular-nums">{time(row.createdAt)}</span>
-                    </Table.Cell>
-                    <Table.Cell>{caller(row)}</Table.Cell>
-                    <Table.Cell>{statusChip(row)}</Table.Cell>
-                    <Table.Cell>{usage(row)}</Table.Cell>
-                    <Table.Cell>
-                      {hasChecks(row) ? <div className="flex flex-wrap gap-1">{policyChips(row)}</div> : null}
-                    </Table.Cell>
-                    <Table.Cell>{detailButton(row)}</Table.Cell>
-                  </Table.Row>
+                    <Table.Row id={row.id}>
+                      <Table.Cell>
+                        <div className="max-w-xs min-w-44">
+                          <p className="text-sm font-medium break-words">{row.model}</p>
+                          {requestedModelLine(row)}
+                          <p className="font-mono text-xs break-words text-muted">{row.endpoint || tCommon("none")}</p>
+                          {row.labels.length ? (
+                            <div className="mt-1">
+                              <LabelChips labels={row.labels} />
+                            </div>
+                          ) : null}
+                        </div>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <span className="text-sm whitespace-nowrap text-muted tabular-nums">{time(row.createdAt)}</span>
+                      </Table.Cell>
+                      <Table.Cell>{caller(row)}</Table.Cell>
+                      <Table.Cell>{statusChip(row)}</Table.Cell>
+                      <Table.Cell>{usage(row)}</Table.Cell>
+                      <Table.Cell>{hasChecks(row) ? <div className="flex flex-wrap gap-1">{policyChips(row)}</div> : null}</Table.Cell>
+                      <Table.Cell>{detailButton(row)}</Table.Cell>
+                    </Table.Row>
                   )}
                 />
               </Table.Body>
@@ -310,17 +289,17 @@ export default function LogTable({
             itemKey={(row) => row.id}
             estimatePx={144}
             render={(row) => (
-            <RowCard
-              title={row.model}
-              description={time(row.createdAt)}
-              details={[
-                { label: t("columns.spend"), value: format.number(row.spend, "money") },
-                {
-                  label: t("columns.tokens"),
-                  value: t("tokenSplit", { prompt: row.promptTokens, completion: row.completionTokens }),
-                },
-              ]}
-            />
+              <RowCard
+                title={row.model}
+                description={time(row.createdAt)}
+                details={[
+                  { label: t("columns.spend"), value: format.number(row.spend, "money") },
+                  {
+                    label: t("columns.tokens"),
+                    value: t("tokenSplit", { prompt: row.promptTokens, completion: row.completionTokens }),
+                  },
+                ]}
+              />
             )}
           />
         </RowCards>
@@ -360,14 +339,12 @@ export default function LogTable({
                   estimatePx={56}
                   tableColumns={4}
                   render={(row) => (
-                  <Table.Row id={row.id}>
-                    <Table.Cell>{time(row.createdAt)}</Table.Cell>
-                    <Table.Cell>{row.model}</Table.Cell>
-                    <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
-                    <Table.Cell>
-                      {t("tokenSplit", { prompt: row.promptTokens, completion: row.completionTokens })}
-                    </Table.Cell>
-                  </Table.Row>
+                    <Table.Row id={row.id}>
+                      <Table.Cell>{time(row.createdAt)}</Table.Cell>
+                      <Table.Cell>{row.model}</Table.Cell>
+                      <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
+                      <Table.Cell>{t("tokenSplit", { prompt: row.promptTokens, completion: row.completionTokens })}</Table.Cell>
+                    </Table.Row>
                   )}
                 />
               </Table.Body>
@@ -388,18 +365,18 @@ export default function LogTable({
           itemKey={(row) => row.id}
           estimatePx={160}
           render={(row) => (
-          <RowCard
-            title={row.action}
-            description={time(row.createdAt)}
-            details={[
-              { label: t("columns.actor"), value: row.actor },
-              {
-                label: t("columns.object"),
-                value: t("objectRef", { objectType: row.objectType, objectId: row.objectId }),
-              },
-              { label: t("columns.changes"), value: changesCell(row), wide: true },
-            ]}
-          />
+            <RowCard
+              title={row.action}
+              description={time(row.createdAt)}
+              details={[
+                { label: t("columns.actor"), value: row.actor },
+                {
+                  label: t("columns.object"),
+                  value: t("objectRef", { objectType: row.objectType, objectId: row.objectId }),
+                },
+                { label: t("columns.changes"), value: changesCell(row), wide: true },
+              ]}
+            />
           )}
         />
       </RowCards>
@@ -444,15 +421,13 @@ export default function LogTable({
                 estimatePx={64}
                 tableColumns={5}
                 render={(row) => (
-                <Table.Row id={row.id}>
-                  <Table.Cell>{time(row.createdAt)}</Table.Cell>
-                  <Table.Cell>{row.actor}</Table.Cell>
-                  <Table.Cell>{row.action}</Table.Cell>
-                  <Table.Cell>
-                    {t("objectRef", { objectType: row.objectType, objectId: row.objectId })}
-                  </Table.Cell>
-                  <Table.Cell>{changesCell(row)}</Table.Cell>
-                </Table.Row>
+                  <Table.Row id={row.id}>
+                    <Table.Cell>{time(row.createdAt)}</Table.Cell>
+                    <Table.Cell>{row.actor}</Table.Cell>
+                    <Table.Cell>{row.action}</Table.Cell>
+                    <Table.Cell>{t("objectRef", { objectType: row.objectType, objectId: row.objectId })}</Table.Cell>
+                    <Table.Cell>{changesCell(row)}</Table.Cell>
+                  </Table.Row>
                 )}
               />
             </Table.Body>

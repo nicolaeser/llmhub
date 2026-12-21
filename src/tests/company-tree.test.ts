@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   accessUsersOf,
   matchesKey,
@@ -158,10 +158,7 @@ test("a structure search keeps a matching department whole and filters projects 
   assert.deepEqual(groups(structure, "website"), ["-:p2"]);
   assert.deepEqual(groups(structure, "SUPPORT"), ["t1:p1"]);
   assert.deepEqual(groups(structure, "nothing matches"), []);
-  assert.deepEqual(
-    groups({ ...structure, projects: [{ ...structure.projects[0]!, owner: "ops@example.com" }] }, "ops@"),
-    ["t1:p1"],
-  );
+  assert.deepEqual(groups({ ...structure, projects: [{ ...structure.projects[0]!, owner: "ops@example.com" }] }, "ops@"), ["t1:p1"]);
 });
 
 test("people and keys match by name, email, or key prefix", () => {
@@ -189,32 +186,10 @@ test("a focused row must exist in the loaded company", () => {
 test("row menus offer only what the caller may do", () => {
   const all = { canManage: true, canBudget: true, canCreateKeys: true, canSeeUsage: true };
   const capped = { capped: true, paused: false };
-  assert.deepEqual(nodeActions("team", all, capped), [
-    "edit",
-    "pause",
-    "budget",
-    "boost",
-    "addProject",
-    "usage",
-    "delete",
-  ]);
-  assert.deepEqual(nodeActions("project", all, { capped: false, paused: true }), [
-    "edit",
-    "resume",
-    "budget",
-    "createKey",
-    "usage",
-    "delete",
-  ]);
-  assert.deepEqual(nodeActions("member", { ...all, canManage: false, canCreateKeys: false }, capped), [
-    "budget",
-    "boost",
-    "usage",
-  ]);
-  assert.deepEqual(
-    nodeActions("member", { canManage: false, canBudget: false, canCreateKeys: false, canSeeUsage: false }, capped),
-    [],
-  );
+  assert.deepEqual(nodeActions("team", all, capped), ["edit", "pause", "budget", "boost", "addProject", "usage", "delete"]);
+  assert.deepEqual(nodeActions("project", all, { capped: false, paused: true }), ["edit", "resume", "budget", "createKey", "usage", "delete"]);
+  assert.deepEqual(nodeActions("member", { ...all, canManage: false, canCreateKeys: false }, capped), ["budget", "boost", "usage"]);
+  assert.deepEqual(nodeActions("member", { canManage: false, canBudget: false, canCreateKeys: false, canSeeUsage: false }, capped), []);
 });
 
 test("rows inherit the longest pause of the department and company above them", () => {
@@ -247,10 +222,22 @@ test("rows inherit the longest pause of the department and company above them", 
 test("a company view holds only that company's rows", () => {
   const view = companySlice(structure, "o1");
   assert.ok(view);
-  assert.deepEqual(view.orgs.map((row) => row.id), ["o1"]);
-  assert.deepEqual(view.teams.map((row) => row.id), ["t1"]);
-  assert.deepEqual(view.users.map((row) => row.id), ["u1"]);
-  assert.deepEqual(view.keys.map((row) => row.id), ["k1", "k2", "k3", "k5"]);
+  assert.deepEqual(
+    view.orgs.map((row) => row.id),
+    ["o1"],
+  );
+  assert.deepEqual(
+    view.teams.map((row) => row.id),
+    ["t1"],
+  );
+  assert.deepEqual(
+    view.users.map((row) => row.id),
+    ["u1"],
+  );
+  assert.deepEqual(
+    view.keys.map((row) => row.id),
+    ["k1", "k2", "k3", "k5"],
+  );
   assert.deepEqual(companySlice(structure, "o2")?.projects, []);
   assert.equal(companySlice(structure, "missing"), null);
 });
@@ -277,10 +264,7 @@ test("the directory status reads the pause, then the budget, and then whether th
   assert.equal(companyStatus(companyRow({ projects: 0, members: 0 }), now), "empty");
   assert.equal(companyStatus(companyRow({ projects: 0, members: 2 }), now), "ok");
   assert.equal(companyStatus(companyRow({ paused: true, budget: budget(100, 100) }), now), "paused");
-  assert.equal(
-    companyStatus(companyRow({ paused: true, pausedUntil: "2026-11-11T13:00:00.000Z" }), new Date("2026-11-11T14:00:00Z")),
-    "ok",
-  );
+  assert.equal(companyStatus(companyRow({ paused: true, pausedUntil: "2026-11-11T13:00:00.000Z" }), new Date("2026-11-11T14:00:00Z")), "ok");
   assert.equal(matchesCompany(companyRow({}), "acm"), true);
   assert.equal(matchesCompany(companyRow({}), "beta"), false);
 });
@@ -437,9 +421,7 @@ test("key row menus offer only what the caller may do", () => {
     "rotate",
     "revoke",
   ]);
-  assert.deepEqual(keyMenuActions({ canManage: false, canMcp: true, canBudget: false }, { capped: true, paused: true }), [
-    "mcp",
-  ]);
+  assert.deepEqual(keyMenuActions({ canManage: false, canMcp: true, canBudget: false }, { capped: true, paused: true }), ["mcp"]);
   assert.deepEqual(keyMenuActions({ canManage: false, canMcp: false, canBudget: false }, running), []);
 });
 
@@ -456,7 +438,10 @@ test("usage drill-downs filter by the selected node and drop the company filter 
 test("console users with company access are listed only for platform callers who may read users", () => {
   assert.equal(accessUsersOf(structure, "o1"), null);
   const reader = { ...structure, canSeeUsers: true };
-  assert.deepEqual(accessUsersOf(reader, "o1")?.map((user) => user.id), ["u1"]);
+  assert.deepEqual(
+    accessUsersOf(reader, "o1")?.map((user) => user.id),
+    ["u1"],
+  );
   assert.deepEqual(accessUsersOf(reader, "o2"), []);
   assert.equal(accessUsersOf({ ...reader, companyId: "o1" }, "o1"), null);
 });
@@ -465,8 +450,5 @@ test("loading screens name the company from the scope list or the current compan
   const companies = [{ id: "o1", alias: "Acme" }];
   assert.equal(companyAlias({ scope: { kind: "platform" }, companies, canSwitch: true }, "o1"), "Acme");
   assert.equal(companyAlias({ scope: { kind: "platform" }, companies, canSwitch: true }, "o2"), undefined);
-  assert.equal(
-    companyAlias({ scope: { kind: "company", id: "o2", alias: "Beta" }, companies: [], canSwitch: false }, "o2"),
-    "Beta",
-  );
+  assert.equal(companyAlias({ scope: { kind: "company", id: "o2", alias: "Beta" }, companies: [], canSwitch: false }, "o2"), "Beta");
 });

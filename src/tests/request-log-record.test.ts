@@ -1,6 +1,6 @@
 import { contentSizeBytes } from "@/lib/gateway/request-logs/content-size";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import type { Principal, RequestTrace } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";

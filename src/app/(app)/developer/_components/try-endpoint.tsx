@@ -1,29 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import {
-  Button,
-  Card,
-  Chip,
-  Description,
-  Input,
-  Label,
-  Modal,
-  Spinner,
-  Surface,
-  Tabs,
-  TextArea,
-  TextField,
-  toast,
-} from "@heroui/react";
+import { Button, Card, Chip, Description, Input, Label, Modal, Spinner, Surface, Tabs, TextArea, TextField, toast } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
-import {
-  ANTHROPIC_LEGACY_VERSION,
-  ANTHROPIC_VERSION,
-  exampleRequestBody,
-  openApiPathParams,
-} from "@/lib/gateway/endpoints/openapi";
+import { ANTHROPIC_LEGACY_VERSION, ANTHROPIC_VERSION, exampleRequestBody, openApiPathParams } from "@/lib/gateway/endpoints/openapi";
 import { gatewayPath } from "@/lib/gateway/api-paths";
 import type { OverlayState, TrySnapshot, OpenApiPath } from "@/types/api-ref";
 import { useStoredKey } from "./stored-key";
@@ -59,9 +40,7 @@ async function snapshotOf(res: Response, started: number): Promise<TrySnapshot> 
     contentType,
     bytes: buf.byteLength,
     binary: !text && buf.byteLength > 0,
-    body: text
-      ? new TextDecoder().decode(buf.subarray(0, MAX_SNAPSHOT))
-      : "",
+    body: text ? new TextDecoder().decode(buf.subarray(0, MAX_SNAPSHOT)) : "",
   };
 }
 
@@ -79,31 +58,16 @@ function defaultParams(path: string, models: string[]): Record<string, string> {
   return out;
 }
 
-export default function TryEndpoint({
-  endpoint,
-  models,
-  state,
-}: {
-  endpoint: OpenApiPath;
-  models: string[];
-  state: OverlayState;
-}) {
+export default function TryEndpoint({ endpoint, models, state }: { endpoint: OpenApiPath; models: string[]; state: OverlayState }) {
   const t = useTranslations("ApiRef");
   const tCommon = useTranslations("Common");
-  const names = useMemo(
-    () => openApiPathParams(endpoint.path),
-    [endpoint.path],
-  );
+  const names = useMemo(() => openApiPathParams(endpoint.path), [endpoint.path]);
   const management = endpoint.style === "management";
   const [apiKey, setApiKey] = useStoredKey(management);
   const [format, setFormat] = useState(endpoint.style === "anthropic" ? "anthropic" : "openai");
   const anthropic = format === "anthropic";
-  const [params, setParams] = useState(() =>
-    defaultParams(endpoint.path, models),
-  );
-  const [body, setBody] = useState(
-    () => exampleRequestBody(endpoint.method, endpoint.path, models[0] ?? "") ?? "",
-  );
+  const [params, setParams] = useState(() => defaultParams(endpoint.path, models));
+  const [body, setBody] = useState(() => exampleRequestBody(endpoint.method, endpoint.path, models[0] ?? "") ?? "");
   const [result, setResult] = useState<TrySnapshot | null>(null);
   const [pending, start] = useTransition();
 
@@ -135,10 +99,7 @@ export default function TryEndpoint({
       const started = Date.now();
       try {
         if (key) {
-          const filled = endpoint.path.replace(
-            /\{([A-Za-z0-9_]+)\}/g,
-            (_, name: string) => encodeURIComponent(params[name]!.trim()),
-          );
+          const filled = endpoint.path.replace(/\{([A-Za-z0-9_]+)\}/g, (_, name: string) => encodeURIComponent(params[name]!.trim()));
           const res = await fetch(filled, {
             method: endpoint.method,
             headers: {
@@ -207,12 +168,7 @@ export default function TryEndpoint({
                 </div>
                 <p className="text-sm text-muted">{t("tryHint", { surface: endpoint.style })}</p>
                 {endpoint.style === "dual" ? (
-                  <Tabs
-                    selectedKey={format}
-                    onSelectionChange={(key) => setFormat(String(key))}
-                    aria-label={t("formatLabel")}
-                    className="w-fit"
-                  >
+                  <Tabs selectedKey={format} onSelectionChange={(key) => setFormat(String(key))} aria-label={t("formatLabel")} className="w-fit">
                     <Tabs.List className="w-fit min-w-0" aria-label={t("formatLabel")}>
                       <Tabs.Tab id="openai" className="w-auto whitespace-nowrap">
                         {t("format", { format: "openai" })}
@@ -226,22 +182,11 @@ export default function TryEndpoint({
                   </Tabs>
                 ) : null}
                 {anthropic ? (
-                  <p className="text-xs text-muted">
-                    {t("anthropicHeaders", { version: ANTHROPIC_VERSION, legacy: ANTHROPIC_LEGACY_VERSION })}
-                  </p>
+                  <p className="text-xs text-muted">{t("anthropicHeaders", { version: ANTHROPIC_VERSION, legacy: ANTHROPIC_LEGACY_VERSION })}</p>
                 ) : null}
-                <TextField fullWidth
-                  value={apiKey}
-                  onChange={setApiKey}
-                  type="password"
-                  aria-label={t("apiKey", { surface: endpoint.style })}
-                >
+                <TextField fullWidth value={apiKey} onChange={setApiKey} type="password" aria-label={t("apiKey", { surface: endpoint.style })}>
                   <Label>{t("apiKey", { surface: endpoint.style })}</Label>
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    placeholder={t("apiKeyPlaceholder", { surface: endpoint.style })}
-                  />
+                  <Input type="password" autoComplete="off" placeholder={t("apiKeyPlaceholder", { surface: endpoint.style })} />
                   <Description>
                     {t.rich("apiKeyHint", {
                       surface: endpoint.style,
@@ -254,18 +199,15 @@ export default function TryEndpoint({
                   </Description>
                 </TextField>
                 {names.map((name) => (
-                  <TextField fullWidth
+                  <TextField
+                    fullWidth
                     key={name}
                     value={params[name] ?? ""}
-                    onChange={(value) =>
-                      setParams((cur) => ({ ...cur, [name]: value }))
-                    }
+                    onChange={(value) => setParams((cur) => ({ ...cur, [name]: value }))}
                     aria-label={t("param", { name })}
                   >
                     <Label>{t("param", { name })}</Label>
-                    <Input
-                      aria-label={t("param", { name })}
-                    />
+                    <Input aria-label={t("param", { name })} />
                   </TextField>
                 ))}
                 {endpoint.method === "GET" || endpoint.method === "DELETE" ? null : (
@@ -279,16 +221,10 @@ export default function TryEndpoint({
                     <p className="text-sm font-medium">{t("response")}</p>
                     {result ? (
                       <div className="flex flex-wrap items-center gap-2">
-                        <Chip
-                          size="sm"
-                          variant="soft"
-                          color={result.status < 400 ? "success" : "danger"}
-                        >
+                        <Chip size="sm" variant="soft" color={result.status < 400 ? "success" : "danger"}>
                           {t("statusCode", { status: result.status })}
                         </Chip>
-                        <span className="text-xs text-muted">
-                          {t("latency", { ms: result.latencyMs })}
-                        </span>
+                        <span className="text-xs text-muted">{t("latency", { ms: result.latencyMs })}</span>
                       </div>
                     ) : null}
                   </div>
@@ -311,17 +247,10 @@ export default function TryEndpoint({
                 </div>
               </Modal.Body>
               <Modal.Footer>
-                <Button
-                  variant="tertiary"
-                  onPress={close}
-                  aria-label={tCommon("close")}
-                >
+                <Button variant="tertiary" onPress={close} aria-label={tCommon("close")}>
                   {tCommon("close")}
                 </Button>
-                <Button
-                  isPending={pending}
-                  onPress={send}
-                >
+                <Button isPending={pending} onPress={send}>
                   {({ isPending }) => (
                     <>
                       {isPending ? <Spinner color="current" size="sm" /> : null}

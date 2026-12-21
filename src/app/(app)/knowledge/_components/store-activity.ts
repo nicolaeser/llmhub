@@ -15,10 +15,7 @@ export function mergeStores(current: VectorStoreView[], fresh: VectorStoreView[]
   return current.filter((store) => !gone.has(store.id)).map((store) => byId.get(store.id) ?? store);
 }
 
-export function detailBusy(
-  documents: Pick<KnowledgeDocumentView, "status">[],
-  sources: Pick<KnowledgeSourceView, "status">[],
-): boolean {
+export function detailBusy(documents: Pick<KnowledgeDocumentView, "status">[], sources: Pick<KnowledgeSourceView, "status">[]): boolean {
   return (
     documents.some((document) => document.status === "in_progress") ||
     sources.some((source) => source.status === "queued" || source.status === "running")

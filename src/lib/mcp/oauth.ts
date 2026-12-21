@@ -24,8 +24,7 @@ import type {
 
 export const MCP_OAUTH_CALLBACK_PATH = "/internal-api/mcp/oauth/callback";
 export const MCP_OAUTH_CLIENT_PATH = "/internal-api/mcp/oauth/client";
-export const MCP_OAUTH_PENDING_COOKIE =
-  process.env.NODE_ENV === "production" ? "__Host-llmhub-mcp-oauth" : "llmhub_mcp_oauth";
+export const MCP_OAUTH_PENDING_COOKIE = process.env.NODE_ENV === "production" ? "__Host-llmhub-mcp-oauth" : "llmhub_mcp_oauth";
 export const MCP_OAUTH_FATAL_ERRORS = new Set(["invalid_grant", "invalid_client", "unauthorized_client"]);
 
 const CLIENT_NAME = "LLM Hub";
@@ -426,10 +425,7 @@ export async function tokenRequest(
   };
 }
 
-export function newPending(
-  input: Omit<McpOAuthPending, "state" | "verifier" | "issuedAt">,
-  now = Date.now(),
-): McpOAuthPending {
+export function newPending(input: Omit<McpOAuthPending, "state" | "verifier" | "issuedAt">, now = Date.now()): McpOAuthPending {
   return {
     ...input,
     state: randomBytes(32).toString("base64url"),
@@ -472,7 +468,15 @@ export function openPending(value: string, now = Date.now()): McpOAuthPending | 
     },
     issuedAt,
   };
-  const complete = [pending.serverId, pending.userId, pending.state, pending.verifier, pending.issuer, pending.tokenEndpoint, pending.client.clientId];
+  const complete = [
+    pending.serverId,
+    pending.userId,
+    pending.state,
+    pending.verifier,
+    pending.issuer,
+    pending.tokenEndpoint,
+    pending.client.clientId,
+  ];
   return complete.every(Boolean) ? pending : null;
 }
 

@@ -10,15 +10,7 @@ import { forecastBudget, spendWindow } from "@/lib/usage/forecast";
 import { resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy";
 import { parseBudgetDurationMs, periodSpend } from "@/lib/gateway/billing/period";
 import { patchEnterprise } from "@/lib/settings/enterprise";
-import {
-  budgetAmount,
-  budgetMode,
-  budgetPeriod,
-  capConflict,
-  MAX_BOOST_HOURS,
-  overrunPercent,
-  parseBudgetMode,
-} from "@/lib/utils/budget";
+import { budgetAmount, budgetMode, budgetPeriod, capConflict, MAX_BOOST_HOURS, overrunPercent, parseBudgetMode } from "@/lib/utils/budget";
 import { money } from "@/lib/utils/money";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { SpendHolder } from "@/types/billing";
@@ -55,21 +47,12 @@ function isBudgetKind(value: unknown): value is BudgetKind {
   return typeof value === "string" && BUDGET_KINDS.includes(value);
 }
 
-export function budgetView(
-  row: SpendHolder,
-  boosts: { id: string; amount: number; until: Date }[],
-  now: Date,
-): BudgetView {
+export function budgetView(row: SpendHolder, boosts: { id: string; amount: number; until: Date }[], now: Date): BudgetView {
   const spend = money(row.spend);
   const maxBudget = money(row.maxBudget);
   const boost = boosts.reduce((sum, item) => sum + item.amount, 0);
   const window = spendWindow(row, now);
-  const forecast = forecastBudget(
-    spend,
-    maxBudget > 0 ? maxBudget + boost : 0,
-    window.elapsedDays,
-    window.remainingDays,
-  );
+  const forecast = forecastBudget(spend, maxBudget > 0 ? maxBudget + boost : 0, window.elapsedDays, window.remainingDays);
   const windowMs = parseBudgetDurationMs(row.budgetDuration);
   const mode = budgetMode(row.budgetMode);
   return {
@@ -84,10 +67,7 @@ export function budgetView(
       amount: item.amount,
       until: item.until.toISOString(),
     })),
-    resetsAt:
-      windowMs == null
-        ? null
-        : new Date((row.spendResetAt ?? row.createdAt).getTime() + windowMs).toISOString(),
+    resetsAt: windowMs == null ? null : new Date((row.spendResetAt ?? row.createdAt).getTime() + windowMs).toISOString(),
     projectedMonth: forecast.projectedMonth,
     daysToExhaust: forecast.daysToExhaust,
     pctUsed: forecast.pctUsed,
@@ -125,29 +105,19 @@ export async function keyBudgetUsage(scope: SpendScope, keyId: string, now = new
   };
 }
 
-async function holderRecord(
-  session: AuthenticatedSession,
-  kind: BudgetKind,
-  id: string,
-): Promise<HolderRecord | null> {
+async function holderRecord(session: AuthenticatedSession, kind: BudgetKind, id: string): Promise<HolderRecord | null> {
   const record = await loadHolderRecord(session, kind, id);
   return record && inCompany(session, record.orgId) ? record : null;
 }
 
-async function loadHolderRecord(
-  session: AuthenticatedSession,
-  kind: BudgetKind,
-  id: string,
-): Promise<HolderRecord | null> {
+async function loadHolderRecord(session: AuthenticatedSession, kind: BudgetKind, id: string): Promise<HolderRecord | null> {
   if (kind === "org") {
     const row = await db.orm.public.Organization.where({ id }).first();
     return row ? { alias: row.alias, row, orgId: row.id, links: [] } : null;
   }
   if (kind === "team") {
     const row = await db.orm.public.Team.where({ id }).first();
-    return row
-      ? { alias: row.alias, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] }
-      : null;
+    return row ? { alias: row.alias, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] } : null;
   }
   if (kind === "project") {
     const row = await db.orm.public.Project.where({ id }).first();
@@ -181,9 +151,7 @@ async function loadHolderRecord(
     const row = await db.orm.public.User.where({ id })
       .select(...HOLDER_FIELDS, "username", "orgId")
       .first();
-    return row
-      ? { alias: row.username, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] }
-      : null;
+    return row ? { alias: row.username, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] } : null;
   }
   const row = await db.orm.public.VirtualKey.where({ id }).first();
   if (!row || !keyVisibleTo(session, row)) return null;
@@ -202,12 +170,7 @@ async function loadHolderRecord(
   };
 }
 
-async function capLink(
-  session: AuthenticatedSession,
-  kind: BudgetKind,
-  id: string | null,
-  now: Date,
-): Promise<CapLink | null> {
+async function capLink(session: AuthenticatedSession, kind: BudgetKind, id: string | null, now: Date): Promise<CapLink | null> {
   if (!id) return null;
   const found = await holderRecord(session, kind, id);
   if (!found) return null;
@@ -222,20 +185,12 @@ async function capLink(
   };
 }
 
-async function ancestorsOf(
-  session: AuthenticatedSession,
-  record: HolderRecord,
-  now: Date,
-): Promise<CapLink[]> {
+async function ancestorsOf(session: AuthenticatedSession, record: HolderRecord, now: Date): Promise<CapLink[]> {
   const links = await Promise.all(record.links.map((link) => capLink(session, link.kind, link.id, now)));
   return links.filter((link): link is CapLink => link !== null);
 }
 
-async function budgetResult(
-  session: AuthenticatedSession,
-  kind: BudgetKind,
-  id: string,
-): Promise<BudgetResult> {
+async function budgetResult(session: AuthenticatedSession, kind: BudgetKind, id: string): Promise<BudgetResult> {
   const now = new Date();
   const record = await holderRecord(session, kind, id);
   if (!record) throw new Error("NOT_FOUND");
@@ -303,10 +258,7 @@ export async function loadBudget(input: BudgetRef): Promise<BudgetDetail> {
   if (!record) throw new Error("NOT_FOUND");
   await assertHolderManageable(session, input.kind, id);
   const now = new Date();
-  const [boosts, ancestors] = await Promise.all([
-    activeBoosts(input.kind, id, now),
-    ancestorsOf(session, record, now),
-  ]);
+  const [boosts, ancestors] = await Promise.all([activeBoosts(input.kind, id, now), ancestorsOf(session, record, now)]);
   return { kind: input.kind, id, budget: budgetView(record.row, boosts, now), ancestors };
 }
 
@@ -413,11 +365,7 @@ export async function saveBudgetAlerts(thresholds: number[]) {
   const session = await requirePermission(PERMISSIONS.BUDGETS_MANAGE);
   assertPlatform(session);
   const cleaned = [
-    ...new Set(
-      (Array.isArray(thresholds) ? thresholds : [])
-        .map(Number)
-        .filter((n) => Number.isInteger(n) && n > 0 && n <= 100),
-    ),
+    ...new Set((Array.isArray(thresholds) ? thresholds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 100)),
   ].sort((a, b) => a - b);
   const budget_alert_thresholds = cleaned.length ? cleaned : [50, 80, 100];
   await patchEnterprise({ budget_alert_thresholds });

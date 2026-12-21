@@ -112,9 +112,7 @@ export default function ReportsCard({
       <div className="space-y-0.5 text-xs">
         {report.enabled ? <p>{t("next", { date: new Date(report.nextRunAt) })}</p> : null}
         {report.lastError ? <p className="text-danger">{t("failed", { code: report.lastError })}</p> : null}
-        <p className="text-muted">
-          {report.lastSentAt ? t("lastSent", { date: new Date(report.lastSentAt) }) : t("never")}
-        </p>
+        <p className="text-muted">{report.lastSentAt ? t("lastSent", { date: new Date(report.lastSentAt) }) : t("never")}</p>
       </div>
     );
   }
@@ -162,13 +160,7 @@ export default function ReportsCard({
           pending={pending && busy === `delete:${report.id}`}
           onConfirm={() => remove(report)}
         >
-          <Button
-            isIconOnly
-            size="sm"
-            variant="danger-soft"
-            aria-label={t("delete", { report: label })}
-            isDisabled={pending}
-          >
+          <Button isIconOnly size="sm" variant="danger-soft" aria-label={t("delete", { report: label })} isDisabled={pending}>
             <Trash2 size={14} aria-hidden />
           </Button>
         </ConfirmDialog>
@@ -236,16 +228,12 @@ export default function ReportsCard({
                   <Table.Header>
                     <Table.Column isRowHeader allowsSorting id="schedule">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.schedule")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.schedule")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="recipients">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.recipients")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.recipients")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     {canReport ? <Table.Column>{tCommon("actions")}</Table.Column> : null}

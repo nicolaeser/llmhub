@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import {
-  draftBody,
-  draftFor,
-  draftReady,
-  retentionValid,
-  vertexDraftReady,
-} from "@/app/(app)/providers/_components/provider-draft";
+import { test } from "bun:test";
+import { draftBody, draftFor, draftReady, retentionValid, vertexDraftReady } from "@/app/(app)/providers/_components/provider-draft";
 import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { VERTEX_DEFAULT_LOCATION } from "@/lib/gateway/upstreams/vertex-target";
 import type { ProviderKindSpec, ProviderView } from "@/types/providers";

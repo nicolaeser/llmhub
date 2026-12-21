@@ -5,7 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { createClassifier, windowsOf } from "../../scripts/redactor/classify.mjs";
 import { downloadFile, revisionFacts } from "../../scripts/redactor/fetch.mjs";
 import { readSafetensors, tokenHead, tokenLogits } from "../../scripts/redactor/heads.mjs";
@@ -178,7 +178,10 @@ test("the adapter speaks the token classification protocol and never echoes inpu
 
   const queue = serialQueue(1);
   const first = queue.run(() => new Promise((resolve) => setTimeout(() => resolve("done"), 10)));
-  assert.equal(queue.run(async () => "late"), null);
+  assert.equal(
+    queue.run(async () => "late"),
+    null,
+  );
   assert.equal(await first, "done");
 
   const classifier = {

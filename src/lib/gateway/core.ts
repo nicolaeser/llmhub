@@ -27,38 +27,17 @@ export class RouterError extends Error {
   }
 }
 
-export const ERR_UNKNOWN_GROUP = new RouterError(
-  "router: unknown model group",
-  "unknown_group",
-);
-export const ERR_NO_HEALTHY = new RouterError(
-  "router: no healthy deployment",
-  "no_healthy",
-);
-export const ERR_ALL_PAUSED = new RouterError(
-  "router: every deployment is paused",
-  "all_paused",
-);
-export const ERR_SIGNED_OUT = new RouterError(
-  "router: every subscription account needs a new sign-in",
-  "signed_out",
-);
-export const ERR_WITHHELD = new RouterError(
-  "router: every shared account is withheld by the hub that shares it",
-  "withheld",
-);
+export const ERR_UNKNOWN_GROUP = new RouterError("router: unknown model group", "unknown_group");
+export const ERR_NO_HEALTHY = new RouterError("router: no healthy deployment", "no_healthy");
+export const ERR_ALL_PAUSED = new RouterError("router: every deployment is paused", "all_paused");
+export const ERR_SIGNED_OUT = new RouterError("router: every subscription account needs a new sign-in", "signed_out");
+export const ERR_WITHHELD = new RouterError("router: every shared account is withheld by the hub that shares it", "withheld");
 export const ERR_LOGGED = new RouterError(
   "router: every shared account is held back because the hub that shares it logs request content",
   "logged",
 );
-export const ERR_PII = new RouterError(
-  "router: every shared account is held back because the hub that shares it runs PII inspection",
-  "pii",
-);
-export const ERR_NOT_ASSIGNED = new RouterError(
-  "router: no subscription account is assigned to this caller",
-  "not_assigned",
-);
+export const ERR_PII = new RouterError("router: every shared account is held back because the hub that shares it runs PII inspection", "pii");
+export const ERR_NOT_ASSIGNED = new RouterError("router: no subscription account is assigned to this caller", "not_assigned");
 
 export function waitingError(wait: RouterWait): RouterError {
   return new RouterError(
@@ -84,13 +63,7 @@ export function isUnavailableError(err: unknown): err is RouterError {
 }
 
 export function withProviderReason(text: string, err: unknown): string {
-  if (
-    !isUnavailableError(err) ||
-    err.code === "signed_out" ||
-    err.code === "withheld" ||
-    err.code === "logged" ||
-    err.code === "pii"
-  ) {
+  if (!isUnavailableError(err) || err.code === "signed_out" || err.code === "withheld" || err.code === "logged" || err.code === "pii") {
     return text;
   }
   const wait = err.wait;
@@ -167,9 +140,7 @@ export function ownerId(pr: Principal | null | undefined): string {
 }
 
 export function asRecord(v: unknown): JsonMap | null {
-  return v !== null && typeof v === "object" && !Array.isArray(v)
-    ? (v as JsonMap)
-    : null;
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as JsonMap) : null;
 }
 
 export function asString(v: unknown, fallback = ""): string {
@@ -201,9 +172,7 @@ export function asStringArray(v: unknown): string[] {
 
 export function asNumberArray(v: unknown): number[] {
   if (!Array.isArray(v)) return [];
-  return v
-    .map((x) => (typeof x === "number" ? x : Number(x)))
-    .filter((n) => Number.isFinite(n) && n > 0);
+  return v.map((x) => (typeof x === "number" ? x : Number(x))).filter((n) => Number.isFinite(n) && n > 0);
 }
 
 export function asStringMap(v: unknown): Record<string, string> {
@@ -288,7 +257,6 @@ export const KNOWN_STRATEGIES = new Set([
 ]);
 
 export const KNOWN_KINDS = new Set(PROVIDER_CATALOG.map((spec) => spec.kind));
-
 
 export const BILLING_MODES = ["routed", "average", "custom"] as const;
 

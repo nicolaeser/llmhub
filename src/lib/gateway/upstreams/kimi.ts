@@ -234,9 +234,7 @@ function inlineNode(node: unknown, root: JsonMap, trail: string[], budget: { lef
 export function kimiParameters(schema: unknown): unknown {
   const root = asRecord(schema);
   if (!root) return schema;
-  const out = JSON.stringify(root).includes('"$ref"')
-    ? (inlineNode(root, root, [], { left: MAX_INLINED_BYTES }, 0) as JsonMap)
-    : { ...root };
+  const out = JSON.stringify(root).includes('"$ref"') ? (inlineNode(root, root, [], { left: MAX_INLINED_BYTES }, 0) as JsonMap) : { ...root };
   delete out.$defs;
   delete out.definitions;
   if (out.type === undefined) out.type = "object";

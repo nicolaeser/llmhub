@@ -27,20 +27,20 @@ export const newPasswordSchema = z
 
 const stepUpCodeSchema = z.string().trim().min(1).max(64);
 
-function rejectPersonalPassword(
-  value: { password: string; email: string; username: string },
-  ctx: z.RefinementCtx,
-) {
+function rejectPersonalPassword(value: { password: string; email: string; username: string }, ctx: z.RefinementCtx) {
   const issue = passwordPolicyIssue(value.password, [value.email, value.username]);
   if (issue) ctx.addIssue({ code: "custom", path: ["password"], message: issue });
 }
 
-export const passwordSignInSchema = z
-  .object({ email: emailSchema, password: passwordInputSchema })
-  .strict();
+export const passwordSignInSchema = z.object({ email: emailSchema, password: passwordInputSchema }).strict();
 
 export const totpCodeSchema = z
-  .object({ code: z.string().trim().regex(/^\d{6}$/) })
+  .object({
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/),
+  })
   .strict();
 
 export const secondFactorProofSchema = z
@@ -52,33 +52,26 @@ export const secondFactorProofSchema = z
 
 export const stepUpSchema = z.object({ code: stepUpCodeSchema }).strict();
 
-export const requiredPasswordChangeSchema = z
-  .object({ password: newPasswordSchema })
-  .strict();
+export const requiredPasswordChangeSchema = z.object({ password: newPasswordSchema }).strict();
 
-export const changePasswordSchema = z
-  .object({ currentPassword: passwordInputSchema, newPassword: newPasswordSchema })
-  .strict();
+export const changePasswordSchema = z.object({ currentPassword: passwordInputSchema, newPassword: newPasswordSchema }).strict();
 
 const passkeyNameSchema = z.string().trim().min(1).max(64);
 
 export const passkeyAssertionSchema = z.object({ response: z.unknown() }).strict();
 
-export const passkeyFinishSchema = z
-  .object({ name: passkeyNameSchema, response: z.unknown() })
-  .strict();
+export const passkeyFinishSchema = z.object({ name: passkeyNameSchema, response: z.unknown() }).strict();
 
-export const passkeyRenameSchema = z
-  .object({ id: idSchema, name: passkeyNameSchema })
-  .strict();
+export const passkeyRenameSchema = z.object({ id: idSchema, name: passkeyNameSchema }).strict();
 
-export const passkeyRemoveSchema = z
-  .object({ id: idSchema, code: stepUpCodeSchema })
-  .strict();
+export const passkeyRemoveSchema = z.object({ id: idSchema, code: stepUpCodeSchema }).strict();
 
 export const sessionRevokeSchema = z.object({ id: idSchema }).strict();
 
-const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/).max(4096);
+const base64url = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .max(4096);
 
 export const registrationResponseSchema = z.looseObject({
   id: base64url,
@@ -86,7 +79,10 @@ export const registrationResponseSchema = z.looseObject({
   type: z.literal("public-key"),
   response: z.looseObject({
     clientDataJSON: base64url,
-    attestationObject: z.string().regex(/^[A-Za-z0-9_-]+$/).max(65536),
+    attestationObject: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .max(65536),
   }),
   clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
   authenticatorAttachment: z.string().max(40).optional(),
@@ -118,9 +114,7 @@ export const registerSchema = z
 
 export const forgotPasswordSchema = z.object({ email: emailSchema }).strict();
 
-export const resetPasswordSchema = z
-  .object({ token: z.string().min(16).max(256), password: newPasswordSchema })
-  .strict();
+export const resetPasswordSchema = z.object({ token: z.string().min(16).max(256), password: newPasswordSchema }).strict();
 
 const permissionSchema = z.enum(permissions as [Permission, ...Permission[]]);
 
@@ -132,9 +126,7 @@ export const roleWriteSchema = z
   })
   .strict();
 
-export const roleUpdateSchema = roleWriteSchema
-  .extend({ revision: z.number().int().min(0) })
-  .strict();
+export const roleUpdateSchema = roleWriteSchema.extend({ revision: z.number().int().min(0) }).strict();
 
 export const roleRevisionSchema = z.number().int().min(0);
 
@@ -178,10 +170,6 @@ export const userPasswordSchema = z
   })
   .strict();
 
-export const userSecurityResetSchema = z
-  .object({ userId: idSchema, code: stepUpCodeSchema })
-  .strict();
+export const userSecurityResetSchema = z.object({ userId: idSchema, code: stepUpCodeSchema }).strict();
 
-export const emergencyAccessSchema = z
-  .object({ userId: idSchema, enabled: z.boolean(), code: stepUpCodeSchema })
-  .strict();
+export const emergencyAccessSchema = z.object({ userId: idSchema, enabled: z.boolean(), code: stepUpCodeSchema }).strict();

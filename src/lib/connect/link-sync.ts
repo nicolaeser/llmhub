@@ -38,7 +38,6 @@ const LEASE_RETRY_MS = 500;
 const SWEEP_CONCURRENCY = 4;
 const PROVIDER_NAME_MAX = 120;
 
-
 type LinkRow = {
   id: string;
   label: string;
@@ -71,10 +70,7 @@ function leaseKey(linkId: string): string {
   return `connect_link_sync:${linkId}`;
 }
 
-export function connectSyncPlan(
-  existing: { providerId: string; remoteId: string }[],
-  accounts: ConnectStateAccount[],
-): ConnectSyncPlan {
+export function connectSyncPlan(existing: { providerId: string; remoteId: string }[], accounts: ConnectStateAccount[]): ConnectSyncPlan {
   const known = new Map(existing.map((row) => [row.remoteId, row.providerId]));
   const offered = new Set(accounts.map((account) => account.id));
   const plan: ConnectSyncPlan = { create: [], update: [], remove: [] };
@@ -132,13 +128,7 @@ async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: st
   return true;
 }
 
-async function updateAccount(
-  providerId: string,
-  account: ConnectStateAccount,
-  actor: string,
-  now: number,
-  unheld: boolean,
-): Promise<boolean> {
+async function updateAccount(providerId: string, account: ConnectStateAccount, actor: string, now: number, unheld: boolean): Promise<boolean> {
   const row = await db.orm.public.ProviderConnection.where({ id: providerId })
     .include("connect", (connect) => connect.select("account", "plan", "status"))
     .first();
@@ -160,8 +150,7 @@ async function updateAccount(
     changed = true;
   }
   if (unheld && !reactivated && account.status === "active") await reactivateAccount(providerId);
-  const modelsChanged =
-    now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS && (await updateModels(provider, account, actor));
+  const modelsChanged = now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS && (await updateModels(provider, account, actor));
   const stored = isSignInKind(account.kind) && (await storeSharedLimits(providerId, account.limits, now));
   return changed || modelsChanged || stored;
 }
@@ -209,12 +198,7 @@ export async function removeLinkAccounts(link: LinkRow, actor: string, reason: s
   return rows.length;
 }
 
-export async function applyConnectState(
-  link: LinkRow,
-  state: ConnectState,
-  actor: string,
-  now = Date.now(),
-): Promise<ConnectSyncResult> {
+export async function applyConnectState(link: LinkRow, state: ConnectState, actor: string, now = Date.now()): Promise<ConnectSyncResult> {
   const existing = await db.orm.public.ConnectAccount.where({ linkId: link.id }).select("providerId", "remoteId").all();
   const plan = connectSyncPlan(existing, state.accounts);
   const hostLogsContent = state.logging?.content ?? null;

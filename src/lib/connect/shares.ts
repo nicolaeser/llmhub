@@ -64,16 +64,12 @@ function shares() {
     "createdAt",
     "createdById",
   )
-    .include("key", (key) =>
-      key.select("logContent", "maxBudget", "budgetDuration", "rpmLimit", "spend", "spendResetAt", "createdAt"),
-    )
+    .include("key", (key) => key.select("logContent", "maxBudget", "budgetDuration", "rpmLimit", "spend", "spendResetAt", "createdAt"))
     .include("accounts", (accounts) =>
       accounts
         .select("providerId")
         .include("provider", (provider) =>
-          provider
-            .select("id", "name", "kind", "enabled", "internal")
-            .include("login", (login) => login.select("account", "plan", "status")),
+          provider.select("id", "name", "kind", "enabled", "internal").include("login", (login) => login.select("account", "plan", "status")),
         )
         .orderBy((account) => account.createdAt.asc()),
     );
@@ -156,10 +152,7 @@ function sharedAccount(share: { enabled: boolean; allowApi: boolean }, provider:
   };
 }
 
-function accountViews(
-  row: ShareRow,
-  usageOf: (keyId: string, providerId: string) => ConnectUsage,
-): ConnectShareAccountView[] {
+function accountViews(row: ShareRow, usageOf: (keyId: string, providerId: string) => ConnectUsage): ConnectShareAccountView[] {
   return row.accounts.flatMap(({ provider }) => {
     const shared = provider ? sharedAccount(row, provider) : null;
     return shared ? [{ ...shared, usage: usageOf(row.keyId, shared.providerId) }] : [];
@@ -222,7 +215,9 @@ async function keyPiiOverrides(keyIds: string[]): Promise<Map<string, boolean>> 
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
   const known = [...new Set(ids.filter(Boolean))];
   if (!known.length) return new Map();
-  const users = await db.orm.public.User.where((user) => user.id.in(known)).select("id", "username").all();
+  const users = await db.orm.public.User.where((user) => user.id.in(known))
+    .select("id", "username")
+    .all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -235,16 +230,7 @@ async function viewOf(row: ShareRow): Promise<ConnectShareView> {
     keyPiiOverrides([row.keyId]),
     keyBoosts([row.keyId], now),
   ]);
-  return shareView(
-    row,
-    names,
-    usageOf,
-    enterprise.log_content !== false,
-    Boolean(enterprise.pii?.enabled),
-    piiOverrides,
-    boostOf,
-    now,
-  );
+  return shareView(row, names, usageOf, enterprise.log_content !== false, Boolean(enterprise.pii?.enabled), piiOverrides, boostOf, now);
 }
 
 export async function connectShareViews(): Promise<ConnectShareView[]> {
@@ -294,7 +280,9 @@ function cents(amount: number): number {
 
 async function apiAccountsOf(accountIds: string[]): Promise<string[]> {
   if (!accountIds.length) return [];
-  const rows = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(accountIds)).select("id", "kind").all();
+  const rows = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(accountIds))
+    .select("id", "kind")
+    .all();
   return rows.filter((row) => !isSignInKind(row.kind)).map((row) => row.id);
 }
 
@@ -304,9 +292,7 @@ function requireApiBudget(apiAccountIds: string[], budget: number): void {
 
 function sharedApiAccounts(row: ShareRow): Set<string> {
   if (!row.allowApi) return new Set();
-  return new Set(
-    row.accounts.flatMap(({ provider }) => (provider && !isSignInKind(provider.kind) ? [provider.id] : [])),
-  );
+  return new Set(row.accounts.flatMap(({ provider }) => (provider && !isSignInKind(provider.kind) ? [provider.id] : [])));
 }
 
 async function keyInspectsPii(keyId: string): Promise<boolean> {

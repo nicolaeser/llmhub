@@ -108,25 +108,20 @@ export function logMaintenanceSweep(result: MaintenanceSweepResult | null): void
   if (result && Object.values(result).some((count) => count > 0)) logger.info("worker.tick", result);
 }
 
-export async function runMaintenanceSweep(
-  now = new Date(),
-): Promise<MaintenanceSweepResult> {
+export async function runMaintenanceSweep(now = new Date()): Promise<MaintenanceSweepResult> {
   const startedAt = Date.now();
   const attemptCutoff = new Date(now.getTime() - ATTEMPT_RETENTION_MS);
-  const [sessions, resetTokens, loginAttempts, tempBudgets, budgetHolds, rotatedKeys] =
-    await Promise.all([
-      db.orm.public.Session.where((session) => session.expiresAt.lt(now)).deleteAndCount(),
-      db.orm.public.PasswordResetToken.where((token, { fns }) =>
-        fns.or(token.expiresAt.lt(now), token.usedAt.isNotNull()),
-      ).deleteAndCount(),
-      db.orm.public.LoginAttempt.where((attempt) => attempt.createdAt.lt(attemptCutoff)).deleteAndCount(),
-      db.orm.public.TempBudget.where((boost) => boost.until.lt(now)).deleteAndCount(),
-      sweepExpiredHolds(now),
-      db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.prevHashUntil.isNotNull(), key.prevHashUntil.lt(now))).updateAndCount({
-        prevHash: "",
-        prevHashUntil: null,
-      }),
-    ]);
+  const [sessions, resetTokens, loginAttempts, tempBudgets, budgetHolds, rotatedKeys] = await Promise.all([
+    db.orm.public.Session.where((session) => session.expiresAt.lt(now)).deleteAndCount(),
+    db.orm.public.PasswordResetToken.where((token, { fns }) => fns.or(token.expiresAt.lt(now), token.usedAt.isNotNull())).deleteAndCount(),
+    db.orm.public.LoginAttempt.where((attempt) => attempt.createdAt.lt(attemptCutoff)).deleteAndCount(),
+    db.orm.public.TempBudget.where((boost) => boost.until.lt(now)).deleteAndCount(),
+    sweepExpiredHolds(now),
+    db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.prevHashUntil.isNotNull(), key.prevHashUntil.lt(now))).updateAndCount({
+      prevHash: "",
+      prevHashUntil: null,
+    }),
+  ]);
   const auth = await purgeAuthRecords(now);
 
   const result: MaintenanceSweepResult = {
@@ -172,9 +167,7 @@ export async function runMaintenanceSweep(
   const enterprise = await sweepSettings();
   if (enterprise) {
     const holds = await retentionHolds(enterprise);
-    result.contentRows = await runSweepJob("content_storage", () =>
-      maintainContentStorage(contentStoragePolicy(enterprise, now, holds)),
-    );
+    result.contentRows = await runSweepJob("content_storage", () => maintainContentStorage(contentStoragePolicy(enterprise, now, holds)));
     await runSweepJob("retention", async () => {
       const run = await runRetentionSweep(enterprise, now, { holds });
       if (!run) return 0;
@@ -187,8 +180,9 @@ export async function runMaintenanceSweep(
         uploadsBefore: retentionCutoff(enterprise.file_retention_days ?? 0, now),
       }),
     );
-    result.docsPurged = await runSweepJob("mcp_docs_retention", async () =>
-      (await purgeExpiredDocs(enterprise.docs_retention_days ?? DEFAULT_DOCS_RETENTION_DAYS, now)).rows,
+    result.docsPurged = await runSweepJob(
+      "mcp_docs_retention",
+      async () => (await purgeExpiredDocs(enterprise.docs_retention_days ?? DEFAULT_DOCS_RETENTION_DAYS, now)).rows,
     );
   }
   result.storedObjects += await runSweepJob("idempotency_keys", () => purgeIdempotencyKeys(now));
@@ -249,32 +243,44 @@ export async function runSpendResets(now = new Date()): Promise<number> {
   const data = { spend: "0", spendResetAt: now };
   let n = 0;
   n += await resetElapsedPeriods(
-    await db.orm.public.VirtualKey.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.VirtualKey.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.VirtualKey.where(where).updateAndCount(data),
   );
   n += await resetElapsedPeriods(
-    await db.orm.public.User.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.User.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.User.where(where).updateAndCount(data),
   );
   n += await resetElapsedPeriods(
-    await db.orm.public.Member.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.Member.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.Member.where(where).updateAndCount(data),
   );
   n += await resetElapsedPeriods(
-    await db.orm.public.Team.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.Team.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.Team.where(where).updateAndCount(data),
   );
   n += await resetElapsedPeriods(
-    await db.orm.public.Organization.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.Organization.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.Organization.where(where).updateAndCount(data),
   );
   n += await resetElapsedPeriods(
-    await db.orm.public.Project.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    await db.orm.public.Project.where((row) => row.budgetDuration.neq(""))
+      .select(...RESET_FIELDS)
+      .all(),
     now,
     (where) => db.orm.public.Project.where(where).updateAndCount(data),
   );
@@ -283,28 +289,20 @@ export async function runSpendResets(now = new Date()): Promise<number> {
 
 export async function runBudgetAlerts(): Promise<number> {
   const enterprise = await getEnterprise();
-  const thresholds = enterprise.budget_alert_thresholds?.length
-    ? enterprise.budget_alert_thresholds
-    : [50, 80, 100];
+  const thresholds = enterprise.budget_alert_thresholds?.length ? enterprise.budget_alert_thresholds : [50, 80, 100];
   const state = await getAlertState("budget");
   const holders = await loadBudgetHolders();
   const entities = holders.map(({ kind, id, alias, spend, cap, period }) => ({ kind, id, alias, spend, cap, period }));
   let fired = 0;
   for (const entity of entities) {
     if (entity.cap <= 0) continue;
-    const crossed = crossedThresholds(
-      forecastBudget(entity.spend, entity.cap, 30).pctUsed,
-      thresholds,
-    );
+    const crossed = crossedThresholds(forecastBudget(entity.spend, entity.cap, 30).pctUsed, thresholds);
     const highest = crossed[crossed.length - 1];
     if (highest == null) continue;
     const stamp = budgetAlertStamp(entity.cap, highest, entity.period);
     const key = `${entity.kind}:${entity.id}`;
     if (state[key] === stamp) continue;
-    await fireAlert(
-      "budget_threshold",
-      `${entity.kind} ${entity.alias} crossed ${highest}% (${entity.spend}/${entity.cap})`,
-    );
+    await fireAlert("budget_threshold", `${entity.kind} ${entity.alias} crossed ${highest}% (${entity.spend}/${entity.cap})`);
     await db.orm.public.GatewayAuditLog.create({
       actor: "worker",
       action: "budget_alert",

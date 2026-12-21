@@ -22,11 +22,7 @@ const NOTES: Record<ChimeTone, { frequencies: number[]; wave: OscillatorType; pe
 
 type Claim = { type: "claim"; key: string };
 
-export function finishedRunChime(
-  seenAt: string | null | undefined,
-  result: UpdaterView["lastResult"],
-  now: number,
-): ChimeTone | null {
+export function finishedRunChime(seenAt: string | null | undefined, result: UpdaterView["lastResult"], now: number): ChimeTone | null {
   if (seenAt === undefined || !result || result.action !== "update" || result.at === seenAt) return null;
   const age = now - Date.parse(result.at);
   if (!Number.isFinite(age) || age > CHIME_WINDOW_MS) return null;
@@ -107,7 +103,10 @@ export async function playChime(tone: ChimeTone) {
     const start = context.currentTime + 0.03;
     frequencies.forEach((frequency, index) => {
       const at = start + index * NOTE_GAP_S;
-      for (const [multiple, level] of [[1, peak], [2, peak / 6]] as const) {
+      for (const [multiple, level] of [
+        [1, peak],
+        [2, peak / 6],
+      ] as const) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         oscillator.type = wave;

@@ -7,8 +7,7 @@ import { pathToFileURL } from "node:url";
 export function buildVersion(channel, commit, commitDate) {
   if (channel !== "main" && channel !== "development") throw new Error("Unsupported release channel");
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("Expected the full build commit SHA");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(commitDate) ||
-      new Date(`${commitDate}T00:00:00Z`).toISOString().slice(0, 10) !== commitDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(commitDate) || new Date(`${commitDate}T00:00:00Z`).toISOString().slice(0, 10) !== commitDate) {
     throw new Error("Expected the commit date in YYYY-MM-DD format");
   }
   const short = commit.slice(0, 7);
@@ -28,6 +27,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const date = execFileSync("git", ["show", "-s", "--format=%cs", commit], { encoding: "utf8" }).trim();
   const metadata = buildVersion(process.env.CHANNEL, commit, date);
   if (!process.env.GITHUB_OUTPUT) throw new Error("GITHUB_OUTPUT is required");
-  appendFileSync(process.env.GITHUB_OUTPUT,
-    `version=${metadata.version}\nprerelease=${metadata.prerelease}\nimage_tag=${metadata.imageTag}\n`);
+  appendFileSync(process.env.GITHUB_OUTPUT, `version=${metadata.version}\nprerelease=${metadata.prerelease}\nimage_tag=${metadata.imageTag}\n`);
 }

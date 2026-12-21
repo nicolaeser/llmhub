@@ -1,7 +1,8 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, setKeyOverride, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { gzipSync, zstdCompressSync } from "node:zlib";
 import { POST } from "@/app/api/v1/systemone/route";
 import { seal } from "@/lib/crypto";
@@ -158,14 +159,19 @@ test("System One decodes compressed SDK requests and forwards only the explicit 
   const body = { ...imageRequest, assets: { camera: { format: "png", data_base64: image.toString("base64") } } };
   const bytes = Buffer.from(JSON.stringify(body));
   gateway.reply = () => Response.json(imageDecision);
-  for (const [encoding, payload] of [["gzip", gzipSync(bytes)], ["zstd", zstdCompressSync(bytes)]] as const) {
-    const res = await POST(postBody(payload, {
-      "content-encoding": encoding,
-      "content-type": "application/json",
-      "TypeSafe-Danger-Zone-Long-Context": "true",
-      "TypeSafe-Danger-Zone-Other": "true",
-      "anthropic-beta": "other",
-    }));
+  for (const [encoding, payload] of [
+    ["gzip", gzipSync(bytes)],
+    ["zstd", zstdCompressSync(bytes)],
+  ] as const) {
+    const res = await POST(
+      postBody(payload, {
+        "content-encoding": encoding,
+        "content-type": "application/json",
+        "TypeSafe-Danger-Zone-Long-Context": "true",
+        "TypeSafe-Danger-Zone-Other": "true",
+        "anthropic-beta": "other",
+      }),
+    );
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), imageDecision);
     const call = gateway.upstream.at(-1)!;
@@ -178,15 +184,15 @@ test("System One decodes compressed SDK requests and forwards only the explicit 
   }
 });
 
-test("System One rebuilds multipart JSON from the masked request and the selected deployment", async (t) => {
+test("System One rebuilds multipart JSON from the masked request and the selected deployment", async () => {
   setKeyOverride({
     pii: { enabled: true, mode: "mask", output: false, entities: ["EMAIL_ADDRESS"], detector: "patterns", failure: "patterns" },
   });
   const calls: Request[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+  spyDuringTest(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
     calls.push(new Request(url, init));
     return Response.json(imageDecision);
-  });
+  }) as typeof fetch);
   const res = await POST(postBody(imageForm({ ...imageRequest, tag: "expenses" })));
   assert.equal(res.status, 200);
   assert.equal(calls.length, 1);
@@ -210,21 +216,24 @@ test("OpenRouter receives compressed SDK multipart assets as inline JSON images"
     image,
     Buffer.from("\r\n--sdk--\r\n"),
   ]);
-  const res = await POST(postBody(zstdCompressSync(bytes), {
-    "content-encoding": "zstd", "content-type": "multipart/form-data; boundary=sdk",
-  }));
+  const res = await POST(
+    postBody(zstdCompressSync(bytes), {
+      "content-encoding": "zstd",
+      "content-type": "multipart/form-data; boundary=sdk",
+    }),
+  );
   assert.equal(res.status, 200);
   assert.deepEqual(gateway.upstream[0].body?.assets, {
     camera: { type: "image", format: "png", data_base64: image.toString("base64") },
   });
 });
 
-test("System One rebuilds each fallback request using its own provider's format and model", async (t) => {
+test("System One rebuilds each fallback request using its own provider's format and model", async () => {
   const calls: Request[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+  spyDuringTest(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
     calls.push(new Request(url, init));
     return calls.length === 1 ? Response.json({}, { status: 503 }) : Response.json(imageDecision);
-  });
+  }) as typeof fetch);
   const form = imageForm({ ...imageRequest, fallbacks: ["routing"] });
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   form.set("photo", new Blob([jpeg]), "photo");
@@ -297,10 +306,19 @@ test("System One restores score legend text only for the caller and meters withh
   assert.partialDeepStrictEqual(await res.json(), { answers: { urgency: { legend: { "0": "owner@example.org" } } } });
   assert.match(JSON.stringify(gateway.upstream[0].body), /\[EMAIL_ADDRESS_1\]/);
   resetGateway();
-  setKeyOverride({ rules: [{
-    id: "sensitive", name: "Sensitive", kind: "denylist", target: "output", action: "block",
-    patterns: ["priority"], caseSensitive: false,
-  }] });
+  setKeyOverride({
+    rules: [
+      {
+        id: "sensitive",
+        name: "Sensitive",
+        kind: "denylist",
+        target: "output",
+        action: "block",
+        patterns: ["priority"],
+        caseSensitive: false,
+      },
+    ],
+  });
   gateway.reply = () => Response.json(response);
   const blocked = await POST(gatewayRequest(path, body));
   assert.equal(blocked.status, 400);
@@ -312,8 +330,14 @@ test("System One restores score legend text only for the caller and meters withh
 
 test("System One rejects choices, scores and answer keys outside the requested questions", async () => {
   const cases = [
-    [{ type: "choice", criteria: { yes: "Yes", no: "No" } }, { type: "choice", choice: "other" }],
-    [{ type: "score", criteria: ["low", "high"] }, { type: "score", score: 2 }],
+    [
+      { type: "choice", criteria: { yes: "Yes", no: "No" } },
+      { type: "choice", choice: "other" },
+    ],
+    [
+      { type: "score", criteria: ["low", "high"] },
+      { type: "score", score: 2 },
+    ],
   ];
   for (const [question, answer] of cases) {
     gateway.reply = () => Response.json({ answers: { billing: answer } });

@@ -91,7 +91,11 @@ export async function addUsageDaily(q: Queryable, slice: UsageSlice, usage: Usag
   );
 }
 
-export async function addUsageLabelDaily(q: Queryable, slice: UsageSlice & { label: string; value: string }, usage: UsageCounters): Promise<void> {
+export async function addUsageLabelDaily(
+  q: Queryable,
+  slice: UsageSlice & { label: string; value: string },
+  usage: UsageCounters,
+): Promise<void> {
   await run(
     q,
     raw(q)`

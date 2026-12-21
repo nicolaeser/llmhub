@@ -15,17 +15,17 @@ export const GET = managementRoute<{ id: string }>(PERMISSIONS.PROVIDERS_READ, a
 export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.PROVIDERS_MANAGE, async ({ req, params }) => {
   const body = await readBody(req, providerUpdateSchema);
   const { provider } = await updateProvider({
-      id: params.id,
-      name: body.name ?? "",
-      baseUrl: body.base_url ?? "",
-      apiKey: body.api_key ?? "",
-      enabled: body.enabled,
-      vertex: body.vertex,
-      internal: body.internal,
-      newModels: body.new_models,
-      concurrency: { limit: body.max_concurrency, adaptive: body.adaptive_concurrency },
-      usageCeiling: body.usage_ceiling,
-    });
+    id: params.id,
+    name: body.name ?? "",
+    baseUrl: body.base_url ?? "",
+    apiKey: body.api_key ?? "",
+    enabled: body.enabled,
+    vertex: body.vertex,
+    internal: body.internal,
+    newModels: body.new_models,
+    concurrency: { limit: body.max_concurrency, adaptive: body.adaptive_concurrency },
+    usageCeiling: body.usage_ceiling,
+  });
   return respond(serializeProvider(provider));
 });
 

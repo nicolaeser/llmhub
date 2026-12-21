@@ -61,7 +61,9 @@ function findLink(id: string) {
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
   const known = [...new Set(ids.filter(Boolean))];
   if (!known.length) return new Map();
-  const users = await db.orm.public.User.where((user) => user.id.in(known)).select("id", "username").all();
+  const users = await db.orm.public.User.where((user) => user.id.in(known))
+    .select("id", "username")
+    .all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 

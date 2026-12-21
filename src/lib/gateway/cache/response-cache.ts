@@ -103,12 +103,7 @@ export async function cacheGet(key: string, now = Date.now()): Promise<CachedRes
   return parseEntry(memoryGet(key, now));
 }
 
-export async function cachePut(
-  key: string,
-  entry: CachedResponse,
-  ttlSeconds: number,
-  now = Date.now(),
-): Promise<boolean> {
+export async function cachePut(key: string, entry: CachedResponse, ttlSeconds: number, now = Date.now()): Promise<boolean> {
   if (ttlSeconds <= 0) return false;
   const value = JSON.stringify(entry);
   if (Buffer.byteLength(value) > MAX_ENTRY_BYTES) return false;
@@ -141,13 +136,7 @@ function promptText(content: unknown): string {
   return texts.length === content.length ? texts.join("\n").trim() : "";
 }
 
-export function semanticProbe(
-  pool: RoutePool,
-  owner: string,
-  model: string,
-  embeddingModel: string,
-  body: JsonMap,
-): SemanticProbe | null {
+export function semanticProbe(pool: RoutePool, owner: string, model: string, embeddingModel: string, body: JsonMap): SemanticProbe | null {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const last = asRecord(messages.at(-1));
   if (!last || last.role !== "user") return null;
@@ -180,11 +169,7 @@ function vectorFrom(bytes: Buffer | null | undefined): Float32Array | null {
   return new Float32Array(new Uint8Array(bytes).buffer);
 }
 
-function bestMatch(
-  candidates: { key: string; vector: Float32Array | null }[],
-  vector: Float32Array,
-  threshold: number,
-): SemanticMatch | null {
+function bestMatch(candidates: { key: string; vector: Float32Array | null }[], vector: Float32Array, threshold: number): SemanticMatch | null {
   let best: SemanticMatch | null = null;
   for (const candidate of candidates) {
     if (!candidate.vector) continue;
@@ -196,12 +181,7 @@ function bestMatch(
   return best;
 }
 
-export async function semanticFind(
-  scope: string,
-  vector: Float32Array,
-  threshold: number,
-  now = Date.now(),
-): Promise<SemanticMatch | null> {
+export async function semanticFind(scope: string, vector: Float32Array, threshold: number, now = Date.now()): Promise<SemanticMatch | null> {
   const shared = await viaRedis("semantic_find", async (redis) => {
     const keys = await redis.lrange(scopeKey(scope), 0, SEMANTIC_CANDIDATES - 1);
     if (!keys.length) return null;
@@ -218,13 +198,7 @@ export async function semanticFind(
   return bestMatch(local.items, vector, threshold);
 }
 
-export async function semanticAdd(
-  scope: string,
-  key: string,
-  vector: Float32Array,
-  ttlSeconds: number,
-  now = Date.now(),
-): Promise<void> {
+export async function semanticAdd(scope: string, key: string, vector: Float32Array, ttlSeconds: number, now = Date.now()): Promise<void> {
   if (ttlSeconds <= 0) return;
   const ttlMs = ttlSeconds * 1000;
   const shared = await viaRedis("semantic_add", async (redis) => {

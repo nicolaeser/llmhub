@@ -102,10 +102,7 @@ export default function LoginPage() {
         context?.registrationEnabled && step.step === null
           ? t.rich("createPrompt", {
               create: (chunks) => (
-                <Link
-                  href={withReturnQuery("/account/register", returnParam)}
-                  className="font-medium text-accent hover:text-accent/80"
-                >
+                <Link href={withReturnQuery("/account/register", returnParam)} className="font-medium text-accent hover:text-accent/80">
                   {chunks}
                 </Link>
               ),

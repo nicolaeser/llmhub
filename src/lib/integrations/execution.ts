@@ -42,11 +42,29 @@ export async function executeBoundTool(input: {
     .first();
   const binding = found?.tool && found.connection ? { ...found, tool: found.tool, connection: found.connection } : null;
   if (!binding || binding.tool.status !== "published" || binding.tool.publishedVersion < 1) {
-    await recordExecution(input, { status: "denied", error: "TOOL_NOT_PUBLISHED", decision: "deny", operation: "", policyVersion: 0, output: null, version: 0 });
+    await recordExecution(input, {
+      status: "denied",
+      error: "TOOL_NOT_PUBLISHED",
+      decision: "deny",
+      operation: "",
+      policyVersion: 0,
+      output: null,
+      version: 0,
+    });
     fail("TOOL_NOT_PUBLISHED");
   }
   if (binding.connection.orgId !== input.orgId || binding.connection.credential?.revokedAt) {
-    await recordExecution(input, { status: "denied", error: "FORBIDDEN", decision: "deny", operation: "", policyVersion: 0, output: null, version: 0, toolId: binding.toolId, connectionId: binding.connectionId });
+    await recordExecution(input, {
+      status: "denied",
+      error: "FORBIDDEN",
+      decision: "deny",
+      operation: "",
+      policyVersion: 0,
+      output: null,
+      version: 0,
+      toolId: binding.toolId,
+      connectionId: binding.connectionId,
+    });
     fail("FORBIDDEN");
   }
   const version = binding.tool.versions.find((item) => item.version === binding.tool.publishedVersion);
@@ -147,7 +165,8 @@ export async function executeBoundTool(input: {
     connectionId: binding.connectionId,
     durationMs: Date.now() - started,
   });
-  if (result.error === "MCP_URL_BLOCKED" || result.error === "MCP_URL_INVALID" || result.error === "MCP_URL_INSECURE") fail("DESTINATION_BLOCKED");
+  if (result.error === "MCP_URL_BLOCKED" || result.error === "MCP_URL_INVALID" || result.error === "MCP_URL_INSECURE")
+    fail("DESTINATION_BLOCKED");
   return {
     status: result.status,
     output: result.output,

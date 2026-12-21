@@ -51,18 +51,16 @@ const FONTS: Record<PdfFont, { resource: string; baseFont: string }> = {
 const MONO_WIDTH = 600;
 
 const REGULAR_WIDTHS = [
-  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556,
-  556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778,
-  722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278,
-  278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
-  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278,
+  584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944,
+  667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500,
+  278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
 ];
 const BOLD_WIDTHS = [
-  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556,
-  556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778,
-  722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333,
-  278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
-  611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333,
+  584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944,
+  667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556,
+  333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
 ];
 const EXTRA_WIDTHS: Record<number, readonly [number, number]> = {
   0x80: [556, 556],
@@ -177,17 +175,10 @@ export function canvas(typeface: PdfTypeface = standardTypeface) {
     ops.push(`${rgb(fill)} rg ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f`);
   }
 
-  function roundedRect(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    radii: number | [number, number, number, number],
-    fill: PdfColor,
-  ) {
+  function roundedRect(x: number, y: number, w: number, h: number, radii: number | [number, number, number, number], fill: PdfColor) {
     const k = 0.5523;
-    const [bl, br, tr, tl] = (typeof radii === "number" ? [radii, radii, radii, radii] : radii).map(
-      (r) => Math.max(0, Math.min(r, w / 2, h / 2)),
+    const [bl, br, tr, tl] = (typeof radii === "number" ? [radii, radii, radii, radii] : radii).map((r) =>
+      Math.max(0, Math.min(r, w / 2, h / 2)),
     ) as [number, number, number, number];
     const path = [`${num(x + bl)} ${num(y)} m`, `${num(x + w - br)} ${num(y)} l`];
     if (br) path.push(`${num(x + w - br + k * br)} ${num(y)} ${num(x + w)} ${num(y + br - k * br)} ${num(x + w)} ${num(y + br)} c`);
@@ -200,15 +191,7 @@ export function canvas(typeface: PdfTypeface = standardTypeface) {
     ops.push(`${rgb(fill)} rg ${path.join(" ")} h f`);
   }
 
-  function line(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    stroke: PdfColor,
-    width = 0.5,
-    cap: "butt" | "round" = "butt",
-  ) {
+  function line(x1: number, y1: number, x2: number, y2: number, stroke: PdfColor, width = 0.5, cap: "butt" | "round" = "butt") {
     ops.push(`${rgb(stroke)} RG ${num(width)} w ${cap === "round" ? 1 : 0} J ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S`);
   }
 
@@ -365,8 +348,7 @@ function drawHeaderDetails(page: PdfCanvas, details: PdfHeaderDetail[], baseline
     valueWidth: page.textWidth(detail.value, DETAIL_VALUE),
   }));
   const inline =
-    items.reduce((sum, item) => sum + item.labelWidth + DETAIL_LABEL_GAP + item.valueWidth, 0) +
-      DETAIL_ITEM_GAP * (items.length - 1) <=
+    items.reduce((sum, item) => sum + item.labelWidth + DETAIL_LABEL_GAP + item.valueWidth, 0) + DETAIL_ITEM_GAP * (items.length - 1) <=
     CONTENT_W;
   if (inline) {
     let x = MARGIN;
@@ -415,9 +397,7 @@ export function drawHeader(
   const textX = MARGIN + LOGO + 10;
 
   const badgeStyle = { size: 8, font: "bold", color: COLORS.onAccent, maxWidth: 200 } satisfies PdfTextStyle;
-  const badgeW = input.badge?.label
-    ? Math.min(page.textWidth(input.badge.label, badgeStyle), badgeStyle.maxWidth) + 18
-    : 0;
+  const badgeW = input.badge?.label ? Math.min(page.textWidth(input.badge.label, badgeStyle), badgeStyle.maxWidth) + 18 : 0;
   const textMax = PAGE_W - MARGIN - textX - (badgeW ? badgeW + 14 : 0);
   page.text(input.brand, textX, input.instance ? tileY + 15 : tileY + 9, {
     size: 12,
@@ -435,14 +415,7 @@ export function drawHeader(
   }
   if (input.badge && badgeW) {
     const badgeY = tileY + (LOGO - BADGE_HEIGHT) / 2;
-    page.roundedRect(
-      PAGE_W - MARGIN - badgeW,
-      badgeY,
-      badgeW,
-      BADGE_HEIGHT,
-      BADGE_HEIGHT / 2,
-      BADGE_FILL[input.badge.tone ?? "neutral"],
-    );
+    page.roundedRect(PAGE_W - MARGIN - badgeW, badgeY, badgeW, BADGE_HEIGHT, BADGE_HEIGHT / 2, BADGE_FILL[input.badge.tone ?? "neutral"]);
     page.text(input.badge.label, PAGE_W - MARGIN - 9, badgeY + 5.5, { ...badgeStyle, align: "right" });
   }
 
@@ -474,10 +447,7 @@ export function drawRunningHeader(page: PdfCanvas, input: { brand: string; detai
   return rule - 16;
 }
 
-export function drawFooter(
-  page: PdfCanvas,
-  input: { left: string; center?: string; right: string; instance?: string; edition?: string },
-) {
+export function drawFooter(page: PdfCanvas, input: { left: string; center?: string; right: string; instance?: string; edition?: string }) {
   page.rect(0, 0, PAGE_W, 5, COLORS.accent);
   page.line(MARGIN, FOOTER_RULE, PAGE_W - MARGIN, FOOTER_RULE, COLORS.border, 0.6);
   const lineY = 30;
@@ -522,10 +492,7 @@ function infoDict(info: { title: string; producer: string; subject?: string }): 
   return `<< /Title ${pdfString(info.title)} /Author ${pdfString(info.producer)} /Subject ${pdfString(info.subject || info.title)} /Creator ${pdfString(info.producer)} /Producer ${pdfString(info.producer)} >>`;
 }
 
-export function pdfDocument(
-  pages: PdfCanvas[],
-  info: { title: string; producer: string; subject?: string },
-): Uint8Array {
+export function pdfDocument(pages: PdfCanvas[], info: { title: string; producer: string; subject?: string }): Uint8Array {
   const used = new Map<string, { face: PdfFace; glyphs: Map<number, string> }>();
   for (const page of pages) {
     for (const [name, face] of Object.entries(page.typeface.faces)) {

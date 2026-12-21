@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { prepareBody } from "@/lib/gateway/dispatch/upstream";
 import { messagesToChat } from "@/lib/gateway/protocols/messages";
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";

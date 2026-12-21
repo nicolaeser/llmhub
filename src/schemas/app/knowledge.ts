@@ -49,7 +49,7 @@ export const createFolderBodySchema = bodyOf(createFolderSchema, ["storeId"]);
 export const folderPatchBodySchema = bodyOf(
   z.object({ name: z.string().max(200).optional(), parentId: z.string().max(200).nullable().optional() }),
 ).superRefine((value, ctx) => {
-  if (("name" in value) === ("parentId" in value)) {
+  if ("name" in value === "parentId" in value) {
     ctx.addIssue({ code: "custom", path: [], message: "send either name or parentId" });
   }
 });
@@ -87,4 +87,3 @@ export const knowledgeSettingsBodySchema = bodyOf(knowledgeSettingsSchema);
 export const knowledgePolicyBodySchema = bodyOf(knowledgePolicySchema, ["orgId"]);
 
 export const knowledgeServerBodySchema = bodyOf(knowledgeServerSchema);
-

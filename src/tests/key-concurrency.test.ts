@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import type { AccountAccess } from "@/types/providers";
 import type { ResolvedDeployment } from "@/types/routing";
 import { recordedDb } from "./support/recorded-db";

@@ -71,13 +71,7 @@ export function isNearBottom(scrollTop: number, viewportHeight: number, contentH
   return contentHeight - (scrollTop + viewportHeight) <= Math.max(0, slackPx);
 }
 
-export function intersectsWindow(
-  top: number,
-  bottom: number,
-  viewTop: number,
-  viewBottom: number,
-  overscanPx: number,
-): boolean {
+export function intersectsWindow(top: number, bottom: number, viewTop: number, viewBottom: number, overscanPx: number): boolean {
   const overscan = Math.max(0, overscanPx);
   return bottom >= viewTop - overscan && top <= viewBottom + overscan;
 }

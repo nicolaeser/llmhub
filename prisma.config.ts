@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { definePrismaConfig } from "prisma/config";
 import { defineConfig, postgres15, postgresDriver, prisma7Schema } from "@prisma/orm-postgres/config";
 

@@ -209,12 +209,7 @@ export default function PolicyOverview({
                   {
                     label: t("overrides.target"),
                     wide: true,
-                    value: (
-                      <NameChips
-                        names={book.overrides.slice(0, PREVIEW).map((row) => row.target.alias)}
-                        total={book.overrides.length}
-                      />
-                    ),
+                    value: <NameChips names={book.overrides.slice(0, PREVIEW).map((row) => row.target.alias)} total={book.overrides.length} />,
                   },
                 ]
               : []

@@ -15,14 +15,7 @@ import {
   summarizeUsage,
   usageDays,
 } from "@/lib/usage/usage-stats";
-import {
-  p95Latency,
-  usageLabelKeys,
-  usageLabelSlices,
-  usageLabelValues,
-  usageNames,
-  usageSlices,
-} from "@/lib/usage/usage-totals";
+import { p95Latency, usageLabelKeys, usageLabelSlices, usageLabelValues, usageNames, usageSlices } from "@/lib/usage/usage-totals";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { UsageSlice, UsageTab } from "@/types/usage";
 
@@ -84,12 +77,7 @@ export async function loadUsageFor(
   const day = { gte: utcDay(since) };
   const [daily, labeled, p95, labelKeys, labelValues] = await Promise.all([
     filterLabel ? [] : usageSlices({ match, day }, { purchase: priced }),
-    groupLabel
-      ? usageLabelSlices(
-          { match, day, label: groupLabel, ...(filterLabel ? { value: filterLabel } : {}) },
-          { purchase: priced },
-        )
-      : [],
+    groupLabel ? usageLabelSlices({ match, day, label: groupLabel, ...(filterLabel ? { value: filterLabel } : {}) }, { purchase: priced }) : [],
     p95Latency({
       match,
       createdAt: { gte: since },
@@ -101,8 +89,7 @@ export async function loadUsageFor(
   const rows = filterLabel ? labeled : daily;
   const labelRows = filterLabel ? labeled : groupLabel ? labelBreakdown(daily, labeled) : [];
   const summary = summarizeUsage(rows, usageDays(since, days));
-  const distinct = (pick: (row: UsageSlice) => string) =>
-    [...new Set(rows.map(pick).filter(Boolean))].sort();
+  const distinct = (pick: (row: UsageSlice) => string) => [...new Set(rows.map(pick).filter(Boolean))].sort();
   return {
     companyView: Boolean(companyOf(session)),
     days,

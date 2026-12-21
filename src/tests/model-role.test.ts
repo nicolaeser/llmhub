@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { chatChoices, choicesForRole, modelRole, type ModelChoice } from "@/lib/models/model-role";
 
 test("model names map to the endpoint they can actually serve", () => {
@@ -47,7 +47,10 @@ test("a picker keeps the saved alias and hides models of another kind", () => {
     ["embed", "gpt-4o"],
   );
   assert.deepEqual(
-    choicesForRole(models.filter((model) => model.role !== "embedding"), "rerank").map((model) => model.alias),
+    choicesForRole(
+      models.filter((model) => model.role !== "embedding"),
+      "rerank",
+    ).map((model) => model.alias),
     ["rerank"],
   );
   assert.deepEqual(

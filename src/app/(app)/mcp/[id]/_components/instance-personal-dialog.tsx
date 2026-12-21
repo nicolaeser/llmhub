@@ -114,9 +114,7 @@ export default function InstancePersonalDialog({
           <Card.Content className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-medium text-foreground">
-                {login
-                  ? t("instances.personal.signedIn", { state: login.status })
-                  : t("instances.personal.stored", { type: mine.authType })}
+                {login ? t("instances.personal.signedIn", { state: login.status }) : t("instances.personal.stored", { type: mine.authType })}
               </p>
               {when ? <p className="text-xs text-muted">{t("personal.connectedAt", { when })}</p> : null}
               {mine.lastError ? <p className="text-xs break-words text-danger">{t("errors.code", { code: mine.lastError })}</p> : null}
@@ -124,7 +122,13 @@ export default function InstancePersonalDialog({
             <Button size="sm" variant="danger-soft" isPending={removing} isDisabled={saving} onPress={remove}>
               {({ isPending }) => (
                 <>
-                  {isPending ? <Spinner color="current" size="sm" /> : oauth ? <LogOut size={14} aria-hidden /> : <Trash2 size={14} aria-hidden />}
+                  {isPending ? (
+                    <Spinner color="current" size="sm" />
+                  ) : oauth ? (
+                    <LogOut size={14} aria-hidden />
+                  ) : (
+                    <Trash2 size={14} aria-hidden />
+                  )}
                   {oauth ? t("oauth.signOut") : t("personal.remove")}
                 </>
               )}

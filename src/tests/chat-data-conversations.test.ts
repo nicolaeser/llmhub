@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import {
-  conversationRunning,
-  conversationView,
-  decodeConversationCursor,
-  encodeConversationCursor,
-} from "@/lib/chat/conversations";
+import { test } from "bun:test";
+import { conversationRunning, conversationView, decodeConversationCursor, encodeConversationCursor } from "@/lib/chat/conversations";
 import { ApiProblem } from "@/lib/http/problem";
 import type { Row } from "@/lib/db/types";
 

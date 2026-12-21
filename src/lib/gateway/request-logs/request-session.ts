@@ -1,11 +1,7 @@
 import "server-only";
 import { asRecord, asString } from "@/lib/gateway/core";
 import { claudeCodeSession } from "@/lib/gateway/protocols/messages";
-import {
-  CLAUDE_CODE_SESSION_HEADER,
-  clientSessionKey,
-  MAX_SESSION_LENGTH,
-} from "@/lib/gateway/routing/account-affinity";
+import { CLAUDE_CODE_SESSION_HEADER, clientSessionKey, MAX_SESSION_LENGTH } from "@/lib/gateway/routing/account-affinity";
 import type { RequestClient } from "@/types/gateway";
 
 export const SESSION_HEADER = "x-llmhub-session";
@@ -34,11 +30,7 @@ function detectedAgent(headers: Headers, body: unknown): string {
   const named = agentName(headers.get(AGENT_HEADER) ?? "");
   if (named) return named;
   const userAgent = headers.get("user-agent") ?? "";
-  if (
-    CLAUDE_CODE_USER_AGENT.test(userAgent) ||
-    headers.has(CLAUDE_CODE_SESSION_HEADER) ||
-    claudeCodeSession(metadataOf(body)?.user_id)
-  ) {
+  if (CLAUDE_CODE_USER_AGENT.test(userAgent) || headers.has(CLAUDE_CODE_SESSION_HEADER) || claudeCodeSession(metadataOf(body)?.user_id)) {
     return "claude_code";
   }
   if (CODEX_CLIENT.test(headers.get("originator") ?? "") || CODEX_CLIENT.test(userAgent)) return "codex";

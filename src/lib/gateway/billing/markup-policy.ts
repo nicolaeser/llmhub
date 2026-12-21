@@ -41,9 +41,7 @@ export function markupColumns(scope: MarkupScope, targetId: string): MarkupColum
   };
 }
 
-export function markupRuleOf(
-  row: MarkupColumns & { id: string; model: string; percent: string | number },
-): MarkupRule {
+export function markupRuleOf(row: MarkupColumns & { id: string; model: string; percent: string | number }): MarkupRule {
   return { id: row.id, ...markupScopeOf(row), model: row.model, percent: money(row.percent) };
 }
 

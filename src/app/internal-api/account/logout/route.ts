@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db/prisma";
-import {
-  CHALLENGE_COOKIE,
-  PASSKEY_COOKIE,
-  SESSION_COOKIE,
-  ceremonyCookieOptions,
-  clearedSessionCookieOptions,
-} from "@/lib/auth/cookie";
+import { CHALLENGE_COOKIE, PASSKEY_COOKIE, SESSION_COOKIE, ceremonyCookieOptions, clearedSessionCookieOptions } from "@/lib/auth/cookie";
 import { isSameOriginRequest } from "@/lib/auth/request-origin";
 import { revokeSessionCookie } from "@/lib/auth/session";
 import { digest } from "@/lib/crypto";

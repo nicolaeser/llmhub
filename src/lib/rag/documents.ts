@@ -8,12 +8,7 @@ import { kickIngest } from "@/lib/rag/ingest";
 import { assertStorageRoom } from "@/lib/rag/limits";
 import { attachFiles, consoleFileOwner, detachFile, touchStoreIds } from "@/lib/rag/stores";
 import type { IngestSnapshot, VectorStoreFileRow, VectorStoreRow } from "@/types/rag";
-import type {
-  KnowledgeSourceRow,
-  ManualDocumentInput,
-  SourceDocumentInput,
-  SourceDocumentOutcome,
-} from "@/types/knowledge";
+import type { KnowledgeSourceRow, ManualDocumentInput, SourceDocumentInput, SourceDocumentOutcome } from "@/types/knowledge";
 
 export function contentHashOf(payload: Uint8Array): string {
   return createHash("sha256").update(payload).digest("hex");
@@ -99,15 +94,8 @@ export async function addManualDocument(input: ManualDocumentInput): Promise<Vec
 export async function knownSourceDocuments(
   sourceId: string,
 ): Promise<Map<string, { fileId: string; remoteVersion: string; contentHash: string }>> {
-  const rows = await db.orm.public.VectorStoreFile.where({ sourceId })
-    .select("fileId", "externalId", "remoteVersion", "contentHash")
-    .all();
-  return new Map(
-    rows.map((row) => [
-      row.externalId,
-      { fileId: row.fileId, remoteVersion: row.remoteVersion, contentHash: row.contentHash },
-    ]),
-  );
+  const rows = await db.orm.public.VectorStoreFile.where({ sourceId }).select("fileId", "externalId", "remoteVersion", "contentHash").all();
+  return new Map(rows.map((row) => [row.externalId, { fileId: row.fileId, remoteVersion: row.remoteVersion, contentHash: row.contentHash }]));
 }
 
 export async function upsertSourceDocument(

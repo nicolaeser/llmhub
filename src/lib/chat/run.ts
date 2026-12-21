@@ -59,10 +59,7 @@ type ConversationRow = Row<"ChatConversation">;
 type MessageRow = Row<"ChatMessage">;
 type AttachmentRow = Row<"ChatAttachment">;
 
-type TurnTarget =
-  | { kind: "new" }
-  | { kind: "retry"; assistant: MessageRow; user: MessageRow }
-  | { kind: "edit"; user: MessageRow };
+type TurnTarget = { kind: "new" } | { kind: "retry"; assistant: MessageRow; user: MessageRow } | { kind: "edit"; user: MessageRow };
 
 type TurnPlan = {
   target: TurnTarget;
@@ -196,7 +193,14 @@ async function planTurn(userId: string, conversationId: string, body: ChatSendBo
   const target = resolveTarget(messages, body);
   const history = historyBefore(messages, target);
   if (target.kind === "retry") {
-    return { target, history, attachments: await boundAttachments(userId, target.user), claim: [], drop: [], text: textOf(storedParts(target.user.parts)) };
+    return {
+      target,
+      history,
+      attachments: await boundAttachments(userId, target.user),
+      claim: [],
+      drop: [],
+      text: textOf(storedParts(target.user.parts)),
+    };
   }
   if (target.kind === "edit") {
     const bound = await boundAttachments(userId, target.user);
@@ -253,7 +257,9 @@ async function renewRun(conversationId: string, runId: string): Promise<RunLease
   const runLeaseUntil = new Date(Date.now() + CHAT_RUN_LEASE_MS);
   const held = await db.orm.public.ChatConversation.where({ id: conversationId, runId }).updateAndCount({ runLeaseUntil });
   if (held > 0) return "held";
-  const stopping = await db.orm.public.ChatConversation.where({ id: conversationId, runId: stoppingRunId(runId) }).updateAndCount({ runLeaseUntil });
+  const stopping = await db.orm.public.ChatConversation.where({ id: conversationId, runId: stoppingRunId(runId) }).updateAndCount({
+    runLeaseUntil,
+  });
   return stopping > 0 ? "stopping" : "lost";
 }
 
@@ -274,9 +280,14 @@ async function commitTurn(input: {
   const parts = userParts(plan.attachments, plan.text);
   const now = new Date();
   return db.transaction(async (tx) => {
-    const owned = await tx.orm.public.ChatConversation.where({ id: conversation.id, runId: input.runId }).select("id", "settings").forUpdate().first();
+    const owned = await tx.orm.public.ChatConversation.where({ id: conversation.id, runId: input.runId })
+      .select("id", "settings")
+      .forUpdate()
+      .first();
     if (!owned) throw new Error("CHAT_BUSY");
-    const top = await tx.orm.public.ChatMessage.where({ conversationId: conversation.id }).aggregate((aggregate) => ({ seq: aggregate.max("seq") }));
+    const top = await tx.orm.public.ChatMessage.where({ conversationId: conversation.id }).aggregate((aggregate) => ({
+      seq: aggregate.max("seq"),
+    }));
     const seq = Number(top.seq ?? 0);
     let user: MessageRow;
     if (plan.target.kind === "retry") {
@@ -318,7 +329,9 @@ async function commitTurn(input: {
       finish: "",
       createdAt: now,
     });
-    const counted = await tx.orm.public.ChatMessage.where({ conversationId: conversation.id }).aggregate((aggregate) => ({ total: aggregate.count() }));
+    const counted = await tx.orm.public.ChatMessage.where({ conversationId: conversation.id }).aggregate((aggregate) => ({
+      total: aggregate.count(),
+    }));
     await tx.orm.public.ChatConversation.where({ id: conversation.id }).updateAndCount({
       messageCount: Number(counted.total ?? 0),
       preview: previewOf(storedParts(user.parts)),
@@ -392,7 +405,11 @@ async function settleLoop(done: Promise<void>): Promise<boolean> {
 }
 
 async function saveTitle(turn: LiveTurn, title: string): Promise<boolean> {
-  const saved = await db.orm.public.ChatConversation.where({ id: turn.conversation.id, userId: turn.session.user.id, titleSource: "none" }).updateAndCount({
+  const saved = await db.orm.public.ChatConversation.where({
+    id: turn.conversation.id,
+    userId: turn.session.user.id,
+    titleSource: "none",
+  }).updateAndCount({
     title,
     titleSource: "auto",
   });
@@ -400,13 +417,23 @@ async function saveTitle(turn: LiveTurn, title: string): Promise<boolean> {
 }
 
 async function replaceAutoTitle(turn: LiveTurn, shown: string, title: string): Promise<void> {
-  await db.orm.public.ChatConversation.where({ id: turn.conversation.id, userId: turn.session.user.id, titleSource: "auto", title: shown }).updateAndCount({ title });
+  await db.orm.public.ChatConversation.where({
+    id: turn.conversation.id,
+    userId: turn.session.user.id,
+    titleSource: "auto",
+    title: shown,
+  }).updateAndCount({ title });
 }
 
 async function keepWorkingTitle(turn: LiveTurn): Promise<void> {
   const title = fallbackTitle(turn.text);
   if (turn.conversation.titleSource !== "none" || turn.conversation.title || !title) return;
-  await db.orm.public.ChatConversation.where({ id: turn.conversation.id, userId: turn.session.user.id, titleSource: "none", title: "" }).updateAndCount({ title });
+  await db.orm.public.ChatConversation.where({
+    id: turn.conversation.id,
+    userId: turn.session.user.id,
+    titleSource: "none",
+    title: "",
+  }).updateAndCount({ title });
 }
 
 function startTitle(turn: LiveTurn, answerText: string): Promise<TitleChoice> | null {
@@ -508,7 +535,9 @@ async function runTurn(turn: LiveTurn, emit: (event: ChatStreamEvent) => void, p
     builder.close(stopped);
     const outcome = builder.outcome({ stopped, toolLimit: turn.state.toolLimit });
     const titling = outcome.finish === "error" || outcome.finish === "stopped" ? null : startTitle(turn, textOf(builder.parts));
-    const transcript = sealTranscript(withPartialAnswer(restoreClientJson(turn.principal.trace, turn.state.transcript ?? []), builder.partialText));
+    const transcript = sealTranscript(
+      withPartialAnswer(restoreClientJson(turn.principal.trace, turn.state.transcript ?? []), builder.partialText),
+    );
     const cost = await turnCost({
       userId: turn.session.user.id,
       conversationId: turn.conversation.id,
@@ -532,7 +561,9 @@ async function runTurn(turn: LiveTurn, emit: (event: ChatStreamEvent) => void, p
       const title = await titleFor(turn, titling);
       if (title) emit({ event: "title", data: { title } });
     } else if (!titling) {
-      await keepWorkingTitle(turn).catch((err: unknown) => logger.warn("chat.title_store_failed", { conversationId: turn.conversation.id, ...errorFields(err) }));
+      await keepWorkingTitle(turn).catch((err: unknown) =>
+        logger.warn("chat.title_store_failed", { conversationId: turn.conversation.id, ...errorFields(err) }),
+      );
     }
     if (message.error) emit({ event: "error", data: message.error });
     emit({ event: "message.end", data: { message } });
@@ -619,7 +650,12 @@ export function turnFallbacks(input: { request: JsonMap; settings: ChatSettingsR
   const plain = plainRequest(request, model);
   const fallbacks: Fallback[] = [];
   if (toolsOffered || plain !== request) {
-    fallbacks.push({ settings: bare, request: plain, learned: toolsOffered && plain === request && model.tools === null ? "tools" : null, toolsOmitted: toolsOffered });
+    fallbacks.push({
+      settings: bare,
+      request: plain,
+      learned: toolsOffered && plain === request && model.tools === null ? "tools" : null,
+      toolsOmitted: toolsOffered,
+    });
   }
   const cut = withoutNativeMedia(plain, model.vision === null);
   if (cut.files + cut.images > 0) {
@@ -632,7 +668,10 @@ export function turnFallbacks(input: { request: JsonMap; settings: ChatSettingsR
 function sinkFailureCode(conversationId: string): (failure: ChatSinkFailure) => string {
   return (failure) => {
     const code = failure.cause === undefined ? "UPSTREAM_ERROR" : chatFailureCode(failure.cause);
-    const cause = failure.cause === undefined ? new GateError(502, "upstream_error", failure.message, { upstreamCode: failure.code ?? undefined }) : failure.cause;
+    const cause =
+      failure.cause === undefined
+        ? new GateError(502, "upstream_error", failure.message, { upstreamCode: failure.code ?? undefined })
+        : failure.cause;
     logChatFailure("chat.turn_failed_upstream", code, cause, { conversationId });
     return code;
   };
@@ -687,7 +726,16 @@ async function startTurn(req: Request, conversationId: string, input: unknown): 
       try {
         return await streamMcpChat({
           req: new Request(LOOP_URL, { method: "POST", signal }),
-          ctx: { principal, model: model.id, aliases, outputGuard: output, toolset: tools.toolset, maxCost: null, signal, hubInstruction: false },
+          ctx: {
+            principal,
+            model: model.id,
+            aliases,
+            outputGuard: output,
+            toolset: tools.toolset,
+            maxCost: null,
+            signal,
+            hubInstruction: false,
+          },
           body: tools.withTools(historyForTools(request, tools)),
           sink: async () =>
             chatLoopSink({
@@ -717,7 +765,11 @@ async function startTurn(req: Request, conversationId: string, input: unknown): 
       let reopened: Response | null = null;
       for (const fallback of fallbacks) {
         if (signal.aborted) throw err;
-        logChatFailure("chat.plain_retry", chatFailureCode(err), err, { conversationId: conversation.id, model: model.id, attempt: refusedRounds + 1 });
+        logChatFailure("chat.plain_retry", chatFailureCode(err), err, {
+          conversationId: conversation.id,
+          model: model.id,
+          attempt: refusedRounds + 1,
+        });
         refusedRounds += 1;
         tools = offered ? await toolsetFor(fallback.settings) : tools;
         try {

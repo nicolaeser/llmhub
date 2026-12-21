@@ -1,28 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  Button,
-  buttonVariants,
-  Card,
-  Chip,
-  Disclosure,
-  Label,
-  ListBox,
-  Select,
-  Table,
-} from "@heroui/react";
-import {
-  Activity,
-  AlertTriangle,
-  Ban,
-  CircleDollarSign,
-  Coins,
-  Download,
-  Gauge,
-  SlidersHorizontal,
-  Timer,
-} from "lucide-react";
+import { Button, buttonVariants, Card, Chip, Disclosure, Label, ListBox, Select, Table } from "@heroui/react";
+import { Activity, AlertTriangle, Ban, CircleDollarSign, Coins, Download, Gauge, SlidersHorizontal, Timer } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { loadUsageAction, loadUsageTodayAction } from "../_action";
 import { useActionData } from "@/lib/hooks/use-action-data";
@@ -109,16 +89,15 @@ export default function OverviewTab() {
     return stats.names[id] ?? t("deleted", { group });
   };
   const options = (group: TenantGroup, ids: string[]): PickerItem[] =>
-    ids.map((id) =>
-      stats.names[id] ? { id, label: stats.names[id] } : { id, label: t("deleted", { group }), detail: id },
-    );
-  const selectedItem = (group: TenantGroup) => (id: string): PickerItem => ({
-    id,
-    label: t("withoutUsage", { group }),
-    detail: id,
-  });
-  const named = (group: TenantGroup, rows: SliceRow[]) =>
-    rows.map((row) => ({ ...row, name: label(group, row.name) }));
+    ids.map((id) => (stats.names[id] ? { id, label: stats.names[id] } : { id, label: t("deleted", { group }), detail: id }));
+  const selectedItem =
+    (group: TenantGroup) =>
+    (id: string): PickerItem => ({
+      id,
+      label: t("withoutUsage", { group }),
+      detail: id,
+    });
+  const named = (group: TenantGroup, rows: SliceRow[]) => rows.map((row) => ({ ...row, name: label(group, row.name) }));
   const tenantFilters = [
     {
       key: "model" as const,
@@ -350,12 +329,7 @@ export default function OverviewTab() {
       <div aria-busy={pending} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={CircleDollarSign} label={t("metrics.spend")} value={pending ? null : stats.spend} format="money" />
         <StatCard icon={Coins} label={t("metrics.tokens")} value={pending ? null : stats.tokens} />
-        <StatCard
-          icon={Activity}
-          tone="success"
-          label={t("metrics.requests")}
-          value={pending ? null : stats.count}
-        />
+        <StatCard icon={Activity} tone="success" label={t("metrics.requests")} value={pending ? null : stats.count} />
         <StatCard
           icon={AlertTriangle}
           tone={stats.errors > 0 ? "danger" : "neutral"}
@@ -389,320 +363,280 @@ export default function OverviewTab() {
         </div>
       ) : (
         <>
-        {stats.labelKey ? (
+          {stats.labelKey ? (
+            <Card className="mt-5 gap-4">
+              <Card.Header>
+                <Card.Title>{t("labels.byLabel", { key: stats.labelKey })}</Card.Title>
+                <Card.Description>{t("labels.byLabelHint")}</Card.Description>
+              </Card.Header>
+              {stats.byLabel.length ? (
+                <>
+                  <RowCards label={t("labels.byLabel", { key: stats.labelKey })}>
+                    {labelRows.map((row) => (
+                      <RowCard
+                        key={row.name || ANY_LABEL}
+                        variant="secondary"
+                        title={labelName(row)}
+                        details={[
+                          { label: t("columns.spend"), value: format.number(row.spend, "money"), wide: true },
+                          {
+                            label: t("columns.share"),
+                            value: format.number(stats.spend > 0 ? row.spend / stats.spend : 0, "percent"),
+                          },
+                          { label: t("metrics.requests"), value: format.number(row.requests ?? 0, "integer") },
+                          { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
+                          { label: t("columns.completion"), value: format.number(row.completion, "integer") },
+                        ]}
+                      />
+                    ))}
+                  </RowCards>
+                  <Table aria-label={t("labels.byLabel", { key: stats.labelKey })} className={TABLE_FROM_LG}>
+                    <Table.ScrollContainer>
+                      <Table.Content
+                        sortDescriptor={labelSort ? descriptorOf(labelSort) : undefined}
+                        onSortChange={(descriptor) => setLabelSort(columnSort(descriptor, labelSort))}
+                      >
+                        <Table.Header>
+                          <Table.Column isRowHeader allowsSorting id="value">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("labels.value")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                          <Table.Column allowsSorting id="spend">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.spend")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                          <Table.Column allowsSorting id="share">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.share")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                          <Table.Column allowsSorting id="requests">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("metrics.requests")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                          <Table.Column allowsSorting id="prompt">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.prompt")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                          <Table.Column allowsSorting id="completion">
+                            {({ sortDirection }) => (
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.completion")}</Table.SortableColumnHeader>
+                            )}
+                          </Table.Column>
+                        </Table.Header>
+                        <Table.Body>
+                          {labelRows.map((row) => (
+                            <Table.Row key={row.name || ANY_LABEL} id={row.name || ANY_LABEL}>
+                              <Table.Cell>
+                                <span className={row.name ? "break-words" : "text-muted"}>{labelName(row)}</span>
+                              </Table.Cell>
+                              <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
+                              <Table.Cell>{format.number(stats.spend > 0 ? row.spend / stats.spend : 0, "percent")}</Table.Cell>
+                              <Table.Cell>{format.number(row.requests ?? 0, "integer")}</Table.Cell>
+                              <Table.Cell>{format.number(row.prompt, "integer")}</Table.Cell>
+                              <Table.Cell>{format.number(row.completion, "integer")}</Table.Cell>
+                            </Table.Row>
+                          ))}
+                        </Table.Body>
+                      </Table.Content>
+                    </Table.ScrollContainer>
+                  </Table>
+                </>
+              ) : (
+                <Card.Description>{t("labels.noData")}</Card.Description>
+              )}
+            </Card>
+          ) : null}
+          {stats.purchase === null ? null : (
+            <MarginCard
+              companyView={stats.companyView}
+              chargeback={stats.chargeback}
+              names={stats.names}
+              purchase={stats.purchase}
+              sale={stats.spend}
+            />
+          )}
+          <UsageCharts
+            daily={stats.daily}
+            byModel={stats.byModel}
+            byTeam={named("team", stats.byTeam)}
+            byOrg={stats.companyView ? [] : named("org", stats.byOrg)}
+            byProject={named("project", stats.byProject)}
+            byMember={named("member", stats.byMember)}
+            healthByModel={stats.healthByModel}
+            requests={stats.count}
+            errors={stats.errors}
+          />
+          {stats.byModel.length ? (
+            <Card className="mt-5 gap-4">
+              <Card.Header>
+                <Card.Title>{t("pdf.byModel")}</Card.Title>
+              </Card.Header>
+              <RowCards label={t("pdf.byModel")}>
+                {modelRows.map((row) => (
+                  <RowCard
+                    key={row.name || "none"}
+                    variant="secondary"
+                    title={row.name || tCommon("none")}
+                    details={[
+                      { label: t("columns.spend"), value: format.number(row.spend, "money"), wide: true },
+                      { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
+                      { label: t("columns.completion"), value: format.number(row.completion, "integer") },
+                    ]}
+                  />
+                ))}
+              </RowCards>
+              <Table aria-label={t("pdf.byModel")} className={TABLE_FROM_LG}>
+                <Table.ScrollContainer>
+                  <Table.Content
+                    sortDescriptor={modelSort ? descriptorOf(modelSort) : undefined}
+                    onSortChange={(descriptor) => setModelSort(columnSort(descriptor, modelSort))}
+                  >
+                    <Table.Header>
+                      <Table.Column isRowHeader allowsSorting id="name">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.name")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="spend">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.spend")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="prompt">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.prompt")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="completion">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.completion")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                    </Table.Header>
+                    <Table.Body>
+                      {modelRows.map((row) => (
+                        <Table.Row key={row.name || "none"} id={row.name || "none"}>
+                          <Table.Cell>{row.name || tCommon("none")}</Table.Cell>
+                          <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
+                          <Table.Cell>{format.number(row.prompt, "integer")}</Table.Cell>
+                          <Table.Cell>{format.number(row.completion, "integer")}</Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table.Content>
+                </Table.ScrollContainer>
+              </Table>
+            </Card>
+          ) : null}
           <Card className="mt-5 gap-4">
             <Card.Header>
-              <Card.Title>{t("labels.byLabel", { key: stats.labelKey })}</Card.Title>
-              <Card.Description>{t("labels.byLabelHint")}</Card.Description>
+              <Card.Title>{t("cache.title")}</Card.Title>
+              <Card.Description>{t("cache.description")}</Card.Description>
             </Card.Header>
-            {stats.byLabel.length ? (
-              <>
-                <RowCards label={t("labels.byLabel", { key: stats.labelKey })}>
-                  {labelRows.map((row) => (
-                    <RowCard
-                      key={row.name || ANY_LABEL}
-                      variant="secondary"
-                      title={labelName(row)}
-                      details={[
-                        { label: t("columns.spend"), value: format.number(row.spend, "money"), wide: true },
-                        {
-                          label: t("columns.share"),
-                          value: format.number(stats.spend > 0 ? row.spend / stats.spend : 0, "percent"),
-                        },
-                        { label: t("metrics.requests"), value: format.number(row.requests ?? 0, "integer") },
-                        { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
-                        { label: t("columns.completion"), value: format.number(row.completion, "integer") },
-                      ]}
-                    />
-                  ))}
-                </RowCards>
-                <Table aria-label={t("labels.byLabel", { key: stats.labelKey })} className={TABLE_FROM_LG}>
-                  <Table.ScrollContainer>
-                    <Table.Content
-                      sortDescriptor={labelSort ? descriptorOf(labelSort) : undefined}
-                      onSortChange={(descriptor) => setLabelSort(columnSort(descriptor, labelSort))}
-                    >
-                      <Table.Header>
-                        <Table.Column isRowHeader allowsSorting id="value">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("labels.value")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                        <Table.Column allowsSorting id="spend">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("columns.spend")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                        <Table.Column allowsSorting id="share">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("columns.share")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                        <Table.Column allowsSorting id="requests">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("metrics.requests")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                        <Table.Column allowsSorting id="prompt">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("columns.prompt")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                        <Table.Column allowsSorting id="completion">
-                          {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("columns.completion")}
-                            </Table.SortableColumnHeader>
-                          )}
-                        </Table.Column>
-                      </Table.Header>
-                      <Table.Body>
-                        {labelRows.map((row) => (
-                          <Table.Row key={row.name || ANY_LABEL} id={row.name || ANY_LABEL}>
-                            <Table.Cell>
-                              <span className={row.name ? "break-words" : "text-muted"}>{labelName(row)}</span>
-                            </Table.Cell>
-                            <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
-                            <Table.Cell>
-                              {format.number(stats.spend > 0 ? row.spend / stats.spend : 0, "percent")}
-                            </Table.Cell>
-                            <Table.Cell>{format.number(row.requests ?? 0, "integer")}</Table.Cell>
-                            <Table.Cell>{format.number(row.prompt, "integer")}</Table.Cell>
-                            <Table.Cell>{format.number(row.completion, "integer")}</Table.Cell>
-                          </Table.Row>
-                        ))}
-                      </Table.Body>
-                    </Table.Content>
-                  </Table.ScrollContainer>
-                </Table>
-              </>
+            {stats.cacheRead || stats.cacheWrite ? (
+              <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                {(
+                  [
+                    ["hitRate", t("columns.hitRate"), <AnimatedNumber value={stats.cacheHitRate} format="percent" fromZero />],
+                    ["cacheRead", t("columns.cacheRead"), <AnimatedNumber value={stats.cacheRead} format="integer" fromZero />],
+                    ["cacheWrite", t("columns.cacheWrite"), <AnimatedNumber value={stats.cacheWrite} format="integer" fromZero />],
+                    ["savings", t("columns.savings"), <AnimatedNumber value={stats.cacheSavings} format="money" fromZero />],
+                  ] as const
+                ).map(([key, label, value]) => (
+                  <div key={key}>
+                    <dt className="text-xs text-muted">{label}</dt>
+                    <dd className="text-xl font-semibold tracking-tight">{value}</dd>
+                  </div>
+                ))}
+              </dl>
             ) : (
-              <Card.Description>{t("labels.noData")}</Card.Description>
+              <Card.Description>{t("cache.empty")}</Card.Description>
             )}
           </Card>
-        ) : null}
-        {stats.purchase === null ? null : (
-          <MarginCard
-            companyView={stats.companyView}
-            chargeback={stats.chargeback}
-            names={stats.names}
-            purchase={stats.purchase}
-            sale={stats.spend}
-          />
-        )}
-        <UsageCharts
-          daily={stats.daily}
-          byModel={stats.byModel}
-          byTeam={named("team", stats.byTeam)}
-          byOrg={stats.companyView ? [] : named("org", stats.byOrg)}
-          byProject={named("project", stats.byProject)}
-          byMember={named("member", stats.byMember)}
-          healthByModel={stats.healthByModel}
-          requests={stats.count}
-          errors={stats.errors}
-        />
-        {stats.byModel.length ? (
-          <Card className="mt-5 gap-4">
-            <Card.Header>
-              <Card.Title>{t("pdf.byModel")}</Card.Title>
-            </Card.Header>
-            <RowCards label={t("pdf.byModel")}>
-              {modelRows.map((row) => (
-                <RowCard
-                  key={row.name || "none"}
-                  variant="secondary"
-                  title={row.name || tCommon("none")}
-                  details={[
-                    { label: t("columns.spend"), value: format.number(row.spend, "money"), wide: true },
-                    { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
-                    { label: t("columns.completion"), value: format.number(row.completion, "integer") },
-                  ]}
-                />
-              ))}
-            </RowCards>
-            <Table aria-label={t("pdf.byModel")} className={TABLE_FROM_LG}>
-              <Table.ScrollContainer>
-                <Table.Content
-                  sortDescriptor={modelSort ? descriptorOf(modelSort) : undefined}
-                  onSortChange={(descriptor) => setModelSort(columnSort(descriptor, modelSort))}
-                >
-                  <Table.Header>
-                    <Table.Column isRowHeader allowsSorting id="name">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.name")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="spend">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.spend")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="prompt">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.prompt")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="completion">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.completion")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {modelRows.map((row) => (
-                      <Table.Row key={row.name || "none"} id={row.name || "none"}>
-                        <Table.Cell>{row.name || tCommon("none")}</Table.Cell>
-                        <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
-                        <Table.Cell>
-                          {format.number(row.prompt, "integer")}
-                        </Table.Cell>
-                        <Table.Cell>
-                          {format.number(row.completion, "integer")}
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </Card>
-        ) : null}
-        <Card className="mt-5 gap-4">
-          <Card.Header>
-            <Card.Title>{t("cache.title")}</Card.Title>
-            <Card.Description>{t("cache.description")}</Card.Description>
-          </Card.Header>
-          {stats.cacheRead || stats.cacheWrite ? (
-            <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              {(
-                [
-                  ["hitRate", t("columns.hitRate"), <AnimatedNumber value={stats.cacheHitRate} format="percent" fromZero />],
-                  ["cacheRead", t("columns.cacheRead"), <AnimatedNumber value={stats.cacheRead} format="integer" fromZero />],
-                  ["cacheWrite", t("columns.cacheWrite"), <AnimatedNumber value={stats.cacheWrite} format="integer" fromZero />],
-                  ["savings", t("columns.savings"), <AnimatedNumber value={stats.cacheSavings} format="money" fromZero />],
-                ] as const
-              ).map(([key, label, value]) => (
-                <div key={key}>
-                  <dt className="text-xs text-muted">{label}</dt>
-                  <dd className="text-xl font-semibold tracking-tight">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <Card.Description>{t("cache.empty")}</Card.Description>
-          )}
-        </Card>
-        {stats.cacheByProject.length ? (
-          <Card className="mt-5 gap-4">
-            <Card.Header>
-              <Card.Title>{t("cache.byProject")}</Card.Title>
-            </Card.Header>
-            <RowCards label={t("cache.byProject")}>
-              {cacheRows.map((row) => (
-                <RowCard
-                  key={row.name}
-                  variant="secondary"
-                  title={label("project", row.name) || tCommon("none")}
-                  details={[
-                    { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
-                    {
-                      label: t("columns.hitRate"),
-                      value: format.number(row.prompt ? (row.cacheRead ?? 0) / row.prompt : 0, "percent"),
-                    },
-                    { label: t("columns.cacheRead"), value: format.number(row.cacheRead ?? 0, "integer") },
-                    { label: t("columns.cacheWrite"), value: format.number(row.cacheWrite ?? 0, "integer") },
-                    { label: t("columns.savings"), value: format.number(row.cacheSavings ?? 0, "money") },
-                  ]}
-                />
-              ))}
-            </RowCards>
-            <Table aria-label={t("cache.byProject")} className={TABLE_FROM_LG}>
-              <Table.ScrollContainer>
-                <Table.Content
-                  sortDescriptor={cacheSort ? descriptorOf(cacheSort) : undefined}
-                  onSortChange={(descriptor) => setCacheSort(columnSort(descriptor, cacheSort))}
-                >
-                  <Table.Header>
-                    <Table.Column isRowHeader allowsSorting id="project">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("group.project")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="prompt">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.prompt")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="cacheRead">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.cacheRead")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="cacheWrite">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.cacheWrite")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="hitRate">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.hitRate")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                    <Table.Column allowsSorting id="savings">
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("columns.savings")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {cacheRows.map((row) => (
-                      <Table.Row key={row.name} id={row.name}>
-                        <Table.Cell>{label("project", row.name) || tCommon("none")}</Table.Cell>
-                        <Table.Cell>{format.number(row.prompt, "integer")}</Table.Cell>
-                        <Table.Cell>{format.number(row.cacheRead ?? 0, "integer")}</Table.Cell>
-                        <Table.Cell>{format.number(row.cacheWrite ?? 0, "integer")}</Table.Cell>
-                        <Table.Cell>
-                          {format.number(row.prompt ? (row.cacheRead ?? 0) / row.prompt : 0, "percent")}
-                        </Table.Cell>
-                        <Table.Cell>{format.number(row.cacheSavings ?? 0, "money")}</Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </Card>
-        ) : null}
+          {stats.cacheByProject.length ? (
+            <Card className="mt-5 gap-4">
+              <Card.Header>
+                <Card.Title>{t("cache.byProject")}</Card.Title>
+              </Card.Header>
+              <RowCards label={t("cache.byProject")}>
+                {cacheRows.map((row) => (
+                  <RowCard
+                    key={row.name}
+                    variant="secondary"
+                    title={label("project", row.name) || tCommon("none")}
+                    details={[
+                      { label: t("columns.prompt"), value: format.number(row.prompt, "integer") },
+                      {
+                        label: t("columns.hitRate"),
+                        value: format.number(row.prompt ? (row.cacheRead ?? 0) / row.prompt : 0, "percent"),
+                      },
+                      { label: t("columns.cacheRead"), value: format.number(row.cacheRead ?? 0, "integer") },
+                      { label: t("columns.cacheWrite"), value: format.number(row.cacheWrite ?? 0, "integer") },
+                      { label: t("columns.savings"), value: format.number(row.cacheSavings ?? 0, "money") },
+                    ]}
+                  />
+                ))}
+              </RowCards>
+              <Table aria-label={t("cache.byProject")} className={TABLE_FROM_LG}>
+                <Table.ScrollContainer>
+                  <Table.Content
+                    sortDescriptor={cacheSort ? descriptorOf(cacheSort) : undefined}
+                    onSortChange={(descriptor) => setCacheSort(columnSort(descriptor, cacheSort))}
+                  >
+                    <Table.Header>
+                      <Table.Column isRowHeader allowsSorting id="project">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("group.project")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="prompt">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.prompt")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="cacheRead">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.cacheRead")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="cacheWrite">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.cacheWrite")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="hitRate">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.hitRate")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                      <Table.Column allowsSorting id="savings">
+                        {({ sortDirection }) => (
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.savings")}</Table.SortableColumnHeader>
+                        )}
+                      </Table.Column>
+                    </Table.Header>
+                    <Table.Body>
+                      {cacheRows.map((row) => (
+                        <Table.Row key={row.name} id={row.name}>
+                          <Table.Cell>{label("project", row.name) || tCommon("none")}</Table.Cell>
+                          <Table.Cell>{format.number(row.prompt, "integer")}</Table.Cell>
+                          <Table.Cell>{format.number(row.cacheRead ?? 0, "integer")}</Table.Cell>
+                          <Table.Cell>{format.number(row.cacheWrite ?? 0, "integer")}</Table.Cell>
+                          <Table.Cell>{format.number(row.prompt ? (row.cacheRead ?? 0) / row.prompt : 0, "percent")}</Table.Cell>
+                          <Table.Cell>{format.number(row.cacheSavings ?? 0, "money")}</Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table.Content>
+                </Table.ScrollContainer>
+              </Table>
+            </Card>
+          ) : null}
         </>
       )}
     </div>

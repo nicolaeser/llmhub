@@ -1,10 +1,5 @@
 import type { z } from "zod";
-import type {
-  loginJournalEntrySchema,
-  providerConcurrencySchema,
-  signInCredentialSchema,
-  signInTicketSchema,
-} from "@/schemas/providers";
+import type { loginJournalEntrySchema, providerConcurrencySchema, signInCredentialSchema, signInTicketSchema } from "@/schemas/providers";
 import type { ActionFail } from "@/types/actions";
 import type { ConnectAccountStatus, ConnectHoldReason, ConnectHostLogging } from "@/types/connect";
 import type { NewModelMode } from "@/types/model-catalog";
@@ -134,14 +129,7 @@ export type AccessMode = "open" | "limited";
 
 export type AssignmentOptions = Record<AssignmentScope, { id: string; label: string; detail?: string }[]>;
 
-export type AccountStrategy =
-  | "inherit"
-  | "smart"
-  | "quota_balanced"
-  | "quota_expiring"
-  | "round_robin"
-  | "priority"
-  | "least_inflight";
+export type AccountStrategy = "inherit" | "smart" | "quota_balanced" | "quota_expiring" | "round_robin" | "priority" | "least_inflight";
 
 export type AccountRouting = Partial<Record<SignInKind, AccountStrategy>>;
 
@@ -220,14 +208,9 @@ export type DevicePoll =
   | { state: "expired" }
   | { state: "done"; session: SignInSession };
 
-export type LoginRefreshMode =
-  | { reason: "expiring" }
-  | { reason: "scheduled" }
-  | { reason: "rejected"; version: number };
+export type LoginRefreshMode = { reason: "expiring" } | { reason: "scheduled" } | { reason: "rejected"; version: number };
 
-export type TokenRefresh =
-  | { ok: true; session: SignInSession }
-  | { ok: false; fatal: boolean; retryAfterMs: number | null };
+export type TokenRefresh = { ok: true; session: SignInSession } | { ok: false; fatal: boolean; retryAfterMs: number | null };
 
 export type SignInTicket = z.infer<typeof signInTicketSchema>;
 
@@ -388,11 +371,7 @@ export type StoredLimitSnapshot = {
 
 export type LimitFetchFailure = { code: LimitErrorCode; retryAfterMs: number | null };
 
-export type LimitRefreshMode =
-  | { kind: "scheduled" }
-  | { kind: "manual" }
-  | { kind: "live" }
-  | { kind: "fresh"; maxAgeMs: number };
+export type LimitRefreshMode = { kind: "scheduled" } | { kind: "manual" } | { kind: "live" } | { kind: "fresh"; maxAgeMs: number };
 
 export type LimitRefreshResult = {
   status: "fetched" | "skipped" | "busy" | "gone";
@@ -401,19 +380,9 @@ export type LimitRefreshResult = {
   snapshot: StoredLimitSnapshot | null;
 };
 
-export type AccountState =
-  | "paused"
-  | "available"
-  | "limited"
-  | "expired"
-  | "withheld"
-  | "unavailable"
-  | "checking"
-  | "connected";
+export type AccountState = "paused" | "available" | "limited" | "expired" | "withheld" | "unavailable" | "checking" | "connected";
 
-export type SignInPollResult =
-  | { state: "pending"; interval: number }
-  | { state: "done"; credential: string; account: string; plan: string };
+export type SignInPollResult = { state: "pending"; interval: number } | { state: "done"; credential: string; account: string; plan: string };
 
 export type SignInFinish = { account: string; plan: string };
 
@@ -506,9 +475,7 @@ export type ServiceAccount = {
 
 export type VertexCredentialKind = "service_account" | "api_key";
 
-export type VertexCredential =
-  | { type: "service_account"; account: ServiceAccount }
-  | { type: "api_key"; key: string };
+export type VertexCredential = { type: "service_account"; account: ServiceAccount } | { type: "api_key"; key: string };
 
 export type VertexView = {
   credential: VertexCredentialKind;

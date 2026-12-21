@@ -32,9 +32,7 @@ function CitationChip({ citation }: { citation: CitationItem }) {
             </p>
           ) : null}
           {citation.snippet ? (
-            <p className="max-h-48 overflow-y-auto text-xs leading-5 break-words whitespace-pre-wrap text-muted">
-              {citation.snippet}
-            </p>
+            <p className="max-h-48 overflow-y-auto text-xs leading-5 break-words whitespace-pre-wrap text-muted">{citation.snippet}</p>
           ) : null}
           {external ? (
             <a

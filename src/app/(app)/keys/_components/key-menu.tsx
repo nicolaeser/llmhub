@@ -53,17 +53,8 @@ export default function KeyMenu({
 
   return (
     <Dropdown>
-      <Button
-        isIconOnly
-        size="sm"
-        variant="ghost"
-        isPending={pending}
-        isDisabled={isDisabled}
-        aria-label={t("actionsMenu", { name })}
-      >
-        {({ isPending }) =>
-          isPending ? <Spinner color="current" size="sm" /> : <MoreHorizontal size={14} aria-hidden />
-        }
+      <Button isIconOnly size="sm" variant="ghost" isPending={pending} isDisabled={isDisabled} aria-label={t("actionsMenu", { name })}>
+        {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <MoreHorizontal size={14} aria-hidden />)}
       </Button>
       <Dropdown.Popover>
         <Dropdown.Menu
@@ -74,12 +65,7 @@ export default function KeyMenu({
           }}
         >
           {actions.map((action) => (
-            <Dropdown.Item
-              key={action}
-              id={action}
-              textValue={label(action)}
-              variant={action === "revoke" ? "danger" : "default"}
-            >
+            <Dropdown.Item key={action} id={action} textValue={label(action)} variant={action === "revoke" ? "danger" : "default"}>
               {label(action)}
             </Dropdown.Item>
           ))}

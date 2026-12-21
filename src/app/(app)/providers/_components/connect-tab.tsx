@@ -228,9 +228,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
       }
       putLink({
         ...link,
-        accounts: link.accounts.map((account) =>
-          account.providerId === line.id ? { ...account, enabled: result.provider.enabled } : account,
-        ),
+        accounts: link.accounts.map((account) => (account.providerId === line.id ? { ...account, enabled: result.provider.enabled } : account)),
       });
       onAccountsChanged();
       toast(tProviders("toasts.enabled", { enabled: String(result.provider.enabled), name: result.provider.name }), {
@@ -394,9 +392,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
 
   const shareItems = (share: ConnectShareView): RowMenuItem<ShareAction>[] => [
     { id: "edit", label: tCommon("edit"), icon: Pencil },
-    share.enabled
-      ? { id: "pause", label: t("shares.pause"), icon: Pause }
-      : { id: "resume", label: t("shares.resume"), icon: Play },
+    share.enabled ? { id: "pause", label: t("shares.pause"), icon: Pause } : { id: "resume", label: t("shares.resume"), icon: Play },
     { id: "invite", label: t("shares.newInvite"), icon: RotateCcwKey },
     { id: "delete", label: t("shares.delete"), icon: Trash2, danger: true },
   ];
@@ -619,13 +615,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                       ? [
                           {
                             label: t("columns.budget"),
-                            value: (
-                              <ShareBudgetMeter
-                                usage={share.budgetUsage}
-                                period={share.settings.budgetPeriod}
-                                label={share.label}
-                              />
-                            ),
+                            value: <ShareBudgetMeter usage={share.budgetUsage} period={share.settings.budgetPeriod} label={share.label} />,
                             wide: true,
                           },
                         ]

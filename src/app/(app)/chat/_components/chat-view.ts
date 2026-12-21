@@ -50,11 +50,7 @@ export function groupOf(updatedAt: string, now: Date, timeZone: string): Exclude
   return "older";
 }
 
-export function groupConversations(
-  rows: readonly ChatConversationSummary[],
-  now: Date,
-  timeZone: string,
-): ConversationGroup[] {
+export function groupConversations(rows: readonly ChatConversationSummary[], now: Date, timeZone: string): ConversationGroup[] {
   const buckets = new Map<ConversationGroupId, ChatConversationSummary[]>(CONVERSATION_GROUPS.map((id) => [id, []]));
   for (const row of rows) {
     const id = row.pinned ? "pinned" : groupOf(row.updatedAt, now, timeZone);
@@ -89,10 +85,7 @@ export function summaryOf(conversation: ChatConversationSummary): ChatConversati
   };
 }
 
-export function upsertConversation(
-  rows: readonly ChatConversationSummary[],
-  next: ChatConversationSummary,
-): ChatConversationSummary[] {
+export function upsertConversation(rows: readonly ChatConversationSummary[], next: ChatConversationSummary): ChatConversationSummary[] {
   return [summaryOf(next), ...rows.filter((row) => row.id !== next.id)].sort(compareConversations);
 }
 
@@ -151,10 +144,7 @@ export function reuseMessages(current: readonly ChatMessage[] | undefined, next:
   return unchanged ? (current as ChatMessage[]) : merged;
 }
 
-export function withConversation(
-  current: ChatConversation | undefined,
-  next: ChatConversation,
-): ChatConversation {
+export function withConversation(current: ChatConversation | undefined, next: ChatConversation): ChatConversation {
   return {
     ...next,
     messages: next.messages ? reuseMessages(current?.messages, next.messages) : (current?.messages ?? []),
@@ -213,21 +203,13 @@ export function openAnswerId(messages: readonly ChatMessage[]): string | null {
   return last && last.role === "assistant" && last.finish === null ? last.id : null;
 }
 
-export function optimisticUser(
-  id: string,
-  text: string,
-  attachments: readonly ChatAttachment[],
-  createdAt: string,
-): ChatMessage {
+export function optimisticUser(id: string, text: string, attachments: readonly ChatAttachment[], createdAt: string): ChatMessage {
   return {
     id,
     role: "user",
     createdAt,
     model: null,
-    parts: [
-      ...attachments.map((attachment) => ({ type: "file" as const, attachment })),
-      ...(text ? [{ type: "text" as const, text }] : []),
-    ],
+    parts: [...attachments.map((attachment) => ({ type: "file" as const, attachment })), ...(text ? [{ type: "text" as const, text }] : [])],
     usage: null,
     finish: null,
     error: null,
@@ -246,11 +228,7 @@ function carries(message: ChatMessage, sent: SentMessage): boolean {
   return sent.attachmentIds.every((id) => held.has(id));
 }
 
-export function sendLanded(
-  stored: readonly ChatMessage[],
-  loaded: readonly ChatMessage[],
-  sent: SentMessage,
-): boolean {
+export function sendLanded(stored: readonly ChatMessage[], loaded: readonly ChatMessage[], sent: SentMessage): boolean {
   const known = new Set(stored.map((message) => message.id));
   if (sent.retryOf) return known.has(sent.retryOf) && !loaded.some((message) => message.id === sent.retryOf);
   if (sent.editOf) {
@@ -267,7 +245,12 @@ export function previewText(message: ChatMessage | null): string | null {
   const first = message?.parts.find((part) => part.type === "text" && part.text.trim().length > 0);
   if (!first || first.type !== "text") return null;
   const chars = [...first.text.replace(/\s+/g, " ").trim()];
-  return chars.length <= PREVIEW_CHARS ? chars.join("") : `${chars.slice(0, PREVIEW_CHARS - 1).join("").trimEnd()}…`;
+  return chars.length <= PREVIEW_CHARS
+    ? chars.join("")
+    : `${chars
+        .slice(0, PREVIEW_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
 }
 
 export function plainPreview(text: string): string {
@@ -317,11 +300,7 @@ export function mergeDrafts(returned: ChatDraft, current: ChatDraft | undefined)
   };
 }
 
-export function withUpload(
-  drafts: Record<string, ChatDraft>,
-  uploadKey: string,
-  patch: Partial<PendingUpload>,
-): Record<string, ChatDraft> {
+export function withUpload(drafts: Record<string, ChatDraft>, uploadKey: string, patch: Partial<PendingUpload>): Record<string, ChatDraft> {
   const owner = Object.keys(drafts).find((key) => drafts[key].uploads.some((upload) => upload.key === uploadKey));
   if (owner === undefined) return drafts;
   const draft = drafts[owner];

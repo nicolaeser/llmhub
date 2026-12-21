@@ -31,16 +31,7 @@ import { CRAWL_MODES, MAX_CRAWL_DEPTH, MAX_CRAWL_URLS, MAX_SOURCE_NAME } from "@
 import type { KnowledgeSourceEditProps } from "@/types/knowledge";
 import type { CrawlMode, CrawlPreview } from "@/types/knowledge-crawl";
 import { createCrawlSourceAction, previewCrawlSourceAction, updateCrawlSourceAction } from "../_action";
-import {
-  draftConfig,
-  draftUrl,
-  initialDraft,
-  patternsValid,
-  previewKey,
-  targetKey,
-  type CrawlDraft,
-  type RefreshSchedule,
-} from "./crawl-form";
+import { draftConfig, draftUrl, initialDraft, patternsValid, previewKey, targetKey, type CrawlDraft, type RefreshSchedule } from "./crawl-form";
 import { CrawlPatternList, CrawlUrlTester } from "./crawl-patterns";
 import { CrawlNotices, CrawlRecognizedCard } from "./crawl-recognized";
 import FolderPicker from "./folder-picker";
@@ -76,15 +67,7 @@ function SwitchRow({
   );
 }
 
-export default function CrawlDialog({
-  storeId,
-  folders,
-  folderId,
-  isOpen,
-  onOpenChange,
-  onSourceSaved,
-  source,
-}: KnowledgeSourceEditProps) {
+export default function CrawlDialog({ storeId, folders, folderId, isOpen, onOpenChange, onSourceSaved, source }: KnowledgeSourceEditProps) {
   const t = useTranslations("KnowledgeCrawl");
   const tError = useTranslations("Error");
   const showError = useErrorToast();

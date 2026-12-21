@@ -38,9 +38,7 @@ export function ruleMatches(rule: GuardrailRule, query: string): boolean {
 }
 
 export function upsertRule(rules: readonly GuardrailRule[], rule: GuardrailRule): GuardrailRule[] {
-  return rules.some((row) => row.id === rule.id)
-    ? rules.map((row) => (row.id === rule.id ? rule : row))
-    : [...rules, rule];
+  return rules.some((row) => row.id === rule.id) ? rules.map((row) => (row.id === rule.id ? rule : row)) : [...rules, rule];
 }
 
 export function withoutRule(rules: readonly GuardrailRule[], id: string): GuardrailRule[] {

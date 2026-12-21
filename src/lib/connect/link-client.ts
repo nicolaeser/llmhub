@@ -12,14 +12,7 @@ import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { cancelQuietly } from "@/lib/utils/streams";
 import { connectClaimSchema, connectStateSchema } from "@/schemas/connect";
-import type {
-  ConnectClaim,
-  ConnectFetchFailure,
-  ConnectState,
-  ConnectStateAccount,
-  ConnectStateRead,
-  ConnectWireState,
-} from "@/types/connect";
+import type { ConnectClaim, ConnectFetchFailure, ConnectState, ConnectStateAccount, ConnectStateRead, ConnectWireState } from "@/types/connect";
 
 const STATE_TIMEOUT_MS = 20_000;
 const STATE_MAX_BYTES = 8 * 1024 * 1024;
@@ -43,9 +36,7 @@ function stateOf(wire: ConnectWireState): ConnectState {
   const accounts: ConnectStateAccount[] = wire.accounts.flatMap((account) => {
     if (!knownKind(account.kind)) return [];
     const limits =
-      account.limits && isSignInKind(account.kind)
-        ? { ...account.limits, credits: null, resetCredits: null, extraUsage: null }
-        : null;
+      account.limits && isSignInKind(account.kind) ? { ...account.limits, credits: null, resetCredits: null, extraUsage: null } : null;
     return [{ ...account, limits }];
   });
   return { protocol: wire.protocol, hub: wire.hub, share: wire.share, logging: wire.logging ?? null, accounts, at: wire.at };

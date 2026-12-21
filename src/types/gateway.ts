@@ -116,7 +116,6 @@ export type StoredPayloadLocation = {
   url?: string;
 };
 
-
 export type GatedRequest = {
   principal: Principal;
   raw: JsonMap;

@@ -19,10 +19,7 @@ export function rerankUsage(json: unknown): Partial<TokenUsage> {
   const usage = asRecord(rec?.usage);
   const billed = asRecord(asRecord(rec?.meta)?.billed_units);
   const tokens =
-    asNumber(usage?.prompt_tokens) ||
-    asNumber(usage?.input_tokens) ||
-    asNumber(usage?.total_tokens) ||
-    asNumber(billed?.input_tokens);
+    asNumber(usage?.prompt_tokens) || asNumber(usage?.input_tokens) || asNumber(usage?.total_tokens) || asNumber(billed?.input_tokens);
   const cost = asNumber(usage?.cost, -1);
   return {
     prompt_tokens: tokens,
@@ -105,17 +102,16 @@ export async function embedTexts(input: {
     if (index >= 0 && index < vectors.length) vectors[index] = parseEmbedding(row.embedding);
   });
   if (vectors.some((vector) => vector === null)) {
-    throw new GateError(502, "upstream_error", `embedding model ${input.model} returned ${rows.length} vectors for ${input.texts.length} inputs`);
+    throw new GateError(
+      502,
+      "upstream_error",
+      `embedding model ${input.model} returned ${rows.length} vectors for ${input.texts.length} inputs`,
+    );
   }
   return vectors as Float32Array[];
 }
 
-export async function ocrDocument(input: {
-  principal: Principal;
-  endpoint: string;
-  model: string;
-  document: JsonMap;
-}): Promise<string> {
+export async function ocrDocument(input: { principal: Principal; endpoint: string; model: string; document: JsonMap }): Promise<string> {
   const hit = await forwardModelCall({
     principal: withTrace(input.principal, input.endpoint),
     model: input.model,

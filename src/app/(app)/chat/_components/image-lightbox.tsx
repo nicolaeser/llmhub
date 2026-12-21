@@ -106,13 +106,7 @@ export default function ImageLightbox({
                     <span className="min-w-12 text-center text-xs text-muted tabular-nums" aria-hidden>
                       {format.number(index + 1)} / {format.number(count)}
                     </span>
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="secondary"
-                      aria-label={t("next")}
-                      onPress={() => onIndex((index + 1) % count)}
-                    >
+                    <Button isIconOnly size="sm" variant="secondary" aria-label={t("next")} onPress={() => onIndex((index + 1) % count)}>
                       <ChevronRight size={16} aria-hidden />
                     </Button>
                   </div>

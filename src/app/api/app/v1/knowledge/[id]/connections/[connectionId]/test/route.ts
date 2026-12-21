@@ -8,10 +8,7 @@ export const dynamic = "force-dynamic";
 
 export const maxDuration = 60;
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema },
-  async ({ params }) => {
-    await assertConnectionOfStore(params.id, params.connectionId);
-    return testKnowledgeConnection(params.connectionId);
-  },
-);
+export const POST = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema }, async ({ params }) => {
+  await assertConnectionOfStore(params.id, params.connectionId);
+  return testKnowledgeConnection(params.connectionId);
+});

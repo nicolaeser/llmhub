@@ -39,14 +39,7 @@ import {
   policyRefSchema,
   policyTestSchema,
 } from "@/schemas/guardrails";
-import type {
-  CompanyPolicies,
-  PolicyLayer,
-  PolicyOverrideView,
-  PolicyRef,
-  PolicyTarget,
-  PolicyTestResult,
-} from "@/types/guardrails";
+import type { CompanyPolicies, PolicyLayer, PolicyOverrideView, PolicyRef, PolicyTarget, PolicyTestResult } from "@/types/guardrails";
 import { env } from "@/lib/env";
 import type { z } from "zod";
 
@@ -173,9 +166,7 @@ function overrideView(target: PolicyTarget, layer: PolicyLayer, updatedAt: Date)
 
 async function loadOverrides(session: Session, directory: TargetDirectory): Promise<PolicyOverrideView[]> {
   const company = companyOf(session);
-  const rows = await (company ? companyOverrides(company) : db.orm.public.PolicyOverride)
-    .select(...POLICY_OVERRIDE_FIELDS, "updatedAt")
-    .all();
+  const rows = await (company ? companyOverrides(company) : db.orm.public.PolicyOverride).select(...POLICY_OVERRIDE_FIELDS, "updatedAt").all();
   return rows.flatMap((row) => {
     const ref = policyRefOf(row);
     const target = ref ? directory.find(ref) : undefined;
@@ -321,7 +312,10 @@ export async function loadCompanyPolicies(orgId: string): Promise<CompanyPolicie
     }),
   );
   const orgRef: PolicyRef = { scope: "org", id };
-  const effective = effectivePolicies(platform, chainLayers([orgRef], (ref) => layers.get(refKey(ref))));
+  const effective = effectivePolicies(
+    platform,
+    chainLayers([orgRef], (ref) => layers.get(refKey(ref))),
+  );
   const members: PolicyTarget[] = [
     ...teams.map((row) => ({ scope: "team" as const, id: row.id, alias: row.alias })),
     ...projects.map((row) => ({ scope: "project" as const, id: row.id, alias: row.alias })),
@@ -433,9 +427,7 @@ export async function testPolicies(raw: unknown): Promise<PolicyTestResult> {
   const screened = evaluateGuardrails(text, guardrails, direction);
   const scanned = pii.enabled && !screened.blocked && (direction === "input" || pii.output);
   const found = new Set<string>();
-  const redacted = scanned
-    ? redactPii(screened.text, pii.entities.length ? pii.entities : defaultEntityIds(), found)
-    : screened.text;
+  const redacted = scanned ? redactPii(screened.text, pii.entities.length ? pii.entities : defaultEntityIds(), found) : screened.text;
   const piiBlocked = direction === "input" && pii.mode === "block" && found.size > 0;
   return {
     text: pii.mode === "flag" ? screened.text : redacted,

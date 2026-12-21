@@ -14,7 +14,6 @@ import {
   ARCHIVE_PREFIX_PATTERN,
 } from "@/lib/compliance-archive/options";
 import { RETENTION_MAX_DAYS } from "@/lib/settings/retention-defaults";
-import { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
 import { JEV_SOURCES } from "@/lib/gateway/catalog/jev-source";
 
 function isHttpUrl(value: string): boolean {
@@ -47,7 +46,6 @@ const domain = z
 export const generalSettingsSchema = z.object({
   registration_enabled: z.boolean(),
   update_check: z.boolean(),
-  outbound_protocol: z.enum(OUTBOUND_PROTOCOLS).optional(),
 });
 
 export const oidcSettingsSchema = z.object({
@@ -61,9 +59,7 @@ export const oidcSettingsSchema = z.object({
     .max(500)
     .regex(/^[\x21\x23-\x5B\x5D-\x7E ]*$/),
   groups_claim: z.string().trim().max(200),
-  role_mappings: z
-    .array(z.object({ group: z.string().trim().min(1).max(256), role_id: roleId.min(1) }))
-    .max(MAX_ROLE_MAPPINGS),
+  role_mappings: z.array(z.object({ group: z.string().trim().min(1).max(256), role_id: roleId.min(1) })).max(MAX_ROLE_MAPPINGS),
   default_role_id: roleId,
   default_org_id: roleId,
   allowed_domains: z.array(domain).max(MAX_ALLOWED_DOMAINS),
@@ -133,7 +129,11 @@ export const storageSettingsSchema = z.object({
 export const jevSettingsInputSchema = z.object({
   enabled: z.boolean(),
   source: z.enum(JEV_SOURCES).optional(),
-  model: z.string().trim().max(120).regex(/^[\w.~:/-]*$/),
+  model: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[\w.~:/-]*$/),
   alias: z.string().trim().max(200).optional(),
   base_url: z.string().trim().max(500).optional(),
   internal: z.boolean().optional(),

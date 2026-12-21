@@ -21,17 +21,17 @@ Prisma 8 owns every later change. The baseline package `prisma/contract-migratio
 
 ## Procedure
 
-1. Use a disposable development PostgreSQL database and bring it to the current state with `npm run db:migrate` (the same `scripts/migrate-deploy.mjs` that containers run).
+1. Use a disposable development PostgreSQL database and bring it to the current state with `bun run db:migrate` (the same `scripts/migrate-deploy.mjs` that containers run).
 2. Edit `prisma/schema/*.prisma`. Keep `User` as the operator model. Implement unsupported database features in domain services and cover their write paths and concurrency invariants.
-3. Run `npx prisma contract emit`, then `npx prisma migration plan --name <change>`. Review the planned operations with the skill's `references/migration-review.md`: refuse drops, renames, type changes, and new NOT NULL columns without defaults on existing tables; replan instead of editing generated files. A package must sort after every existing package.
-4. Run `npx prisma db migrate`, `npx prisma db verify --strict`, and `npx prisma migration check`. Commit the schema, the package, and the snapshot and ref files Prisma wrote. Generated types stay ignored under `src/generated/`.
-5. After fetching the comparison branch, run `npm run migrations:check -- <base-ref>`; it rejects new Prisma 7 folders, changed Prisma 7 SQL, changed or removed packages, and out-of-order additions.
-6. Run the production schema step, `node scripts/migrate-deploy.mjs`, against a scratch database that was migrated by the previous release. It runs the read-only MCP access preflight before finishing a Prisma 7 history. Keep `scripts/start.mjs` as the web supervisor and keeper compatibility path.
+3. Run `bun --bun prisma contract emit`, then `bun --bun prisma migration plan --name <change>`. Review the planned operations with the skill's `references/migration-review.md`: refuse drops, renames, type changes, and new NOT NULL columns without defaults on existing tables; replan instead of editing generated files. A package must sort after every existing package.
+4. Run `bun --bun prisma db migrate`, `bun --bun prisma db verify --strict`, and `bun --bun prisma migration check`. Commit the schema, the package, and the snapshot and ref files Prisma wrote. Generated types stay ignored under `src/generated/`.
+5. After fetching the comparison branch, run `bun run migrations:check <base-ref>`; it rejects new Prisma 7 folders, changed Prisma 7 SQL, changed or removed packages, and out-of-order additions.
+6. Run the production schema step, `bun scripts/migrate-deploy.mjs`, against a scratch database that was migrated by the previous release. It runs the read-only MCP access preflight before finishing a Prisma 7 history. Keep `scripts/start.mjs` as the web supervisor and keeper compatibility path.
 
 ## Validation
 
-- `DATABASE_URL=<local disposable server URL> npm run test:migrations` creates and removes its own databases. It upgrades every historical Prisma 7 prefix with data through the Prisma 8 handover, compares an upgraded database with a fresh one, boots concurrently, refuses non-public schemas, and covers rollback of the compatibility copy, P3009 recovery, and P3005 refusal. Never supply production credentials.
-- `npm test`, `npm run test:integration`, `npx tsc --noEmit`, and the repository UI, localization, lint, and build gates.
+- `DATABASE_URL=<local disposable server URL> bun run test:migrations` creates and removes its own databases. It upgrades every historical Prisma 7 prefix with data through the Prisma 8 handover, compares an upgraded database with a fresh one, boots concurrently, refuses non-public schemas, and covers rollback of the compatibility copy, P3009 recovery, and P3005 refusal. Never supply production credentials.
+- `bun run test`, `bun run test:integration`, `bun run typecheck`, and the repository UI, localization, lint, and build gates.
 - Bootstrap changes also require the seed production guard and concurrent first-operator tests. Development reset/fixtures are documented in [data-persistence.md](../instructions/data-persistence.md#development-fixtures).
 
 ## Deployment and recovery

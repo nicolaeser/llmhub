@@ -54,11 +54,7 @@ export function pulseSeries(
   return series;
 }
 
-export function pulseTotals(
-  minutes: readonly LogPulseMinute[],
-  nowMs: number,
-  recentMinutes = PULSE_RECENT_MINUTES,
-): LogPulseTotals {
+export function pulseTotals(minutes: readonly LogPulseMinute[], nowMs: number, recentMinutes = PULSE_RECENT_MINUTES): LogPulseTotals {
   const start = pulseWindowStart(nowMs, recentMinutes);
   const totals: LogPulseTotals = { requests: 0, ok: 0, rejected: 0, failed: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
   for (const minute of minutes) {

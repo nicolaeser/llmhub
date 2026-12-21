@@ -16,12 +16,12 @@ export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.TENANCY_MANAGE,
   const body = await readBody(req, projectUpdateSchema);
   const existing = byId((await loadStructure()).projects, params.id, "project");
   const structure = await saveProject({
-      id: existing.id,
-      alias: body.alias ?? existing.alias,
-      orgId: existing.orgId,
-      teamId: body.team_id === undefined ? existing.teamId : (body.team_id ?? ""),
-      owner: body.owner ?? existing.owner,
-    });
+    id: existing.id,
+    alias: body.alias ?? existing.alias,
+    orgId: existing.orgId,
+    teamId: body.team_id === undefined ? existing.teamId : (body.team_id ?? ""),
+    owner: body.owner ?? existing.owner,
+  });
   return respond(serializeProject(byId(structure.projects, params.id, "project"), structure));
 });
 

@@ -1,5 +1,5 @@
 export function contentSizeBytes(request: unknown, response: unknown): number {
-  const bytes = (value: unknown) => value === undefined || value === null ? 0 : Buffer.byteLength(JSON.stringify(value), "utf8");
+  const bytes = (value: unknown) => (value === undefined || value === null ? 0 : Buffer.byteLength(JSON.stringify(value), "utf8"));
   return bytes(request) + bytes(response);
 }
 

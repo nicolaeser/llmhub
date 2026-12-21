@@ -44,7 +44,11 @@ const DOCUMENT_NOTES: Record<DocumentNoteReason, string> = {
 const UNNAMED_ATTACHMENT = "attachment";
 
 function attributeValue(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/[\r\n]+/g, " ");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/[\r\n]+/g, " ");
 }
 
 export function documentBlock(name: string, text: string): string {

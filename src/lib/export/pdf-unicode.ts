@@ -76,7 +76,9 @@ function utf16(text: string): string {
 }
 
 function subsetTag(name: string, gids: number[]): string {
-  const digest = createHash("sha256").update(`${name}:${gids.join(",")}`).digest();
+  const digest = createHash("sha256")
+    .update(`${name}:${gids.join(",")}`)
+    .digest();
   return Array.from(digest.subarray(0, 6), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
 }
 
@@ -126,10 +128,7 @@ function fontObjects(name: string, glyphs: ReadonlyMap<number, string>, ref: num
 
 export const unicodeTypeface: PdfTypeface = {
   faces: Object.fromEntries(
-    FACES.map((name): [string, PdfFace] => [
-      name,
-      { codeBytes: 2, objects: (glyphs, ref) => fontObjects(name, glyphs, ref) },
-    ]),
+    FACES.map((name): [string, PdfFace] => [name, { codeBytes: 2, objects: (glyphs, ref) => fontObjects(name, glyphs, ref) }]),
   ),
   layout,
 };

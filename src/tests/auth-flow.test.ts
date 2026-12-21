@@ -1,10 +1,9 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import { NextRequest } from "next/server";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
-
 
 function principal(permissions: Permission[]): AuthenticatedSession {
   return {
@@ -27,10 +26,11 @@ test("permission guards fail with the FORBIDDEN code that actions return to the 
   const viewer = principal(["keys:read"]);
 
   assert.equal(await runAsPrincipal(viewer, () => requirePermission("keys:read")), viewer);
-  assert.deepEqual(
-    await runAsPrincipal(viewer, () => runAction(() => requirePermission("keys:manage"))),
-    { ok: false, error: "FORBIDDEN", message: "FORBIDDEN" },
-  );
+  assert.deepEqual(await runAsPrincipal(viewer, () => runAction(() => requirePermission("keys:manage"))), {
+    ok: false,
+    error: "FORBIDDEN",
+    message: "FORBIDDEN",
+  });
 });
 
 test("cookie-authenticated account routes reject cross-site requests before any lookup", async () => {
@@ -72,8 +72,7 @@ test("the maintenance sweep purges stale sessions, sign-in records, and day-old 
 
   await runMaintenanceSweep(now);
 
-  const where = (model: string, method: string) =>
-    recordedDb.called(model, method).map((call) => JSON.stringify(call.where));
+  const where = (model: string, method: string) => recordedDb.called(model, method).map((call) => JSON.stringify(call.where));
   const before = (field: string, ms: number) => `{"field":"${field}","op":"lt","args":["${new Date(ms).toISOString()}"]}`;
   const at = now.getTime();
   assert.ok(where("Session", "deleteAndCount").some((clause) => clause.includes(before("lastActive", at - SESSION_IDLE_TTL_MS))));

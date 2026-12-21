@@ -118,11 +118,7 @@ export const EMPTY_RUN: ChatRun = {
   ended: false,
 };
 
-function withLastPart(
-  parts: ChatMessagePart[],
-  type: "text" | "reasoning",
-  text: string,
-): ChatMessagePart[] {
+function withLastPart(parts: ChatMessagePart[], type: "text" | "reasoning", text: string): ChatMessagePart[] {
   const last = parts[parts.length - 1];
   if (last && last.type === type) {
     return [...parts.slice(0, -1), { ...last, text: last.text + text }];
@@ -133,9 +129,7 @@ function withLastPart(
 
 function withToolEnd(parts: ChatMessagePart[], end: Pick<ChatToolPart, "callId" | "status" | "output" | "durationMs">) {
   return parts.map((part) =>
-    part.type === "tool" && part.callId === end.callId
-      ? { ...part, status: end.status, output: end.output, durationMs: end.durationMs }
-      : part,
+    part.type === "tool" && part.callId === end.callId ? { ...part, status: end.status, output: end.output, durationMs: end.durationMs } : part,
   );
 }
 
@@ -148,10 +142,7 @@ export function applyStreamEvent(message: ChatMessage, event: ChatStreamEvent): 
     case "tool.start":
       return {
         ...message,
-        parts: [
-          ...message.parts,
-          { type: "tool", ...event.data, status: "running", output: null, durationMs: null },
-        ],
+        parts: [...message.parts, { type: "tool", ...event.data, status: "running", output: null, durationMs: null }],
       };
     case "tool.end":
       return { ...message, parts: withToolEnd(message.parts, event.data) };
@@ -227,10 +218,7 @@ export function closeRun(run: ChatRun, reason: RunCloseReason): ChatRun {
   const parts = assistant.parts.map((part) =>
     part.type === "tool" && part.status === "running" ? { ...part, status: "error" as const } : part,
   );
-  const error =
-    reason === "interrupted"
-      ? (assistant.error ?? run.error ?? { code: INTERRUPTED_CODE, detail: "" })
-      : assistant.error;
+  const error = reason === "interrupted" ? (assistant.error ?? run.error ?? { code: INTERRUPTED_CODE, detail: "" }) : assistant.error;
   return {
     ...run,
     ended: true,
@@ -238,11 +226,7 @@ export function closeRun(run: ChatRun, reason: RunCloseReason): ChatRun {
   };
 }
 
-export function runMessages(
-  run: ChatRun,
-  pendingUser: ChatMessage | null,
-  waiting: ChatMessage | null = null,
-): ChatMessage[] {
+export function runMessages(run: ChatRun, pendingUser: ChatMessage | null, waiting: ChatMessage | null = null): ChatMessage[] {
   const user = run.user ?? pendingUser;
   const assistant = run.assistant ?? (run.ended ? null : waiting);
   return [...(user ? [user] : []), ...(assistant ? [assistant] : [])];
