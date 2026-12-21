@@ -33,5 +33,6 @@ CLAUDE.md
 README.md
 generate-env.sh
 docker-compose*.yml*
-eslint.config.mjs
+.oxlintrc.json
+.oxfmtrc.json
 antigravity-client-secret

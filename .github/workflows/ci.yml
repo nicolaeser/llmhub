@@ -1,0 +1,462 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/development') }}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      verify: ${{ steps.decide.outputs.verify }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - name: Skip commits another run verifies
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BRANCH: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_CREATED: ${{ github.event.pull_request.created_at }}
+        run: |
+          count() {
+            local found
+            if found="$("$@")" && [[ "${found}" =~ ^[0-9]+$ ]]; then
+              echo "${found}"
+            else
+              echo "::warning::Could not look up other runs of this commit, so this run verifies it" >&2
+              echo 0
+            fi
+          }
+          verify=false
+          publish=false
+          case "${EVENT}" in
+            push)
+              verify=true
+              if [ "${REF}" = refs/heads/main ] || [ "${REF}" = refs/heads/development ]; then
+                publish=true
+              else
+                RUN_CREATED="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq .created_at || true)"
+                export RUN_CREATED
+                earlier="$(count gh api --method GET "repos/${GH_REPO}/pulls" -f state=open -f head="${OWNER}:${BRANCH}" \
+                  --jq '[.[] | select(.head.repo.full_name == env.GH_REPO and env.RUN_CREATED != "" and .created_at < env.RUN_CREATED)] | length')"
+                if [ "${earlier}" -gt 0 ]; then
+                  verify=false
+                  echo "An open pull request from ${BRANCH} verifies this commit"
+                fi
+              fi
+              ;;
+            pull_request)
+              verify=true
+              if [ "${HEAD_REPO}" = "${GH_REPO}" ]; then
+                if [ "${HEAD_REF}" = main ] || [ "${HEAD_REF}" = development ]; then
+                  verify=false
+                  echo "The push run of ${HEAD_REF} verifies this commit"
+                else
+                  earlier="$(count gh api --method GET "repos/${GH_REPO}/actions/runs" -f event=push -f branch="${HEAD_REF}" -f head_sha="${HEAD_SHA}" \
+                    --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .conclusion != "cancelled" and .created_at < env.PR_CREATED)] | length')"
+                  if [ "${earlier}" -gt 0 ]; then
+                    verify=false
+                    echo "The push run of ${HEAD_REF} started before this pull request and verifies this commit"
+                  fi
+                fi
+              fi
+              ;;
+          esac
+          echo "verify=${verify}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
+
+  dependencies:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: high
+
+  checks:
+    needs: gate
+    if: needs.gate.outputs.verify == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      NODE_ENV: development
+      CHECKPOINT_DISABLE: "1"
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      image_tag: ${{ steps.version.outputs.image_tag }}
+    steps:
+      - *checkout
+      - &setup-bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Version
+        id: version
+        if: needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
+        env:
+          CHANNEL: ${{ github.ref_name }}
+        run: bun scripts/build-version.mjs
+      - &bun-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      - &install
+        run: bun install --frozen-lockfile
+      - &generate
+        run: bun run db:generate
+      - run: bun run check
+      - run: bun run format:check
+      - name: Audit production dependencies
+        run: bun scripts/audit-production.mjs
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run test --only-failures
+
+  integration:
+    needs: gate
+    if: needs.gate.outputs.verify == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services: &postgres
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: llmhub
+          POSTGRES_PASSWORD: llmhub
+          POSTGRES_DB: llmhub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U llmhub -d llmhub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env: &database
+      DATABASE_URL: postgresql://llmhub:llmhub@localhost:5432/llmhub
+      NODE_ENV: development
+      APP_SECRET: test-app-secret-aaaaaaaaaaaaaaaaaaaa
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - *checkout
+      - *setup-bun
+      - *bun-cache
+      - *install
+      - *generate
+      - name: Check migration order
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "${BASE_REF}" ]; then
+            base="refs/remotes/origin/${BASE_REF}"
+            git fetch --quiet --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:${base}"
+          elif [ -n "${BEFORE}" ] && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ]; then
+            base="${BEFORE}"
+            git fetch --quiet --no-tags --depth=1 origin "${base}"
+          else
+            echo "No base commit to compare migrations against"
+            exit 0
+          fi
+          bun run migrations:check "${base}"
+      - name: Apply migrations
+        run: bun run db:migrate
+      - name: Check migration packages
+        run: bun --bun prisma migration check
+      - name: Check schema drift
+        run: bun --bun prisma db verify --strict
+      - run: bun run test:integration --only-failures
+
+  migrations:
+    needs: gate
+    if: needs.gate.outputs.verify == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services: *postgres
+    env: *database
+    steps:
+      - *checkout
+      - *setup-bun
+      - *bun-cache
+      - *install
+      - *generate
+      - run: bun run test:migrations --only-failures
+
+  publish-image:
+    name: publish-image (${{ matrix.arch }})
+    needs: [gate, checks, integration, migrations]
+    if: needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      BUILD_ID: ${{ needs.checks.outputs.version }}
+    steps:
+      - *checkout
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        id: build
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.version=${{ env.BUILD_ID }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            BUILD_ID=${{ env.BUILD_ID }}
+          secrets: |
+            antigravity_client_secret=${{ secrets.ANTIGRAVITY_CLIENT_SECRET }}
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
+          pull: true
+          provenance: mode=max
+          sbom: true
+
+      - name: Smoke test
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: scripts/smoke-image.sh "${IMAGE_REF}" "${BUILD_ID}"
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        env:
+          TRIVY_NO_PROGRESS: "true"
+          TRIVY_SKIP_VERSION_CHECK: "true"
+          TRIVY_TABLE_MODE: detailed
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [gate, checks, publish-image]
+    if: needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+    env:
+      VERSION: ${{ needs.checks.outputs.version }}
+      IMAGE_TAG: ${{ needs.checks.outputs.image_tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish manifest
+        id: manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          case "${GITHUB_EVENT_NAME}:${GITHUB_REF}:${IMAGE_TAG}" in
+            push:refs/heads/development:dev | push:refs/heads/main:latest) ;;
+            *)
+              echo "Refusing to tag ${IMAGE_TAG} for ${GITHUB_EVENT_NAME} on ${GITHUB_REF}" >&2
+              exit 1
+              ;;
+          esac
+          sources=()
+          for digest in *; do
+            [[ "${digest}" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            sources+=("${IMAGE}@sha256:${digest}")
+          done
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "Expected 2 platform digests, got ${#sources[@]}" >&2
+            exit 1
+          fi
+          metadata="${RUNNER_TEMP}/manifest.json"
+          docker buildx imagetools create --tag "${IMAGE}:${IMAGE_TAG}" --metadata-file "${metadata}" "${sources[@]}"
+          digest="$(jq -er '."containerimage.descriptor".digest | select(test("^sha256:[0-9a-f]{64}$"))' "${metadata}")"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          echo "platform_digests=${sources[*]}" >> "${GITHUB_OUTPUT}"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate SPDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          TRIVY_NO_PROGRESS: "true"
+          TRIVY_SKIP_VERSION_CHECK: "true"
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.manifest.outputs.digest }}
+          format: spdx-json
+          output: sbom.spdx.json
+          exit-code: "0"
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+
+      - name: Sign container images
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          PLATFORM_DIGESTS: ${{ steps.manifest.outputs.platform_digests }}
+        run: |
+          read -r -a refs <<<"${PLATFORM_DIGESTS}"
+          cosign sign --yes "${IMAGE}@${DIGEST}" "${refs[@]}"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          PRERELEASE: ${{ needs.checks.outputs.prerelease }}
+        run: |
+          if gh release view "${VERSION}" >/dev/null 2>&1; then
+            echo "Release ${VERSION} already exists"
+            exit 0
+          fi
+          kind="release"
+          set --
+          if [ "${PRERELEASE}" = "true" ]; then
+            kind="prerelease"
+            set -- --prerelease
+          fi
+          tick="$(printf '\140')"
+          fence="${tick}${tick}${tick}"
+          body="$(
+            printf 'Automated %s from %s on %s.\n\n## Container\n\n%stext\n' "${kind}" "${tick}${GITHUB_SHA}${tick}" "${tick}${GITHUB_REF_NAME}${tick}" "${fence}"
+            printf '%s:%s\n%s@%s\n%s\n' "${IMAGE}" "${IMAGE_TAG}" "${IMAGE}" "${DIGEST}" "${fence}"
+            printf '\nTo pin this release in %s, set %s.\n' "${tick}.env${tick}" "${tick}LLMHUB_TAG=${IMAGE_TAG}@${DIGEST}${tick}"
+            printf '\n## Verification\n\n%sbash\ngh attestation verify oci://%s@%s --owner %s\ncosign verify %s@%s --certificate-identity-regexp "^https://github.com/%s/.github/workflows/ci.yml@" --certificate-oidc-issuer https://token.actions.githubusercontent.com\n%s\n' "${fence}" "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY_OWNER}" "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY}" "${fence}"
+          )"
+          gh release create "${VERSION}" \
+            sbom.spdx.json \
+            --target "${GITHUB_SHA}" \
+            --title "${VERSION}" \
+            --notes "${body}" \
+            --generate-notes \
+            "$@"
+
+  scan:
+    needs: [gate, publish]
+    if: needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+      actions: read
+    steps:
+      - *checkout
+
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          TRIVY_NO_PROGRESS: "true"
+          TRIVY_SKIP_VERSION_CHECK: "true"
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}
+          format: sarif
+          output: trivy-results.sarif
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: container-image

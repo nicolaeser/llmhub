@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -7,28 +7,44 @@ import { pathToFileURL } from "node:url";
 
 const EXCEPTIONS = ".github/audit-exceptions.json";
 const BLOCKING = new Set(["high", "critical"]);
+export const AUDIT_ARGS = ["audit", "--production", "--json"];
 
 function advisoryId(url) {
   return /GHSA(?:-[0-9a-z]{4}){3}$/i.exec(url ?? "")?.[0] ?? url ?? "unknown advisory";
 }
 
+function parsedJsonOrNull(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function auditReport({ status, stdout, stderr }) {
+  const report = parsedJsonOrNull(stdout);
+  if ((status === 0 || status === 1) && report && typeof report === "object" && !Array.isArray(report)) return { report };
+  const reason = String(stderr ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? `exit status ${status}`;
+  return { error: `bun audit failed: ${reason}` };
+}
+
 export function blockingAdvisories(report) {
   const found = new Map();
-  for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
-    for (const via of vulnerability.via ?? []) {
-      if (typeof via !== "object" || !BLOCKING.has(via.severity)) continue;
-      const advisory = advisoryId(via.url);
-      found.set(`${advisory} ${via.name}`, { advisory, package: via.name, range: via.range, severity: via.severity, title: via.title });
+  for (const [name, advisories] of Object.entries(report)) {
+    for (const advisory of Array.isArray(advisories) ? advisories : []) {
+      if (!BLOCKING.has(advisory?.severity)) continue;
+      const id = advisoryId(advisory.url);
+      found.set(`${id} ${name}`, { advisory: id, package: name, range: advisory.vulnerable_versions, severity: advisory.severity, title: advisory.title });
     }
   }
   return [...found.values()];
 }
 
-export function auditProblems(report, exceptions, today) {
-  if (report.error) return [`npm audit failed: ${report.error.summary ?? JSON.stringify(report.error)}`];
+export function auditProblems(audit, exceptions, today) {
+  if (audit.error) return [audit.error];
   const used = new Set();
   const problems = [];
-  for (const finding of blockingAdvisories(report)) {
+  for (const finding of blockingAdvisories(audit.report)) {
     const exception = exceptions.find((entry) => entry.advisory === finding.advisory && entry.package === finding.package);
     const label = `${finding.severity} ${finding.advisory} in ${finding.package} ${finding.range}: ${finding.title}`;
     if (!exception) {
@@ -49,11 +65,11 @@ export function auditProblems(report, exceptions, today) {
 }
 
 function main() {
-  const audit = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (audit.error) throw audit.error;
-  const report = JSON.parse(audit.stdout || "{}");
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const result = spawnSync(bun, AUDIT_ARGS, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) throw result.error;
   const exceptions = JSON.parse(readFileSync(path.join(process.cwd(), EXCEPTIONS), "utf8"));
-  const problems = auditProblems(report, exceptions, new Date().toISOString().slice(0, 10));
+  const problems = auditProblems(auditReport(result), exceptions, new Date().toISOString().slice(0, 10));
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
