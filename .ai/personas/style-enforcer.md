@@ -30,4 +30,4 @@ Compare the changed UI to [../STYLE.md](../STYLE.md) and report every deviation 
 
 ## Expected output
 
-File:line defects. Run `npm run styles:check` and `npm run heroui:check`.
+File:line defects. Run `bun run styles:check` and `bun run heroui:check`.

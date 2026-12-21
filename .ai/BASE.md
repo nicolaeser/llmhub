@@ -11,7 +11,7 @@ Read [SUMMARY.md](SUMMARY.md) before starting work. Load only the documents that
 - Must not create commits unless the user explicitly asks for a commit.
 - Must never claim or disclose that repository work was assisted or generated in commits, pull requests, changelogs, documentation, or code comments unless the user explicitly requests that disclosure.
 - Must never add `Co-authored-by`, attribution, or generated-by trailers.
-- Must verify work with this repository's real checks, in proportion to risk (`npm test`, `npm run lint`, `npm run i18n:check`, `npm run styles:check`, `npm run heroui:check`, `npx tsc --noEmit`).
+- Must verify work with this repository's real checks, in proportion to risk (`bun run test`, `bun run lint`, `bun run format:check`, `bun run check`, `bun run typecheck`). The toolchain is Bun only; must not add Node.js, npm, or npx.
 - Must not extend `.ai/` during ordinary product work unless the user asked to maintain context. If a reusable gap remains, ask first. Read [AI.md](AI.md) only when modifying this context system.
 
 ## Safety

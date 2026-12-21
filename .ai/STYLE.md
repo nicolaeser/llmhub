@@ -159,4 +159,4 @@ Motion comes from HeroUI components (overlays, skeleton shimmer, spinners) and r
 
 ## Verification
 
-Run `npm run styles:check` and `npm run heroui:check` for UI changes, plus `npm run i18n:check` when copy changes. `styles:check` enforces the single stylesheet, HeroUI-only tokens, and the bans above; `heroui:check` enforces compound APIs, `onPress`, and no native controls. Inspect desktop, a tablet width with the rail (768 px), and a 390 px mobile width, both themes when chrome or color changes, and both locales when copy can reflow.
+Run `bun run styles:check` and `bun run heroui:check` for UI changes, plus `bun run i18n:check` when copy changes. `styles:check` enforces the single stylesheet, HeroUI-only tokens, and the bans above; `heroui:check` enforces compound APIs, `onPress`, and no native controls. Inspect desktop, a tablet width with the rail (768 px), and a 390 px mobile width, both themes when chrome or color changes, and both locales when copy can reflow.
