@@ -6,6 +6,7 @@ import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { claimConnectInvite, hubUrlAllowed, readConnectState } from "@/lib/connect/link-client";
 import { applyConnectState, LINK_SYNC_FIELDS, removeLinkAccounts, syncConnectLink, withLinkLease } from "@/lib/connect/link-sync";
+import { refreshAllConnectLinks, refreshConnectLink } from "@/lib/connect/model-refresh";
 import { CONNECT_USAGE_DAYS, connectAccountStatus, holdReason, hostLogging, parseConnectInvite } from "@/lib/connect/protocol";
 import { connectShareViews, shareableAccounts } from "@/lib/connect/shares";
 import { accountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
@@ -17,7 +18,15 @@ import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { connectJoinSchema, connectLinkLoggingSchema, connectLinkUpdateSchema } from "@/schemas/connect";
-import type { ConnectLinkAccountView, ConnectLinkStatus, ConnectLinkView, ConnectPage, ConnectSyncOutcome, ConnectUsage } from "@/types/connect";
+import type {
+  ConnectLinkAccountView,
+  ConnectLinkStatus,
+  ConnectLinkView,
+  ConnectPage,
+  ConnectSyncAllOutcome,
+  ConnectSyncOutcome,
+  ConnectUsage,
+} from "@/types/connect";
 
 const LIST_LIMIT = 200;
 const LINK_STATUSES: readonly ConnectLinkStatus[] = ["active", "error", "revoked"];
@@ -201,10 +210,16 @@ export async function syncConnectLinkNow(id: string): Promise<ConnectSyncOutcome
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
   if (!(await db.orm.public.ConnectLink.where({ id }).select("id").first())) throw new Error("NOT_FOUND");
-  const result = await syncConnectLink(id, session.user.id);
+  const result = await refreshConnectLink(id, session.user.id);
   const row = await findLink(id);
   if (!row) throw new Error("NOT_FOUND");
   return { link: await viewOf(row), result };
+}
+
+export async function syncAllConnectLinksNow(): Promise<ConnectSyncAllOutcome> {
+  const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
+  const totals = await refreshAllConnectLinks(session.user.id);
+  return { ...totals, links: await linkViews() };
 }
 
 export async function renameConnectLink(raw: unknown): Promise<ConnectLinkView> {

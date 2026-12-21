@@ -32,6 +32,7 @@ import { removeProviderConnection } from "@/lib/providers/provider-removal";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import { MANUAL_REFRESH_GAP_MS, pollAccounts, readLimitSnapshot, readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
+import { refreshConnectAccount } from "@/lib/connect/model-refresh";
 import { connectAccountStatus, holdReason, hostLogging } from "@/lib/connect/protocol";
 import { currentRefreshCaps } from "@/lib/providers/account-routing";
 import { refreshAccountsLimits } from "@/lib/providers/limit-refresh";
@@ -598,10 +599,16 @@ export async function deleteProvider(id: string) {
   return { id: result.row.id, removedRoutes: result.routes, removedGroups: result.removedGroups, emptyGroups: result.emptyGroups };
 }
 
+async function currentProviderRecord(id: string, actor: string) {
+  const row = await loadProviderRecord(id);
+  if (!row.connect) return row;
+  await refreshConnectAccount(row.connect.linkId, actor);
+  return loadProviderRecord(id);
+}
+
 export async function discoverProvider(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
-  const row = await providerRecords().where({ id }).first();
-  if (!row) throw new Error("NOT_FOUND");
+  const row = await currentProviderRecord(id, session.user.id);
   const refreshed = await refreshProviderModels(row, session.user.id);
   if (refreshed.diff.changed) await scheduleCatalogTask({ task: "rebuild" });
   const provider = publicProvider({

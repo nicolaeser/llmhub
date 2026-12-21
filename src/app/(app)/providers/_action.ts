@@ -41,6 +41,7 @@ import {
   loadConnectPage,
   renameConnectLink,
   setConnectLinkLogging,
+  syncAllConnectLinksNow,
   syncConnectLinkNow,
 } from "@/lib/connect/links";
 import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
@@ -216,6 +217,10 @@ export async function joinConnectLinkAction(...args: Parameters<typeof joinConne
 
 export async function syncConnectLinkAction(...args: Parameters<typeof syncConnectLinkNow>) {
   return runAction(() => syncConnectLinkNow(...args));
+}
+
+export async function syncAllConnectLinksAction(...args: Parameters<typeof syncAllConnectLinksNow>) {
+  return runAction(() => syncAllConnectLinksNow(...args));
 }
 
 export async function renameConnectLinkAction(...args: Parameters<typeof renameConnectLink>) {

@@ -2,13 +2,21 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { test, afterAll, afterEach, beforeEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { deleteConnectLink, joinConnectLink, loadConnectPage, setConnectLinkLogging } from "@/lib/connect/links";
-import { CONNECT_MODELS_GAP_MS, CONNECT_REVOKED_RETRY_MS, syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
+import {
+  deleteConnectLink,
+  joinConnectLink,
+  loadConnectPage,
+  setConnectLinkLogging,
+  syncAllConnectLinksNow,
+  syncConnectLinkNow,
+} from "@/lib/connect/links";
+import { CONNECT_MODELS_GAP_MS, CONNECT_REVOKED_RETRY_MS, syncConnectLink, syncDueConnectLinks, withLinkLease } from "@/lib/connect/link-sync";
 import { connectBaseUrl, connectInvite, parseConnectInvite } from "@/lib/connect/protocol";
 import { CONNECT_LATE_WRITES_MS, purgeLateShareActivity, purgeShareActivity } from "@/lib/connect/share-purge";
 import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
@@ -23,9 +31,10 @@ import { forgetConnectLink, hubName } from "@/lib/gateway/upstreams/connect";
 import { claimConnectInvite, readConnectState } from "@/lib/connect/link-client";
 import { loadKeyDetailPage, pauseKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { listKeys } from "@/lib/keys/view";
+import { refreshCatalog } from "@/lib/models/catalog";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
-import { deleteProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
+import { deleteProvider, discoverProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
 import { getPii, savePii } from "@/lib/settings/enterprise";
 import type { SignInSession } from "@/types/providers";
 import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
@@ -291,6 +300,131 @@ test("a sync mirrors every shared account with its routed models and limits, and
       aliases: [first.alias, second.alias],
       keys: [share.keyId],
       users: [owner.id],
+    });
+  }
+});
+
+test("a manual refresh applies a changed model list at once, while the sweep keeps the gap", async () => {
+  const host = await hostAccount();
+  const { share, token, owner } = await shareOf([host.provider.id]);
+  const link = await linkTo(token);
+  const admin = await ownerSession();
+  try {
+    await syncConnectLink(link.id, "test");
+    const [row] = await mirrored(link.id);
+    const providerId = row!.providerId;
+    const modelsOf = async () =>
+      ((await db.orm.public.ProviderConnection.where({ id: providerId }).first())!.discovered as { id: string }[])
+        .map((model) => model.id)
+        .sort();
+    const both = [MODEL, UNROUTED].sort();
+    const route = () =>
+      db.orm.public.Deployment.create({ groupAlias: host.alias, kind: "claude", model: UNROUTED, providerId: host.provider.id });
+
+    const added = await route();
+    await syncConnectLink(link.id, "worker");
+    assert.deepEqual(await modelsOf(), [MODEL]);
+    const synced = await runAsPrincipal(admin, () => syncConnectLinkNow(link.id));
+    assert.deepEqual([synced.result?.status, synced.result?.changed], ["active", 1]);
+    assert.deepEqual(await modelsOf(), both);
+
+    await db.orm.public.Deployment.where({ id: added.id }).delete();
+    const discoveredNow = await runAsPrincipal(admin, () => discoverProvider(providerId));
+    assert.deepEqual(
+      discoveredNow.models.map((model) => model.id),
+      [MODEL],
+    );
+
+    await route();
+    await assert.rejects(
+      runAsPrincipal(admin, () => refreshCatalog()),
+      /CATALOG_BUSY/,
+    );
+    assert.deepEqual(await modelsOf(), both);
+
+    let release = () => {};
+    const held = withLinkLease(link.id, () => new Promise<void>((resolve) => (release = resolve)));
+    while ((await db.orm.public.Setting.where({ key: `connect_link_sync:${link.id}` }).all()).length === 0) await sleep(10);
+    assert.equal(await syncConnectLink(link.id, "worker"), null);
+    const waiting = runAsPrincipal(admin, () => syncConnectLinkNow(link.id));
+    release();
+    await held;
+    assert.equal((await waiting).result?.status, "active");
+
+    await db.orm.public.ConnectShareAccount.where({ shareId: share.id }).deleteAndCount();
+    forgetConnectShares();
+    await assert.rejects(
+      runAsPrincipal(admin, () => discoverProvider(providerId)),
+      /NOT_FOUND/,
+    );
+  } finally {
+    await cleanup({
+      links: [link.id],
+      providers: [host.provider.id],
+      aliases: [host.alias],
+      keys: [share.keyId],
+      users: [owner.id, admin.user.id],
+    });
+  }
+});
+
+test("syncing all links refreshes every hub, counts the ones that failed, and returns their current state", async () => {
+  const host = await hostAccount();
+  const working = await shareOf([host.provider.id]);
+  const ended = await shareOf([host.provider.id]);
+  const link = await linkTo(working.token);
+  const endedLink = await linkTo(ended.token);
+  const admin = await ownerSession();
+  try {
+    const all = await runAsPrincipal(admin, () => syncAllConnectLinksNow());
+    assert.deepEqual([all.synced, all.total], [2, 2]);
+
+    await db.orm.public.Deployment.create({ groupAlias: host.alias, kind: "claude", model: UNROUTED, providerId: host.provider.id });
+    await db.orm.public.VirtualKey.where({ id: ended.share.keyId }).update({ blocked: true });
+    forgetConnectShares();
+    const partial = await runAsPrincipal(admin, () => syncAllConnectLinksNow());
+    assert.deepEqual([partial.synced, partial.total], [1, 2]);
+    assert.deepEqual(
+      [link.id, endedLink.id].map((id) => partial.links.find((view) => view.id === id)?.status),
+      ["active", "revoked"],
+    );
+    const [row] = await mirrored(link.id);
+    assert.deepEqual((row!.provider.discovered as { id: string }[]).map((model) => model.id).sort(), [MODEL, UNROUTED].sort());
+  } finally {
+    await cleanup({
+      links: [link.id, endedLink.id],
+      providers: [host.provider.id],
+      aliases: [host.alias],
+      keys: [working.share.keyId, ended.share.keyId],
+      users: [working.owner.id, ended.owner.id, admin.user.id],
+    });
+  }
+});
+
+test("refreshing a mirrored account reports the failure of the other hub and keeps its models", async () => {
+  const host = await hostAccount();
+  const { share, token, owner } = await shareOf([host.provider.id]);
+  const link = await linkTo(token);
+  const admin = await ownerSession();
+  try {
+    await syncConnectLink(link.id, "test");
+    const [row] = await mirrored(link.id);
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ blocked: true });
+    forgetConnectShares();
+    await assert.rejects(
+      runAsPrincipal(admin, () => discoverProvider(row!.providerId)),
+      /CONNECT_REJECTED/,
+    );
+    const [after] = await mirrored(link.id);
+    assert.equal(after?.status, "expired");
+    assert.deepEqual(after?.provider.discovered, row!.provider.discovered);
+  } finally {
+    await cleanup({
+      links: [link.id],
+      providers: [host.provider.id],
+      aliases: [host.alias],
+      keys: [share.keyId],
+      users: [owner.id, admin.user.id],
     });
   }
 });

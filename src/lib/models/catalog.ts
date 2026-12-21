@@ -1,6 +1,7 @@
 import "server-only";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
+import { refreshConnectLinksBeforeCatalog } from "@/lib/connect/model-refresh";
 import { assignEntry, setEntryActive, setGroupActive, setGroupAutoRoutes } from "@/lib/gateway/catalog/catalog-routes";
 import { refreshCatalogNow } from "@/lib/gateway/catalog/catalog-tasks";
 import { loadCatalogView } from "@/lib/gateway/catalog/catalog-view";
@@ -31,6 +32,7 @@ export async function loadCatalog() {
 
 export async function refreshCatalog() {
   const session = await manage();
+  await refreshConnectLinksBeforeCatalog(session.user.id);
   await refreshCatalogNow(session.user.id);
   return view(session);
 }

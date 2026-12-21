@@ -23,6 +23,7 @@ import type {
   ConnectLinkStatus,
   ConnectState,
   ConnectStateAccount,
+  ConnectSyncOptions,
   ConnectSyncPlan,
   ConnectSyncResult,
 } from "@/types/connect";
@@ -35,8 +36,10 @@ const SYNC_LEASE_MS = 60_000;
 const SWEEP_BATCH = 20;
 const LEASE_ATTEMPTS = 40;
 const LEASE_RETRY_MS = 500;
-const SWEEP_CONCURRENCY = 4;
+const SYNC_CONCURRENCY = 4;
 const PROVIDER_NAME_MAX = 120;
+
+type SyncPass = Required<ConnectSyncOptions> & { actor: string; now: number };
 
 type LinkRow = {
   id: string;
@@ -91,7 +94,7 @@ function accountName(account: ConnectStateAccount): string {
   return account.account.slice(0, PROVIDER_NAME_MAX);
 }
 
-async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: string, now: number): Promise<boolean> {
+async function addAccount(link: LinkRow, account: ConnectStateAccount, pass: SyncPass): Promise<boolean> {
   let providerId: string;
   try {
     providerId = await db.transaction(async (tx) => {
@@ -116,19 +119,19 @@ async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: st
     if (isUniqueViolation(err)) return false;
     throw err;
   }
-  if (isSignInKind(account.kind)) await storeSharedLimits(providerId, account.limits, now);
+  if (isSignInKind(account.kind)) await storeSharedLimits(providerId, account.limits, pass.now);
   await writeAudit({
-    actor,
+    actor: pass.actor,
     action: "connect_link.account_added",
     objectType: "provider",
     objectId: providerId,
     after: { link: link.id, label: link.label, kind: account.kind, account: account.account, models: account.models.length },
   });
-  await scheduleCatalogTask({ task: "provider", providerId });
+  await scheduleCatalogTask({ task: "provider", providerId }, pass.catalogDelayMs);
   return true;
 }
 
-async function updateAccount(providerId: string, account: ConnectStateAccount, actor: string, now: number, unheld: boolean): Promise<boolean> {
+async function updateAccount(providerId: string, account: ConnectStateAccount, pass: SyncPass, unheld: boolean): Promise<boolean> {
   const row = await db.orm.public.ProviderConnection.where({ id: providerId })
     .include("connect", (connect) => connect.select("account", "plan", "status"))
     .first();
@@ -150,13 +153,14 @@ async function updateAccount(providerId: string, account: ConnectStateAccount, a
     changed = true;
   }
   if (unheld && !reactivated && account.status === "active") await reactivateAccount(providerId);
-  const modelsChanged = now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS && (await updateModels(provider, account, actor));
-  const stored = isSignInKind(account.kind) && (await storeSharedLimits(providerId, account.limits, now));
+  const modelsDue = pass.forceModels || pass.now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS;
+  const modelsChanged = modelsDue && (await updateModels(provider, account, pass));
+  const stored = isSignInKind(account.kind) && (await storeSharedLimits(providerId, account.limits, pass.now));
   return changed || modelsChanged || stored;
 }
 
-async function updateModels(provider: ProviderSyncRecord, account: ConnectStateAccount, actor: string): Promise<boolean> {
-  const { diff } = await storeProviderModels(provider, account.models, actor, { allowEmpty: true });
+async function updateModels(provider: ProviderSyncRecord, account: ConnectStateAccount, pass: SyncPass): Promise<boolean> {
+  const { diff } = await storeProviderModels(provider, account.models, pass.actor, { allowEmpty: true });
   if (diff.removed.length) {
     await db.orm.public.Deployment.where({ providerId: provider.id })
       .where((route) => route.model.in(diff.removed))
@@ -165,7 +169,7 @@ async function updateModels(provider: ProviderSyncRecord, account: ConnectStateA
       .where((entry) => entry.upstreamId.in(diff.removed))
       .deleteAndCount();
   }
-  if (diff.changed) await scheduleCatalogTask({ task: "provider", providerId: provider.id });
+  if (diff.changed) await scheduleCatalogTask({ task: "provider", providerId: provider.id }, pass.catalogDelayMs);
   return diff.changed;
 }
 
@@ -198,7 +202,18 @@ export async function removeLinkAccounts(link: LinkRow, actor: string, reason: s
   return rows.length;
 }
 
-export async function applyConnectState(link: LinkRow, state: ConnectState, actor: string, now = Date.now()): Promise<ConnectSyncResult> {
+export async function applyConnectState(
+  link: LinkRow,
+  state: ConnectState,
+  actor: string,
+  options: ConnectSyncOptions = {},
+): Promise<ConnectSyncResult> {
+  const pass: SyncPass = {
+    actor,
+    now: Date.now(),
+    forceModels: options.forceModels ?? false,
+    catalogDelayMs: options.catalogDelayMs ?? 0,
+  };
   const existing = await db.orm.public.ConnectAccount.where({ linkId: link.id }).select("providerId", "remoteId").all();
   const plan = connectSyncPlan(existing, state.accounts);
   const hostLogsContent = state.logging?.content ?? null;
@@ -208,13 +223,13 @@ export async function applyConnectState(link: LinkRow, state: ConnectState, acto
   let added = 0;
   let changed = 0;
   for (const account of plan.create) {
-    if (await addAccount(link, account, actor, now)) added += 1;
+    if (await addAccount(link, account, pass)) added += 1;
   }
   for (const entry of plan.update) {
-    if (await updateAccount(entry.providerId, entry.account, actor, now, unheld)) changed += 1;
+    if (await updateAccount(entry.providerId, entry.account, pass, unheld)) changed += 1;
   }
   for (const providerId of plan.remove) await removeAccount(link, providerId, actor, "unshared");
-  if (plan.remove.length) await scheduleCatalogTask({ task: "rebuild" });
+  if (plan.remove.length) await scheduleCatalogTask({ task: "rebuild" }, pass.catalogDelayMs);
   if (loggingChanged) await recordLoggingChange(link, hostLogsContent, hostInspectsPii, actor);
   await db.orm.public.ConnectLink.where({ id: link.id }).update({
     status: "active",
@@ -225,8 +240,8 @@ export async function applyConnectState(link: LinkRow, state: ConnectState, acto
     hostLogsContent,
     hostInspectsPii,
     usageCeiling: state.share.usageCeiling,
-    syncedAt: new Date(now),
-    checkedAt: new Date(now),
+    syncedAt: new Date(pass.now),
+    checkedAt: new Date(pass.now),
   });
   if (link.status !== "active") forgetConnectLink(link.id);
   if (added || changed || plan.remove.length || loggingChanged || link.status !== "active") {
@@ -299,19 +314,39 @@ export async function withLinkLease<T>(linkId: string, work: () => Promise<T>): 
   return null;
 }
 
-export async function syncConnectLink(linkId: string, actor: string, now = Date.now()): Promise<ConnectSyncResult | null> {
-  const lease = await acquireLease(leaseKey(linkId), SYNC_LEASE_MS, now);
+export async function syncLeasedLink(linkId: string, actor: string, options: ConnectSyncOptions = {}): Promise<ConnectSyncResult | null> {
+  const link = await db.orm.public.ConnectLink.where({ id: linkId })
+    .select(...LINK_SYNC_FIELDS)
+    .first();
+  if (!link) return null;
+  const read = await readLinkState(link);
+  return read.ok ? applyConnectState(link, read.state, actor, options) : recordFailure(link, read.failure, Date.now());
+}
+
+export async function syncConnectLink(linkId: string, actor: string): Promise<ConnectSyncResult | null> {
+  const lease = await acquireLease(leaseKey(linkId), SYNC_LEASE_MS);
   if (!lease) return null;
   try {
-    const link = await db.orm.public.ConnectLink.where({ id: linkId })
-      .select(...LINK_SYNC_FIELDS)
-      .first();
-    if (!link) return null;
-    const read = await readLinkState(link);
-    return read.ok ? await applyConnectState(link, read.state, actor, now) : await recordFailure(link, read.failure, now);
+    return await syncLeasedLink(linkId, actor);
   } finally {
     await releaseLease(leaseKey(linkId), lease);
   }
+}
+
+export async function syncLinks(linkIds: string[], sync: (linkId: string) => Promise<ConnectSyncResult | null>): Promise<number> {
+  let synced = 0;
+  for (let i = 0; i < linkIds.length; i += SYNC_CONCURRENCY) {
+    const results = await Promise.all(
+      linkIds.slice(i, i + SYNC_CONCURRENCY).map((linkId) =>
+        sync(linkId).catch((err: unknown) => {
+          logger.warn("connect.link_sync_failed", { link: linkId, ...errorFields(err) });
+          return null;
+        }),
+      ),
+    );
+    synced += results.filter((result) => result?.status === "active").length;
+  }
+  return synced;
 }
 
 export async function syncDueConnectLinks(now = Date.now(), gapMs = CONNECT_SYNC_MS): Promise<number> {
@@ -326,19 +361,8 @@ export async function syncDueConnectLinks(now = Date.now(), gapMs = CONNECT_SYNC
     .orderBy((link) => link.checkedAt.asc({ nulls: "first" }))
     .limit(SWEEP_BATCH)
     .all();
-
-  let synced = 0;
-  for (let i = 0; i < due.length; i += SWEEP_CONCURRENCY) {
-    const batch = due.slice(i, i + SWEEP_CONCURRENCY);
-    const results = await Promise.all(
-      batch.map((link) =>
-        syncConnectLink(link.id, "worker").catch((err: unknown) => {
-          logger.warn("connect.link_sync_failed", { link: link.id, ...errorFields(err) });
-          return null;
-        }),
-      ),
-    );
-    synced += results.filter((result) => result?.status === "active").length;
-  }
-  return synced;
+  return syncLinks(
+    due.map((link) => link.id),
+    (linkId) => syncConnectLink(linkId, "worker"),
+  );
 }
