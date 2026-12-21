@@ -4,7 +4,7 @@ import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { runAsPrincipal } from "@/lib/auth/delegation";

@@ -2,7 +2,7 @@ import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, virtualKeyRow 
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import {
   claimIdempotencyKey,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -109,14 +109,14 @@ let storeA = "";
 let owner: AuthenticatedSession;
 let adminA: AuthenticatedSession;
 
-before(async () => {
+beforeAll(async () => {
   orgA = (await db.orm.public.Organization.create({ alias: uniqueName("org-oauth") })).id;
   storeA = (await db.orm.public.VectorStore.create({ id: `vs_${randomBytes(12).toString("hex")}`, orgId: orgA, name: uniqueName("kb"), embeddingModel: "embed" })).id;
   owner = await ownerSession();
   adminA = await companySession(orgA);
 });
 
-after(async () => {
+afterAll(async () => {
   await closeDatabase();
 });
 

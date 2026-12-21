@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { accessSteps, diagnoseAccess, diagnosisOf, type DiagnosisServer } from "@/lib/mcp/diagnose";
 import { mcpReadiness, readinessHint, readinessOf, unavailableReadiness, type ReadinessRow } from "@/lib/mcp/readiness";
 import { grantOf } from "@/lib/mcp/tool-levels";

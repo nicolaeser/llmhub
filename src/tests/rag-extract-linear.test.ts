@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { performance } from "node:perf_hooks";
 import * as current from "@/lib/rag/extract";
 import { isZip, readZipText, zipEntries } from "@/lib/rag/zip";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import type { McpCallContext } from "@/lib/mcp/endpoint";
 import { confirmedArgs } from "@/lib/mcp/system/endpoint";
 import { SYSTEM_TOOLS } from "@/lib/mcp/system/registry";

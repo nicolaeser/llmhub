@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createCipheriv, createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 import { archiveEncoding } from "@/lib/compliance-archive/encoders";
 import { jsonLines, piped } from "@/lib/compliance-archive/streams";

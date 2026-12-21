@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SyncError, createSyncHttp, retryAfterMs } from "@/lib/rag/sync/http";
 import { globMatches, pathSelected, syncableName } from "@/lib/rag/sync/files";
 import { parseXml, xmlText } from "@/lib/rag/sync/xml";

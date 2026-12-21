@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { accountMatches, accountMenuActions, accountRow } from "@/app/(app)/providers/_components/account-rows";
 import {
   byProviderOrder,

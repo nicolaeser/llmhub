@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { buildVersion } from "../../scripts/build-version.mjs";
@@ -33,9 +33,9 @@ test("feature branches and malformed commit metadata cannot publish a release", 
   }
 });
 
-test("the version command uses the built commit date even when HEAD and wall time differ", (t) => {
+test("the version command uses the built commit date even when HEAD and wall time differ", () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "llmhub-version-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
   const env = { ...process.env, GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_EMAIL: "test@example.invalid" };
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
@@ -56,46 +56,30 @@ test("the version command uses the built commit date even when HEAD and wall tim
   assert.deepEqual(fields, { version: `vdev2024.02.29.${built.slice(0, 7)}`, prerelease: "true", image_tag: "dev" });
 });
 
-test("feature pushes run quality checks while only release branches build and publish images", () => {
-  const verify = workflow("verify");
-  const release = workflow("release");
-  const pipeline = workflow("pipeline");
-  assert.deepEqual(verify.on.push.branches, ["dev/**"]);
-  assert.deepEqual(verify.on.pull_request.branches, ["main", "development"]);
-  assert.deepEqual(release.on.push.branches, ["main", "development"]);
-  assert.equal(verify.jobs.verify.with?.publish, undefined);
-  assert.equal(pipeline.on.workflow_call.inputs.publish.default, false);
-  assert.equal(release.jobs.build.with.publish, true);
-  assert.equal(pipeline.jobs.version.if, "inputs.publish");
-  const command = pipeline.jobs.version.steps.find((step: { id?: string }) => step.id === "version");
+test("only release pushes compute the version, and it reaches the image and the release", () => {
+  const { checks, "publish-image": image, publish } = workflow("ci").jobs;
+  const command = checks.steps.find((step: { id?: string }) => step.id === "version");
+  assert.equal(command.run, "bun scripts/build-version.mjs");
   assert.equal(command.env.CHANNEL, "${{ github.ref_name }}");
-  assert.equal(pipeline.jobs.image.if, "inputs.publish");
-  assert.deepEqual(pipeline.jobs.image.needs, ["version", "quality"]);
-  assert.equal(pipeline.jobs.quality.if, "always()");
-  assert.deepEqual(pipeline.jobs.quality.needs, ["integration", "migrations", "checks"]);
-  const gate = pipeline.jobs.quality.steps[0];
-  assert.equal(gate.env.RESULTS, "${{ toJSON(needs) }}");
-  assert.match(gate.run, /jq -e 'all\(\.\[\]; \.result == "success"\)' <<< "\$RESULTS"/);
-  assert.equal(verify.jobs.dependencies.if, "github.event_name == 'pull_request'");
-  assert.equal(pipeline.jobs.version.steps[0].uses, "actions/checkout@v7");
+  assert.match(command.if, /^needs\.gate\.outputs\.publish == 'true' && /);
+  assert.equal(checks.steps[0].uses, "actions/checkout@v7");
+  for (const field of ["version", "prerelease", "image_tag"]) {
+    assert.equal(checks.outputs[field], `\${{ steps.version.outputs.${field} }}`);
+  }
+  assert.equal(image.env.BUILD_ID, "${{ needs.checks.outputs.version }}");
+  assert.equal(publish.env.VERSION, "${{ needs.checks.outputs.version }}");
+  assert.equal(publish.env.IMAGE_TAG, "${{ needs.checks.outputs.image_tag }}");
+  const build = image.steps.find((step: { id?: string }) => step.id === "build").with;
+  assert.match(build.labels, /^org\.opencontainers\.image\.version=\$\{\{ env\.BUILD_ID \}\}$/m);
+  assert.equal(build["build-args"].trim(), "BUILD_ID=${{ env.BUILD_ID }}");
 });
 
 test("only the combined manifest publishes an image tag and subsequent checks use its digest", () => {
-  const pipeline = workflow("pipeline");
-  const { version, image } = pipeline.jobs;
-  const { publish, scan } = workflow("release").jobs;
-  const meta = version.steps.find((step: { id?: string }) => step.id === "meta").with;
-  assert.equal(meta.flavor, "latest=false");
-  assert.equal(meta.tags, "type=raw,value=${{ steps.version.outputs.image_tag }}");
-  assert.equal(meta.labels, "org.opencontainers.image.version=${{ steps.version.outputs.version }}");
-  assert.equal(version.outputs.image_tag, "${{ steps.version.outputs.image_tag }}");
-  assert.equal(pipeline.on.workflow_call.outputs.image_tag.value, "${{ jobs.version.outputs.image_tag }}");
-  assert.equal(publish.env.IMAGE_TAG, "${{ needs.build.outputs.image_tag }}");
-
+  const { "publish-image": image, publish, scan } = workflow("ci").jobs;
   const build = image.steps.find((step: { id?: string }) => step.id === "build").with;
   assert.equal(build.tags, undefined);
   assert.equal(build.push, undefined);
-  const platform = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}";
+  const platform = "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}";
   assert.equal(image.steps.find((step: { name?: string }) => step.name === "Smoke test").env.IMAGE_REF, platform);
   assert.equal(image.steps.find((step: { name?: string }) => step.name === "Scan image").with["image-ref"], platform);
 
@@ -104,14 +88,12 @@ test("only the combined manifest publishes an image tag and subsequent checks us
   assert.deepEqual(commands.match(/(?:--tag|-t)[= ]\S+/g), ['--tag "${IMAGE}:${IMAGE_TAG}"']);
   assert.doesNotMatch(commands, /\$\{IMAGE\}:\$\{VERSION\}/);
   assert.equal(publish.outputs.digest, "${{ steps.manifest.outputs.digest }}");
-  const scanImage = scan.steps.find((step: { uses: string }) => step.uses.startsWith("aquasecurity/trivy-action@"));
+  const scanImage = scan.steps.find((step: { uses?: string }) => step.uses?.startsWith("aquasecurity/trivy-action@"));
   assert.equal(scanImage.with["image-ref"], "${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}");
 });
 
-test("GitHub release notes pin each channel to the published digest", {
-  skip: spawnSync("bash", ["--version"]).status !== 0,
-}, () => {
-  const { steps } = workflow("release").jobs.publish;
+test.skipIf(spawnSync("bash", ["--version"]).status !== 0)("GitHub release notes pin each channel to the published digest", () => {
+  const { steps } = workflow("ci").jobs.publish;
   const release = steps.find((step: { name?: string }) => step.name === "Publish GitHub release");
   const image = "ghcr.io/example/llmhub";
   const digest = `sha256:${"f".repeat(64)}`;
@@ -121,6 +103,7 @@ test("GitHub release notes pin each channel to the published digest", {
     const lines = execFileSync("bash", ["-ec", `${stub}\n${release.run}`], {
       encoding: "utf8",
       env: {
+        NODE_ENV: process.env.NODE_ENV,
         PATH: process.env.PATH, GITHUB_SHA: sha, GITHUB_REF_NAME: channel, GITHUB_REPOSITORY: "example/llmhub",
         GITHUB_REPOSITORY_OWNER: "example", VERSION: version, PRERELEASE: String(prerelease),
         IMAGE: image, IMAGE_TAG: imageTag, DIGEST: digest,

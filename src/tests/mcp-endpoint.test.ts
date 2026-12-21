@@ -1,6 +1,6 @@
 import "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import {
   MCP_LEGACY_PROTOCOL_VERSIONS,

@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { extraNamesOf, nameIndex, namedBody, namedModel } from "@/lib/gateway/catalog/model-names";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
 import type { AuthenticatedSession } from "@/types/auth";

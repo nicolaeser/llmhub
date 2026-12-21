@@ -1,6 +1,6 @@
 import { cookies, setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { LOCALE_COOKIE, appLocaleOf, pickLocale } from "@/i18n/locale-cookie";
 import { routing } from "@/i18n/routing";
 import { setConsoleLocale } from "@/lib/auth/console-locale";

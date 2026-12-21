@@ -3,7 +3,7 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { McpSourceError } from "@/lib/mcp/errors";
 import { BUILDER_MODEL_KEY, MAX_BUILDER_FILE_BYTES } from "@/schemas/mcp";
@@ -88,12 +88,12 @@ const server: Server = createServer((req, res) => {
   res.end("sign in first");
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as AddressInfo).port;
 });
 
-after(() => {
+afterAll(() => {
   server.close();
 });
 

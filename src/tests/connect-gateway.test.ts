@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { API_KEY, chatReply, gateway, groupRow, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";

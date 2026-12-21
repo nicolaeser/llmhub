@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { mcpEndpointPath, mcpInstanceEndpointPath, mcpMessagesPath, mcpServerEndpointPath, sameMcpScope } from "@/lib/mcp/endpoint-paths";
 import {
@@ -261,12 +261,12 @@ const api = createServer((req: IncomingMessage, res: ServerResponse) => {
   res.writeHead(404).end();
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 });
 
-after(() => {
+afterAll(() => {
   api.close();
 });
 

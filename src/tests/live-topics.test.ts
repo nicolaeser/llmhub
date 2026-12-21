@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, jest, onTestFinished } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { selectedFields } from "./support/db-match";
 import type { LiveFeed, LiveTopic } from "@/types/live";
@@ -360,9 +361,10 @@ test("the browser store only keeps topics someone watches and tells the connecti
   stopTopics();
 });
 
-test("the live diagnostic requires valid usage followed by a heartbeat and releases the subscription", async (t) => {
+test("the live diagnostic requires valid usage followed by a heartbeat and releases the subscription", async () => {
   const { testLiveUpdates, receiveLiveHeartbeat, receiveLiveEvent, wantedLiveTopics } = await import("@/lib/updates/live-client");
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  jest.useFakeTimers({ toFake: ["setTimeout"] });
+  onTestFinished(() => jest.useRealTimers());
   const results: string[] = [];
   const finish = (result: string) => results.push(result);
   const cleanup = testLiveUpdates(true, finish);
@@ -379,26 +381,26 @@ test("the live diagnostic requires valid usage followed by a heartbeat and relea
   cleanup();
   assert.deepEqual(wantedLiveTopics(), ["usage"]);
   receiveLiveHeartbeat();
-  t.mock.timers.tick(35_000);
+  jest.advanceTimersByTime(35_000);
   testLiveUpdates(true, finish);
-  t.mock.timers.tick(35_000);
+  jest.advanceTimersByTime(35_000);
   testLiveUpdates(false, finish);
   assert.deepEqual(wantedLiveTopics(), []);
   receiveLiveHeartbeat();
   const cancel = testLiveUpdates(true, finish);
   cancel();
-  t.mock.timers.tick(35_000);
+  jest.advanceTimersByTime(35_000);
   assert.deepEqual(results, ["ok", "missingUsage", "timeout", "heartbeatOnly"]);
   assert.deepEqual(wantedLiveTopics(), []);
 });
 
-test("live diagnostics count only dropped connections, time valid updates and keep fallback polls separate", async (t) => {
+test("live diagnostics count only dropped connections, time valid updates and keep fallback polls separate", async () => {
   const {
     liveDiagnostics, liveLink, receiveLiveEvent, receiveLiveHeartbeat, recordFallbackPoll, serverLiveDiagnostics,
     setLiveLink, watchLiveLink, watchLiveTopic,
   } = await import("@/lib/updates/live-client");
   const now = Date.parse("2026-11-20T12:00:00Z");
-  t.mock.method(Date, "now", () => now);
+  spyDuringTest(Date, "now").mockImplementation(() => now);
   const initial = liveDiagnostics();
   let notices = 0;
   const stop = watchLiveLink(() => notices++);

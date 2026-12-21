@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createElement } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import ConfirmDialog from "@/components/console/confirm-dialog";
@@ -48,7 +48,7 @@ test("both footer buttons close the dialog and only the danger button confirms",
     ["close", "danger", "Revoke", true],
   );
   assert.equal(confirm?.props.onPress, onConfirm);
-  (confirm?.props.onPress as () => void)();
+  (confirm!.props.onPress as () => void)();
   assert.deepEqual(confirmed, ["confirmed"]);
   for (const trigger of elementsOf(tree, AlertDialog.CloseTrigger)) assert.deepEqual(elementsOf(trigger, Button), []);
   assert.equal(elementsIn(tree).some((element) => "onClick" in element.props), false);

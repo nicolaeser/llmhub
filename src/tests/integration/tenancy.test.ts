@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
@@ -8,7 +8,7 @@ import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TENANCY_ADMIN: Permission[] = ["tenancy:read", "tenancy:manage", "keys:read"];
 const failsWith = (code: string) => (err: unknown) => err instanceof Error && err.message === code;

@@ -3,17 +3,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import http, { type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { dockerClient, DockerError } from "../../scripts/updater/docker.mjs";
 import { readText, send } from "../../scripts/updater/http.mjs";
 import { imageRefOf, parseImageRef } from "../../scripts/updater/image-ref.mjs";
 
-async function daemon(t: TestContext, handler: RequestListener) {
+async function daemon(handler: RequestListener) {
   const directory = await mkdtemp(join(tmpdir(), "updater-transport-"));
   const socketPath = join(directory, "docker.sock");
   const server = http.createServer(handler);
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
-  t.after(async () => {
+  onTestFinished(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await rm(directory, { recursive: true, force: true });
@@ -21,14 +21,14 @@ async function daemon(t: TestContext, handler: RequestListener) {
   return { socketPath, docker: dockerClient(socketPath) };
 }
 
-test("transport deadline covers waiting for response headers", async (t) => {
-  const { socketPath } = await daemon(t, () => undefined);
+test("transport deadline covers waiting for response headers", async () => {
+  const { socketPath } = await daemon(() => undefined);
   await assert.rejects(send({ socketPath, method: "GET", path: "/", timeout: 1000, deadline: 40 }), /deadline exceeded/);
 });
 
-test("transport deadline bounds a continuously active response", async (t) => {
+test("transport deadline bounds a continuously active response", async () => {
   let writes = 0;
-  const { socketPath } = await daemon(t, (_req, res) => {
+  const { socketPath } = await daemon((_req, res) => {
     res.writeHead(200);
     res.write("first");
     const timer = setInterval(() => { writes += 1; res.write("more"); }, 10);
@@ -39,14 +39,14 @@ test("transport deadline bounds a continuously active response", async (t) => {
   assert.ok(writes > 1, "response must remain active before the total deadline expires");
 });
 
-test("transport idle timeout still bounds a stalled response", async (t) => {
-  const { socketPath } = await daemon(t, (_req, res) => res.write("first"));
+test("transport idle timeout still bounds a stalled response", async () => {
+  const { socketPath } = await daemon((_req, res) => res.write("first"));
   const res = await send({ socketPath, method: "GET", path: "/", timeout: 40, deadline: 1000 });
   await assert.rejects(readText(res), /aborted|timed out|reset/i);
 });
 
-test("transport refuses oversized bodies and truncated responses", async (t) => {
-  const { socketPath } = await daemon(t, (req, res) => {
+test("transport refuses oversized bodies and truncated responses", async () => {
+  const { socketPath } = await daemon((req, res) => {
     if (req.url === "/large") return void res.end("12345");
     res.writeHead(200, { "Content-Length": 20 });
     res.write("short");
@@ -56,8 +56,8 @@ test("transport refuses oversized bodies and truncated responses", async (t) => 
   await assert.rejects(readText(await send({ socketPath, path: "/truncated" })), /aborted|reset/i);
 });
 
-test("Docker calls reject malformed JSON and preserve typed missing responses", async (t) => {
-  const { docker } = await daemon(t, (req, res) => {
+test("Docker calls reject malformed JSON and preserve typed missing responses", async () => {
+  const { docker } = await daemon((req, res) => {
     if (req.url?.includes("missing")) {
       res.writeHead(404);
       return void res.end('{"message":"not found"}');
@@ -68,8 +68,8 @@ test("Docker calls reject malformed JSON and preserve typed missing responses", 
   await assert.rejects(docker.inspectImage("broken"), /invalid Docker JSON/);
 });
 
-test("pull parses split UTF-8 events and final lines and forwards platform", async (t) => {
-  const { docker } = await daemon(t, (req, res) => {
+test("pull parses split UTF-8 events and final lines and forwards platform", async () => {
+  const { docker } = await daemon((req, res) => {
     const url = new URL(req.url!, "http://docker");
     assert.equal(url.searchParams.get("fromImage"), "registry.test/repo");
     assert.equal(url.searchParams.get("tag"), "latest");
@@ -82,8 +82,8 @@ test("pull parses split UTF-8 events and final lines and forwards platform", asy
   assert.equal(await docker.pull("registry.test/repo", "latest", { platform: "linux/arm64/v8" }), "Status: café downloaded");
 });
 
-test("pull fails immediately on daemon error even if daemon never closes stream", { timeout: 2000 }, async (t) => {
-  const { docker } = await daemon(t, (_req, res) => {
+test("pull fails immediately on daemon error even if daemon never closes stream", { timeout: 2000 }, async () => {
+  const { docker } = await daemon((_req, res) => {
     res.write('{"errorDetail":{"message":"disk full"}}\n');
   });
   await assert.rejects(docker.pull("repo", "latest"), (error: unknown) => error instanceof DockerError && error.message === "disk full");
@@ -94,14 +94,14 @@ for (const [name, body, error] of [
   ["malformed", "not JSON\n", /invalid image pull/],
   ["oversized", "x".repeat(1024 * 1024 + 1), /too large/],
 ] as const) {
-  test(`pull rejects ${name} responses`, async (t) => {
-    const { docker } = await daemon(t, (_req, res) => res.end(body));
+  test(`pull rejects ${name} responses`, async () => {
+    const { docker } = await daemon((_req, res) => res.end(body));
     await assert.rejects(docker.pull("repo", "latest"), error);
   });
 }
 
-test("image deletion never forces deletion or prunes unselected parents", async (t) => {
-  const { docker } = await daemon(t, (req, res) => {
+test("image deletion never forces deletion or prunes unselected parents", async () => {
+  const { docker } = await daemon((req, res) => {
     assert.equal(req.method, "DELETE");
     const url = new URL(req.url!, "http://docker");
     assert.equal(url.searchParams.get("force"), "false");
@@ -119,9 +119,9 @@ test("image references retain digest pins and registry ports", () => {
   assert.equal(imageRefOf({ name: "localhost:5000/repo", tag: null }), "localhost:5000/repo:latest");
 });
 
-test("pull reports bounded real download progress without counting extraction or cached bytes", async (t) => {
+test("pull reports bounded real download progress without counting extraction or cached bytes", async () => {
   const progress: { downloadedBytes: number; totalBytes: number | null; layersCompleted: number; layersTotal: number }[] = [];
-  const { docker } = await daemon(t, (_req, res) => {
+  const { docker } = await daemon((_req, res) => {
     const events = [
       { id: "a", status: "Pulling fs layer" },
       ...Array.from({ length: 1000 }, (_, current) => ({ id: "a", status: "Downloading", progressDetail: { current, total: 1000 } })),
@@ -138,9 +138,9 @@ test("pull reports bounded real download progress without counting extraction or
   assert.deepEqual(progress.at(-1), { downloadedBytes: 1000, totalBytes: 1000, layersCompleted: 2, layersTotal: 2 });
 });
 
-test("pull retains unknown totals when Docker omits download sizes", async (t) => {
+test("pull retains unknown totals when Docker omits download sizes", async () => {
   const progress: unknown[] = [];
-  const { docker } = await daemon(t, (_req, res) => res.end('{"id":"a","status":"Pull complete"}\n'));
+  const { docker } = await daemon((_req, res) => res.end('{"id":"a","status":"Pull complete"}\n'));
   await docker.pull("repo", "latest", { onProgress: (value: unknown) => progress.push(value) });
   assert.deepEqual(progress.at(-1), { downloadedBytes: 0, totalBytes: null, layersCompleted: 1, layersTotal: 1 });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { Pool } from "pg";
 import { prefixPattern } from "@/lib/db/like";
 import { assertDisposableDatabaseUrl, services } from "../support/service-env";
@@ -8,7 +8,7 @@ import type { Attributes, SearchableStore, SearchRequest } from "@/types/rag";
 import type { RankedChunk, VectorStoreQuery } from "@/types/vector-index";
 
 const vectorUrl = services.VECTOR_DATABASE_URL;
-const skip = vectorUrl ? false : "VECTOR_DATABASE_URL does not point at a disposable vector database";
+const skip = !vectorUrl;
 const DIMS = 8;
 const WORDS = Array.from({ length: 60 }, (_, i) => `term${i.toString(36)}word`);
 
@@ -35,7 +35,7 @@ type Modules = {
 let m: Modules;
 let admin: Pool;
 
-before(async () => {
+beforeAll(async () => {
   if (!vectorUrl) return;
   m = {
     db: (await import("@/lib/db/prisma")).default,
@@ -54,7 +54,7 @@ before(async () => {
   await dropVectorTables();
 });
 
-after(async () => {
+afterAll(async () => {
   if (!vectorUrl) return;
   await admin.end();
   await m.closeDatabase();
@@ -205,7 +205,7 @@ async function vectorRows(storeId: string, fileId?: string): Promise<number> {
 let storeA: SearchableStore;
 let filesA: { fileId: string }[] = [];
 
-test("the schema bootstrap is idempotent under concurrent starts", { skip }, async () => {
+test.skipIf(skip)("the schema bootstrap is idempotent under concurrent starts", async () => {
   const runtimes = [0, 1, 2].map(() =>
     m.client.createVectorRuntime(new Pool({ connectionString: vectorUrl, max: 2 }) as unknown as import("@/lib/rag/vector-db/client").PoolLike),
   );
@@ -223,7 +223,7 @@ test("the schema bootstrap is idempotent under concurrent starts", { skip }, asy
   );
 });
 
-test("the backfill copies existing files and health reports its progress", { skip }, async () => {
+test.skipIf(skip)("the backfill copies existing files and health reports its progress", async () => {
   storeA = await createStore();
   filesA = [];
   for (const [seed, attributes] of [
@@ -253,7 +253,7 @@ test("the backfill copies existing files and health reports its progress", { ski
   }
 });
 
-test("pgvector search returns the same hits as the in-process search", { skip }, async () => {
+test.skipIf(skip)("pgvector search returns the same hits as the in-process search", async () => {
   const queries = [
     request([`${WORDS[0]} ${WORDS[1]} ${WORDS[5]}`]),
     request([WORDS[2]!, `${WORDS[3]} ${WORDS[7]}`]),
@@ -268,7 +268,7 @@ test("pgvector search returns the same hits as the in-process search", { skip },
   }
 });
 
-test("large stores search through HNSW with an iterative scan and stay close to the exact ranking", { skip }, async () => {
+test.skipIf(skip)("large stores search through HNSW with an iterative scan and stay close to the exact ranking", async () => {
   const store = await createStore();
   for (const seed of [21, 22, 23]) await seedFile(store, { seed, count: 4_000 });
   await syncUntilIdle();
@@ -282,7 +282,7 @@ test("large stores search through HNSW with an iterative scan and stay close to 
   assert.equal(await vectorRows(store.id), 0);
 });
 
-test("hook writes are confirmed on first search and a stale file falls back until the sweep repairs it", { skip }, async () => {
+test.skipIf(skip)("hook writes are confirmed on first search and a stale file falls back until the sweep repairs it", async () => {
   const file = await seedFile(storeA, { seed: 31, count: 20, status: "in_progress" });
   const key = { storeId: storeA.id, fileId: file.fileId };
   await m.index.indexFileVectors(key, file.chunks.map((chunk) => ({ text: chunk.text, tokens: 12, position: chunk.position })), file.chunks.map((chunk) => chunk.vector));
@@ -306,7 +306,7 @@ test("hook writes are confirmed on first search and a stale file falls back unti
   await compareBackends(await storeQuery(storeA, req, 402), 9);
 });
 
-test("dropped files, deleted files, and dropped stores leave no vector rows", { skip }, async () => {
+test.skipIf(skip)("dropped files, deleted files, and dropped stores leave no vector rows", async () => {
   const [first, second] = filesA;
   assert.ok((await vectorRows(storeA.id, first!.fileId)) > 0);
   await m.index.dropFileVectors(storeA.id, [first!.fileId]);
@@ -316,7 +316,7 @@ test("dropped files, deleted files, and dropped stores leave no vector rows", { 
   assert.equal(await vectorRows(storeA.id, second!.fileId), 0);
 });
 
-test("an emptied vector database rebuilds itself from the main database", { skip }, async () => {
+test.skipIf(skip)("an emptied vector database rebuilds itself from the main database", async () => {
   const req = request([`${WORDS[0]} ${WORDS[1]}`]);
   await m.index.syncVectorIndex();
   await dropVectorTables();

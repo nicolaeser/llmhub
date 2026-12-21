@@ -1,7 +1,7 @@
 import "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   activityMatches,
   liveKeyUsageOf,

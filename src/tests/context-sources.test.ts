@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { contextRange, contextWindowOf } from "@/app/(app)/models/_components/deployment-draft";
 import { contextIndex, resolveContextWindow, windowKey } from "@/lib/gateway/routing/context-sources";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";

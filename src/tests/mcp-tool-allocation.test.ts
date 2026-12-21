@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { chatInjection } from "@/lib/mcp/diagnose";
 import { effectiveServers } from "@/lib/mcp/resolve";
 import { allocateTools, bindServerTools, MAX_MCP_TOOLS } from "@/lib/mcp/tool-names";

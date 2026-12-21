@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import * as Sentry from "@sentry/node";
 import { DelayedError, type Job } from "bullmq";
 import { QUEUE_NAMES } from "@/lib/jobs/queues";
@@ -25,7 +26,7 @@ const client = Sentry.init({
   defaultIntegrations: false,
 });
 
-after(() => client?.close());
+afterAll(() => client?.close());
 
 async function captured(): Promise<Sentry.ErrorEvent[]> {
   await Sentry.flush(2_000);
@@ -102,8 +103,8 @@ test("a job moved back to delayed is not a failure", async () => {
   assert.deepEqual(await captured(), []);
 });
 
-test("a failed maintenance step is reported with its name and the sweep goes on", async (t) => {
-  const logged = t.mock.method(console, "error", () => undefined);
+test("a failed maintenance step is reported with its name and the sweep goes on", async () => {
+  const logged = spyDuringTest(console, "error").mockImplementation(() => undefined);
   assert.equal(
     await runSweepJob("usage_reports", async () => {
       throw new Error("report failed");
@@ -112,7 +113,7 @@ test("a failed maintenance step is reported with its name and the sweep goes on"
   );
   reportWorkerJobFailure("plain value", { queue: QUEUE_NAMES.models, finalAttempt: true });
   const [step, model] = await captured();
-  assert.match(String(logged.mock.calls[0]?.arguments[0]), /"event":"worker\.job_failed","job":"usage_reports"/);
+  assert.match(String(logged.mock.calls[0]?.[0]), /"event":"worker\.job_failed","job":"usage_reports"/);
   assert.equal(step.tags?.["llmhub.queue"], "llmhub-maintenance");
   assert.equal(step.tags?.["llmhub.step"], "usage_reports");
   assert.equal(step.tags?.["llmhub.final_attempt"], "true");

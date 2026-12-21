@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { codexCatalog } from "@/lib/gateway/catalog/codex-catalog";
 import { hiddenExtraNamesOf } from "@/lib/gateway/catalog/model-names";
 import { extraNameEntries, gatewayDiscoveryEntries, modelEntries } from "@/lib/gateway/endpoints/models-route";

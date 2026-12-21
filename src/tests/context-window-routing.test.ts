@@ -1,7 +1,7 @@
 import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { contextDemand } from "@/lib/gateway/billing/tokens";
 import { upstreamError } from "@/lib/gateway/dispatch/upstream";
 import { GateError } from "@/lib/gateway/errors";

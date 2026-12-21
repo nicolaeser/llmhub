@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";

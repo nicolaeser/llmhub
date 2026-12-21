@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { createAgent } from "../../scripts/updater/agent.mjs";
 import { signBody, updaterKey, UPDATER_HEADER } from "../../scripts/updater/signature.mjs";
 

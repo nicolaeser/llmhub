@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { seal } from "@/lib/crypto";
@@ -18,7 +18,7 @@ import { resourceOfScope } from "@/lib/oauth/resource";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = ["search"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } }));
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { anthropicAliasIndex, anthropicCatalogAlias, anthropicPublicIds } from "@/lib/gateway/catalog/anthropic-native";
 import { namedBody, namedModel } from "@/lib/gateway/catalog/model-names";
 

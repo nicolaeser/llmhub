@@ -11,7 +11,7 @@ import {
 import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { ensureRedactorProvider, REDACTOR_ALIAS, REDACTOR_PROVIDER_ID, syncRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
@@ -430,5 +430,5 @@ test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disa
     logs.restore();
   }
   assert.ok(logs.lines.some((line) => line.includes("redactor.provider_sync_failed")));
-  assert.equal((recordedDb.called("ProviderConnection", "upsert")[0]?.data as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
+  assert.equal((recordedDb.called("ProviderConnection", "upsert")[0]!.data as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
 });

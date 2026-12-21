@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { acquireLease, claimLease, releaseLease, renewLease } from "@/lib/jobs/lease";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const CONTENDERS = 8;
 const CATALOG_LOCK_KEY = "model_catalog_lock";

@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import {
   DEVIN_SESSION_EXPIRES_AT,
   devinHeaders,

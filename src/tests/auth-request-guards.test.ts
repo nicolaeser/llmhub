@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { isSameOriginRequest } from "@/lib/auth/request-origin";
 import { MAX_MEMORY_WINDOWS, allowInMemory, resetRequestWindows } from "@/lib/rate-limit/window";
 

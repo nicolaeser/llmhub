@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer, Socket, type AddressInfo, type Server } from "node:net";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   buildMessage,
   encodeMailbox,

@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 import type { SubscriptionLimits } from "@/types/providers";
 import type { ResolvedDeployment } from "@/types/routing";

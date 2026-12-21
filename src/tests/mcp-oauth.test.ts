@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { pkceChallenge, seal } from "@/lib/crypto";
 import { McpError } from "@/lib/mcp/errors";
 import {

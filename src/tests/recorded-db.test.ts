@@ -1,6 +1,6 @@
 import "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { recordedDb } from "./support/recorded-db";
 import db from "@/lib/db/prisma";
 import { arrays, atomic } from "@/lib/db/sql";

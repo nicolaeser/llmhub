@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -11,7 +11,7 @@ import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const PROVIDER_URL = "https://api.openai.example/v1";
 const COLLECTOR_URL = "https://collector.example.net/v1";

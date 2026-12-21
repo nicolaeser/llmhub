@@ -2,7 +2,7 @@ import { resetGateway, setOverride } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { applyGuardrails, withTrace } from "@/lib/gateway/access/gate";
 import { blocksRunning } from "@/lib/gateway/request-logs/log-live";

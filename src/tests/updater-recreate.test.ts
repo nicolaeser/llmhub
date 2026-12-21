@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createConfigFor, networkingFor } from "../../scripts/updater/container-config.mjs";
 import { recreateContainer, recoverLeftovers, replaceStoppedContainers, waitHealthy } from "../../scripts/updater/recreate.mjs";
 

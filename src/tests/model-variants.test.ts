@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { splitVariant, variantAlias, variantBody, variantsOf } from "@/lib/gateway/catalog/model-variants";
 import {
   applyProviderServiceMode,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { transition } from "@/lib/integrations/lifecycle";
 import { authorizeTool, visibleTools, type CallableTool } from "@/lib/integrations/mcp-protocol";
 import { evaluatePolicy, stripFields } from "@/lib/integrations/policy";

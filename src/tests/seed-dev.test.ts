@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import { test } from "bun:test";
 import { seedDevelopment, validateSeedTarget } from "../../scripts/seed-dev.mjs";
 import { insertDevelopmentFixtures } from "../../scripts/seed-dev-fixtures.mjs";
 
@@ -79,7 +79,7 @@ test("seed-dev replays migration history, verifies it, then inserts fixtures wit
     { command: ["scripts/seed-dev-reset.mjs", ...args], target: env.DATABASE_URL },
     { command: ["scripts/migrate-deploy.mjs"], target: env.DATABASE_URL },
     { command: ["node_modules/prisma/dist/prisma.js", "db", "verify", "--strict"], target: env.DATABASE_URL },
-    { command: ["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], target: env.DATABASE_URL },
+    { command: ["--conditions=react-server", "scripts/seed-dev-data.mjs", ...args], target: env.DATABASE_URL },
   ]);
 });
 
@@ -130,7 +130,7 @@ test("development fixtures contain only related product data and never operators
 });
 
 test("the fixture subprocess also refuses production before loading Prisma", () => {
-  const result = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], {
+  const result = spawnSync(process.execPath, ["--conditions=react-server", "scripts/seed-dev-data.mjs", ...args], {
     cwd: root,
     env: { ...process.env, NODE_ENV: "production", DATABASE_URL: "invalid", APP_SECRET: "" },
     encoding: "utf8",
@@ -157,7 +157,7 @@ test("the fixture subprocess loads the existing Prisma service with a database-f
     };
   `;
   const result = spawnSync(process.execPath, [
-    "--conditions=react-server", "--import", "tsx",
+    "--conditions=react-server",
     "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
     "scripts/seed-dev-data.mjs", ...args,
   ], { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" });

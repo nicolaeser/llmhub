@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS as P } from "@/lib/auth/permissions";
 import { env } from "@/lib/env";
@@ -43,12 +43,12 @@ const slowDocs = createServer((_req: IncomingMessage, res: ServerResponse) => {
 });
 let docsOrigin = "";
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => slowDocs.listen(0, "127.0.0.1", resolve));
   docsOrigin = `http://127.0.0.1:${(slowDocs.address() as AddressInfo).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   slowDocs.closeAllConnections();
   await new Promise((resolve) => slowDocs.close(resolve));
   await closeDatabase();
@@ -132,7 +132,7 @@ test("instances over the app API: platform and company scopes, company isolation
     const shared = platform.data?.instance as InstanceData;
     assert.deepEqual([shared.slug, shared.scope, shared.orgId], ["pve-01-frankfurt", "platform", null]);
     assert.equal(shared.endpointUrl, `${origin}/api/v1/mcp/${encodeURIComponent(server.id)}/pve-01-frankfurt`);
-    assert.equal((platform.data?.test as { connected: boolean }).connected, false);
+    assert.equal((platform.data!.test as { connected: boolean }).connected, false);
     assert.equal(JSON.stringify(platform.data).includes(secretOf("pve-01 Frankfurt")), false);
 
     const own = await call(instancesPost, { method: "POST", token: adminA.token, params, body: { ...instanceBody("pve-02"), orgId: orgA.id } });
@@ -264,7 +264,7 @@ test("instance OAuth over the app API hands off to the console and disconnects o
     assert.equal((await call(instanceOAuthDelete, { method: "DELETE", token: adminB.token, params: target })).code, "NOT_FOUND");
     const disconnected = await call(instanceOAuthDelete, { method: "DELETE", token: adminA.token, params: target });
     assert.equal(disconnected.status, 200, String(disconnected.code));
-    assert.equal((disconnected.data?.server as { id: string }).id, server.id);
+    assert.equal((disconnected.data!.server as { id: string }).id, server.id);
   } finally {
     await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
@@ -326,7 +326,7 @@ test("the old company installation endpoints keep working on the company's prima
 
     const page = await call(companyMcpGet, { token: adminA.token, params: { id: orgA.id } });
     assert.equal(page.status, 200);
-    const listed = (page.data?.servers as { id: string; endpointUrl: string; installations: unknown[]; instanceCount: { total: number } }[]).find(
+    const listed = (page.data!.servers as { id: string; endpointUrl: string; installations: unknown[]; instanceCount: { total: number } }[]).find(
       (row) => row.id === server.id,
     );
     assert.ok(listed?.endpointUrl.endsWith(`/api/v1/mcp/${encodeURIComponent(server.id)}`));
@@ -362,11 +362,11 @@ test("docs builds over the app API: start, own status only, cancel, platform onl
     assert.equal(build.status, "waiting");
 
     const latest = await call(buildsGet, { token: owner.token });
-    assert.equal((latest.data?.build as { id: string }).id, build.id);
+    assert.equal((latest.data!.build as { id: string }).id, build.id);
     assert.equal((await call(buildsGet, { token: otherOwner.token })).status, 200);
     const status = await call(buildGet, { token: owner.token, params: { id: build.id } });
     assert.equal(status.status, 200);
-    assert.ok((status.data?.build as { crawl: unknown }).crawl);
+    assert.ok((status.data!.build as { crawl: unknown }).crawl);
     assert.deepEqual((await call(buildGet, { token: otherOwner.token, params: { id: build.id } })).code, "NOT_FOUND");
     assert.deepEqual((await call(buildCancel, { method: "POST", token: otherOwner.token, params: { id: build.id }, body: {} })).code, "NOT_FOUND");
     const fromCompany = await call(buildGet, { token: companyManager.token, params: { id: build.id } });
@@ -374,7 +374,7 @@ test("docs builds over the app API: start, own status only, cancel, platform onl
 
     const cancelled = await call(buildCancel, { method: "POST", token: owner.token, params: { id: build.id }, body: {} });
     assert.equal(cancelled.status, 200, String(cancelled.code));
-    assert.equal((cancelled.data?.build as { status: string }).status, "cancelled");
+    assert.equal((cancelled.data!.build as { status: string }).status, "cancelled");
     const crawl = await db.orm.public.McpDocsCrawl.where({ id: build.crawlId }).select("status").first();
     assert.equal(crawl?.status, "cancelled");
     const retried = await call(buildRetryOperations, { method: "POST", token: owner.token, params: { id: build.id }, body: {} });

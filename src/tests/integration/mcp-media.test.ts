@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
@@ -22,7 +22,7 @@ import type { JsonMap } from "@/types/gateway";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { preserveSetting, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const UPSTREAM = "https://media-upstream.test/v1";
 const PNG = Buffer.from("integration-png-bytes");

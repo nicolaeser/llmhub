@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { open, seal } from "@/lib/crypto";
 import { authHeaders, hostedAuth, loginTarget } from "@/lib/mcp/auth";
 import { loginTargetKey } from "@/lib/mcp/oauth-login-store";

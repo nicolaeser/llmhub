@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { rememberedInstanceConnection } from "@/lib/mcp/instance-connections";
@@ -69,12 +69,12 @@ const upstream = createServer(async (req, res) => {
   answer(req, res, raw);
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   for (const id of serverIds) await db.orm.public.McpServer.where({ id }).deleteAndCount();
   await data.cleanup();
   upstream.closeAllConnections();

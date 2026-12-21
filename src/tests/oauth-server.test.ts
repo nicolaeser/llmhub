@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
 import { parseClientMetadata, isMetadataClientId } from "@/lib/oauth/clients";
 import { clientCredentials, OAuthError, readParams } from "@/lib/oauth/http";
 import { authorizationServerMetadata, protectedResourceMetadata } from "@/lib/oauth/metadata";

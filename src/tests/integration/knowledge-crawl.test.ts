@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -14,7 +14,7 @@ import { TestData, sessionOf } from "./support/fixtures";
 
 const data = new TestData();
 
-after(async () => {
+afterAll(async () => {
   for (let tries = 0; tries < 50; tries += 1) {
     const busy =
       (

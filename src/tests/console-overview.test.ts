@@ -1,6 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { conditionOn, equalities } from "./support/recorded-conditions";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { canOpenSection } from "@/lib/console/nav-access";
@@ -34,9 +35,9 @@ async function overviewFor(permissions: Permission[], orgId: string | null = "co
   return runAsPrincipal(session, () => loadOverview(canOpenSection));
 }
 
-test("the overview uses one scoped weekly aggregate and fills missing UTC days in order", async (t) => {
+test("the overview uses one scoped weekly aggregate and fills missing UTC days in order", async () => {
   const now = Date.parse("2027-01-01T00:00:00Z");
-  t.mock.method(Date, "now", () => now);
+  spyDuringTest(Date, "now").mockImplementation(() => now);
   recordedDb.reset({
     UsageDaily: {
       first: () => ({ day: "2026-12-26" }),

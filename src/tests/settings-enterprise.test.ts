@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { normalizeEnterprise, normalizeOidc, normalizeS3 } from "@/lib/settings/enterprise";
 import { clampRetentionDays, RETENTION_MAX_DAYS } from "@/lib/settings/retention-defaults";
 import { withAdoptedRetentionDefaults } from "@/lib/bootstrap/retention-defaults";

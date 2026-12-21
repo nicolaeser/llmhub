@@ -3,7 +3,7 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { digest } from "@/lib/crypto";

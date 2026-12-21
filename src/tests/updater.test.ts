@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hostname } from "node:os";
-import test from "node:test";
+import { test } from "bun:test";
 import { recordedDb } from "./support/recorded-db";
 import { settingTable } from "./support/setting-table";
 import { createConfigFor, hasHealthcheck, inheritedVolumes, stopSeconds } from "../../scripts/updater/container-config.mjs";

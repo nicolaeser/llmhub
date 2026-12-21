@@ -4,11 +4,12 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { KEEPER_COMMAND, KEEPER_MODE_ENV, MIGRATE_COMMAND, SEPARATE_KEEPER, SERVER_COMMAND } from "../../scripts/start.mjs";
 import { stopSeconds } from "../../scripts/updater/container-config.mjs";
+import { STARTUP_STATUS_PATH } from "../../scripts/updater/startup.mjs";
 import { BACKBONE_FILE, DEFAULT_REVISION } from "../../scripts/redactor/model-files.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -65,80 +66,81 @@ test("the standalone trace carries the PDF fonts with their licenses to both exp
   }
 });
 
-test("every stage builds on Debian trixie slim", async () => {
-  const dockerfile = await file("Dockerfile");
+test("every stage builds on the rolling Alpine tag of the packageManager's Bun major", async () => {
+  const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
   const froms = [...dockerfile.matchAll(/^FROM (\S+) AS (\S+)$/gm)];
   assert.deepEqual(froms.map((match) => match[2]), ["base", "deps", "prismacli", "builder", "runner"]);
-  assert.match(froms[0][1], /^node:\d+-trixie-slim$/);
+  const major = /^bun@(\d+)\.\d+\.\d+$/.exec(JSON.parse(pkg).packageManager)?.[1];
+  assert.ok(major);
+  assert.equal(froms[0][1], `oven/bun:${major}-alpine`, "a major tag picks up Bun and Alpine security releases on every build");
+  assert.doesNotMatch(dockerfile, /@sha256:|^FROM \S+:\d+\.\d+/m);
   for (const [, image, stage] of froms.slice(1)) assert.equal(image, stage === "builder" ? "deps" : "base");
-  assert.doesNotMatch(dockerfile, /apt-get install|apk |dumb-init|useradd|groupadd/);
+  assert.doesNotMatch(dockerfile, /apk add|apt-get|dumb-init|\bnode:\d|\bnpm\b|\bnpx\b|NODE_OPTIONS/);
 });
 
-test("the runner applies pending Debian updates on every build", async () => {
+test("the runner applies pending Alpine updates on every build", async () => {
   const dockerfile = await file("Dockerfile");
   const start = dockerfile.indexOf("AS runner");
   const runner = dockerfile.slice(start);
-  assert.doesNotMatch(dockerfile.slice(0, start), /apt-get/);
-  const step = runner.indexOf("RUN apt-get update");
-  assert.ok(step > runner.indexOf("ENV BUILD_ID=${BUILD_ID}"), "re-run on every build so a cached layer never skips a Debian fix");
+  assert.doesNotMatch(dockerfile.slice(0, start), /\bapk\b/);
+  const step = runner.indexOf("RUN apk upgrade --no-cache\n");
+  assert.ok(step > runner.indexOf("ENV BUILD_ID=${BUILD_ID}"), "re-run on every build so a cached layer never skips an Alpine fix");
   assert.ok(step < runner.indexOf("USER node"), "run by root");
-  assert.match(
-    runner,
-    /RUN apt-get update \\\n {2}&& DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \\\n {2}&& rm -rf \/var\/lib\/apt\/lists\/\*\n/,
-  );
+  assert.equal(dockerfile.match(/\bapk\b/g)?.length, 1);
 });
 
-test("the runner only carries runtime files and runs as the node user", async () => {
+test("the runner only carries runtime files and runs as the node user with node resolving to Bun", async () => {
   const dockerfile = await file("Dockerfile");
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
   assert.match(runner, /COPY --from=prismacli .*\/pc\/node_modules \.\/node_modules/);
   assert.match(runner, /COPY --from=builder .*\.next\/standalone/);
   assert.match(runner, /COPY --from=builder --chown=node:node \/app\/\.next\/static \.\/\.next\/static/);
   assert.match(runner, /COPY --from=builder --chown=node:node \/app\/public \.\/public/);
-  assert.doesNotMatch(runner, /COPY --from=deps|npm (ci|install)|COPY \. /);
-  assert.match(runner, /USER node/);
-  assert.match(runner, /HEALTHCHECK[\s\S]*\/internal-api\/health/);
-  for (const tool of ["node_modules/npm", "node_modules/corepack", "/opt/yarn-v*", "bin/npx", "bin/yarn"]) {
-    assert.ok(runner.slice(0, runner.indexOf("USER node")).includes(tool), tool);
-  }
+  assert.doesNotMatch(runner, /COPY --from=deps|bun install|COPY \. /);
+  assert.match(
+    runner,
+    /RUN deluser --remove-home bun \\\n {2}&& addgroup -g 1000 node \\\n {2}&& adduser -u 1000 -G node -h \/home\/node -s \/bin\/sh -D node \\\n {2}&& ln -s bun \/usr\/local\/bin\/node \\\n/,
+  );
+  assert.ok(STARTUP_STATUS_PATH.startsWith("/home/node/"), "older updaters read the startup status below the node user's home");
+  assert.match(runner, /^USER node$/m);
+  assert.match(runner, /HEALTHCHECK[^\n]*\\\n {2}CMD \["bun", "-e", "fetch\('http:\/\/127\.0\.0\.1:3000\/internal-api\/health'\)/);
 });
 
-test("the Prisma CLI stage keeps the project overrides so its closure gets the pinned fixes", async () => {
+test("the Prisma CLI stage keeps the project overrides and fetches only the Prisma engines", async () => {
   const dockerfile = await file("Dockerfile");
   const stage = dockerfile.slice(dockerfile.indexOf("AS prismacli"), dockerfile.indexOf("AS builder"));
-  assert.match(stage, /overrides: pkg\.overrides/);
+  assert.match(stage, /overrides: pkg\.overrides, trustedDependencies: \["prisma", "@prisma\/engines"\]/);
+  assert.match(stage, /&& bun install --no-save \\\n {2}&& bun node_modules\/@prisma\/prisma7\/build\/prisma7\.js --version\n/);
 });
 
 test("installation runs no project hooks and the builder emits the contract with the schema", async () => {
   const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
-  const { scripts } = JSON.parse(pkg);
+  const { scripts, trustedDependencies } = JSON.parse(pkg);
   for (const hook of ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"]) {
     assert.equal(scripts[hook], undefined, hook);
   }
-  assert.equal(scripts["db:generate"], "prisma contract emit");
+  assert.deepEqual(trustedDependencies, []);
+  assert.equal(scripts["db:generate"], "bun --bun prisma contract emit");
   const deps = dockerfile.slice(dockerfile.indexOf("AS deps"), dockerfile.indexOf("AS prismacli"));
-  assert.match(deps, /npm ci --ignore-scripts/);
+  assert.match(deps, /COPY package\.json bun\.lock bunfig\.toml \.\/\n/);
+  assert.match(deps, /bun install --frozen-lockfile --ignore-scripts\n/);
   const builder = dockerfile.slice(dockerfile.indexOf("AS builder"), dockerfile.indexOf("AS runner"));
   assert.doesNotMatch(builder, /COPY \. |COPY --from=deps/);
-  assert.match(builder, /COPY prisma\.config\.ts \.\/\nCOPY prisma\/schema \.\/prisma\/schema\nRUN npm run db:generate\n/);
-  assert.ok(builder.indexOf("COPY src ./src") > builder.indexOf("RUN npm run db:generate"));
-  assert.ok(builder.indexOf("npm run build") > builder.indexOf("COPY src ./src"));
+  assert.match(builder, /COPY prisma\.config\.ts \.\/\nCOPY prisma\/schema \.\/prisma\/schema\nRUN bun run db:generate\n/);
+  assert.ok(builder.indexOf("COPY src ./src") > builder.indexOf("RUN bun run db:generate"));
+  assert.ok(builder.indexOf("bun run build") > builder.indexOf("COPY src ./src"));
 });
 
 test("CI bakes the release version into the image as BUILD_ID", async () => {
   const dockerfile = await file("Dockerfile");
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
   assert.match(runner, /ARG BUILD_ID=development\nENV BUILD_ID=\$\{BUILD_ID\}/);
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  assert.match(pipeline, /^ {2}workflow_call:$/m);
-  assert.match(pipeline, /run: node scripts\/build-version\.mjs/);
-  assert.doesNotMatch(pipeline, /date -u/);
-  assert.match(pipeline, /BUILD_ID: \$\{\{ needs\.version\.outputs\.version \}\}/);
-  assert.match(pipeline, /build-args: \|\n {12}BUILD_ID=\$\{\{ env\.BUILD_ID \}\}/);
-  for (const workflow of [".github/workflows/verify.yml", ".github/workflows/release.yml"]) {
-    const source = await file(workflow);
-    assert.equal(source.match(/uses: \.\/\.github\/workflows\/pipeline\.yml/g)?.length, 1, workflow);
-  }
+  const ci = await file(".github/workflows/ci.yml");
+  assert.match(ci, /run: bun scripts\/build-version\.mjs/);
+  assert.doesNotMatch(ci, /date -u/);
+  assert.match(ci, /BUILD_ID: \$\{\{ needs\.checks\.outputs\.version \}\}/);
+  assert.match(ci, /build-args: \|\n {12}BUILD_ID=\$\{\{ env\.BUILD_ID \}\}/);
+  assert.deepEqual((await readdir(path.join(root, ".github/workflows"))).sort(), ["ci.yml", "codeql.yml"]);
 });
 
 test("the Google OAuth client secret enters the image only as a BuildKit secret", async () => {
@@ -154,50 +156,45 @@ test("the Google OAuth client secret enters the image only as a BuildKit secret"
   assert.equal(dockerfile.match(/antigravity_client_secret/g)?.length, 3);
   assert.doesNotMatch(dockerfile, /^(?:ARG|ENV)\b.*antigravity/im);
 
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  assert.match(pipeline, /^ {4}secrets:\n {6}antigravity_client_secret:\n {8}required: false\n/m);
-  assert.match(pipeline, /secrets: \|\n {12}antigravity_client_secret=\$\{\{ secrets\.antigravity_client_secret \}\}\n/);
-  assert.doesNotMatch(pipeline.slice(pipeline.indexOf("build-args:"), pipeline.indexOf("secrets: |")), /antigravity/i);
-  const release = await file(".github/workflows/release.yml");
-  assert.match(release, /secrets:\n {6}antigravity_client_secret: \$\{\{ secrets\.ANTIGRAVITY_CLIENT_SECRET \}\}\n/);
-  assert.doesNotMatch(release, /secrets: inherit/);
-  assert.doesNotMatch(await file(".github/workflows/verify.yml"), /antigravity_client_secret|secrets: inherit/i);
+  const ci = await file(".github/workflows/ci.yml");
+  assert.deepEqual(
+    ci.split("\n").filter((line) => /antigravity/i.test(line)).map((line) => line.trim()),
+    ["antigravity_client_secret=${{ secrets.ANTIGRAVITY_CLIENT_SECRET }}"],
+  );
+  assert.match(ci, /secrets: \|\n {12}antigravity_client_secret=\$\{\{ secrets\.ANTIGRAVITY_CLIENT_SECRET \}\}\n/);
+  assert.doesNotMatch(ci.slice(ci.indexOf("build-args:"), ci.indexOf("secrets: |")), /antigravity/i);
+  assert.doesNotMatch(ci, /secrets: inherit/);
 
   const [gitignore, dockerignore] = await Promise.all([file(".gitignore"), file(".dockerignore")]);
   assert.ok(gitignore.split("\n").includes("/antigravity-client-secret"));
   assert.ok(dockerignore.split("\n").includes("antigravity-client-secret"));
 });
 
-test("only release pushes get write permissions in CI", async () => {
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  assert.doesNotMatch(pipeline, /: write/);
-  const { image } = parse(pipeline).jobs;
-  assert.equal(image.if, "inputs.publish");
-  const build = image.steps.find((step: { id?: string }) => step.id === "build");
-  assert.equal(build.with.outputs, "type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true");
-  const verify = await file(".github/workflows/verify.yml");
-  assert.match(verify, /^permissions:\n {2}contents: read$/m);
-  assert.doesNotMatch(verify, /: write|publish: true/);
-  const release = await file(".github/workflows/release.yml");
-  assert.match(release, /^permissions:\n {2}contents: read$/m);
-  assert.doesNotMatch(release, /pull_request/);
-  assert.match(release, /packages: write/);
-  assert.match(release, /cancel-in-progress: false/);
+test("only the publish jobs of release pushes may write to the registry", async () => {
+  const ci = await file(".github/workflows/ci.yml");
+  const { jobs } = parse(ci);
+  const writers = Object.entries(jobs as Record<string, { permissions: Record<string, string> }>)
+    .filter(([, job]) => Object.values(job.permissions).includes("write"))
+    .map(([name]) => name);
+  assert.deepEqual(writers, ["publish-image", "publish", "scan"]);
+  assert.match(ci, /^permissions: \{\}$/m);
+  const build = jobs["publish-image"].steps.find((step: { id?: string }) => step.id === "build");
+  assert.equal(build.with.outputs, "type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true");
+  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name != 'push' \|\| \(github\.ref != 'refs\/heads\/main' && github\.ref != 'refs\/heads\/development'\) \}\}/);
 });
 
 test("CI smoke-tests each platform image natively before tagging it", async () => {
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  const image = pipeline.slice(pipeline.indexOf("\n  image:\n"));
+  const ci = await file(".github/workflows/ci.yml");
+  const image = ci.slice(ci.indexOf("\n  publish-image:\n"), ci.indexOf("\n  publish:\n"));
   assert.match(image, /runner: ubuntu-24\.04\n/);
   assert.match(image, /runner: ubuntu-24\.04-arm\n/);
-  assert.doesNotMatch(pipeline, /setup-qemu-action/);
+  assert.doesNotMatch(ci, /setup-qemu-action/);
   const smoke = image.indexOf("scripts/smoke-image.sh");
   assert.ok(smoke > image.indexOf("docker/build-push-action"), "smoke test after build");
   assert.ok(smoke < image.indexOf("actions/upload-artifact"), "smoke test before digest upload");
-  const release = await file(".github/workflows/release.yml");
-  const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
-  assert.match(publish, /needs: \[build\]/);
-  assert.match(release.slice(release.indexOf("\n  scan:\n")), /needs: \[publish\]/);
+  const publish = ci.slice(ci.indexOf("\n  publish:\n"), ci.indexOf("\n  scan:\n"));
+  assert.match(publish, /needs: \[gate, checks, publish-image\]/);
+  assert.match(ci.slice(ci.indexOf("\n  scan:\n")), /needs: \[gate, publish\]/);
   const script = await file("scripts/smoke-image.sh");
   for (const probe of ["/internal-api/ready", "/internal-api/health", "/internal-api/version", "/internal-api/setup"]) {
     assert.ok(script.includes(probe), probe);
@@ -207,14 +204,35 @@ test("CI smoke-tests each platform image natively before tagging it", async () =
   assert.ok(script.indexOf("expect_clean_stop\n") < script.indexOf('docker start "${app}"'), "the restart checks a clean stop first");
 });
 
+test("the image answers every legacy node command of existing compose files and README procedures on Bun", async () => {
+  const [dockerfile, script] = await Promise.all([file("Dockerfile"), file("scripts/smoke-image.sh")]);
+  const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
+  assert.ok(runner.indexOf("ln -s bun /usr/local/bin/node") < runner.indexOf("USER node"));
+  assert.match(runner, /^CMD \["bun", "start\.mjs"\]$/m);
+  for (const command of [
+    'node --liftoff-only --wasm-lazy-compilation keeper/keeper.mjs',
+    'docker exec "${keeper}" node keeper/keeper.mjs --healthcheck',
+    '"${image}" node updater.mjs >/dev/null',
+    'docker exec "${updater}" node updater.mjs --healthcheck',
+    'node redactor.mjs --healthcheck',
+    '"${image}" node recover-compatibility.mjs --help',
+    '--entrypoint node "${image}" ./node_modules/@prisma/prisma7/build/prisma7.js --version',
+    '"${image}" migrate-deploy.mjs',
+    '--user 0:0 "${image}" node -e',
+    '--entrypoint node "${image}" -e',
+  ]) assert.ok(script.includes(command), command);
+  assert.ok(script.includes(`"\${app}:${STARTUP_STATUS_PATH}"`), "the smoke test reads the startup status like an older updater");
+  assert.match(script, /\.execPath == "\/usr\/local\/bin\/bun"/);
+  assert.match(script, /^expect_no_node_binary$/m);
+  assert.match(script, /--memory 256m[\s\S]*node --liftoff-only/);
+  assert.doesNotMatch(script, /^\s*(?:node|npm|npx) /m);
+});
+
 test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Cosign, and attach the SBOM", async () => {
-  const [pipeline, release] = await Promise.all([
-    file(".github/workflows/pipeline.yml"),
-    file(".github/workflows/release.yml"),
-  ]);
-  assert.match(pipeline, /provenance: mode=max/);
-  assert.match(pipeline, /sbom: true/);
-  const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
+  const ci = await file(".github/workflows/ci.yml");
+  assert.match(ci, /provenance: mode=max/);
+  assert.match(ci, /sbom: true/);
+  const publish = ci.slice(ci.indexOf("\n  publish:\n"), ci.indexOf("\n  scan:\n"));
   assert.match(publish, /id-token: write/);
   assert.match(publish, /attestations: write/);
   assert.match(publish, /uses: actions\/attest-build-provenance@v4/);
@@ -241,49 +259,55 @@ test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Co
 });
 
 test("CI runs upgrades, integration tests, and database-free checks independently", async () => {
-  const { integration, migrations, checks } = parse(await file(".github/workflows/pipeline.yml")).jobs;
-  const commands = (job: { steps: { run?: string }[] }) => job.steps.map((step) => step.run).filter(Boolean);
+  const { integration, migrations, checks } = parse(await file(".github/workflows/ci.yml")).jobs;
+  const commands = (job: { steps: { run?: string }[] }) => job.steps.map((step) => step.run).filter((run): run is string => Boolean(run));
   for (const job of [integration, migrations, checks]) {
-    assert.equal(job.needs, undefined);
-    assert.equal(job.if, undefined);
+    assert.equal(job.needs, "gate");
+    assert.equal(job.if, "needs.gate.outputs.verify == 'true'");
     assert.deepEqual(job.permissions, { contents: "read" });
-    assert.deepEqual(commands(job).slice(0, 2), ["npm ci --ignore-scripts --no-audit --no-fund", "npm run db:generate"]);
+    assert.deepEqual(commands(job).filter((command: string) => !command.startsWith("bun scripts/build-version")).slice(0, 2), [
+      "bun install --frozen-lockfile",
+      "bun run db:generate",
+    ]);
   }
   for (const job of [integration, migrations]) {
     assert.equal(job.services.postgres.image, "postgres:18-alpine");
     assert.ok(job.env.DATABASE_URL);
   }
-  assert.ok(commands(migrations).includes("npm run test:migrations"));
+  assert.ok(commands(migrations).includes("bun run test:migrations --only-failures"));
   assert.equal(checks.services, undefined);
-  assert.deepEqual(commands(checks).slice(2), [
-    "npm test",
-    "npm run i18n:check",
-    "npm run styles:check",
-    "npm run heroui:check",
-    "npx tsc --noEmit",
-    "npm run lint",
+  assert.deepEqual(commands(checks).slice(3), [
+    "bun run check",
+    "bun run format:check",
+    "bun scripts/audit-production.mjs",
+    "bun run typecheck",
+    "bun run lint",
+    "bun run test --only-failures",
   ]);
+  const pkg = JSON.parse(await file("package.json"));
+  assert.equal(pkg.scripts.check, "bun run i18n:check && bun run styles:check && bun run heroui:check");
 });
 
 test("CI checks migration order before migrating and verifying the integration database", async () => {
-  const { integration } = parse(await file(".github/workflows/pipeline.yml")).jobs;
+  const { integration } = parse(await file(".github/workflows/ci.yml")).jobs;
   const [, , order, ...steps] = integration.steps.filter((step: { run?: string }) => step.run);
   assert.equal(order.env.BASE_REF, "${{ github.base_ref }}");
   assert.equal(order.env.BEFORE, "${{ github.event.before }}");
-  assert.ok(order.run.includes('npm run migrations:check -- "${base}"'));
+  assert.ok(order.run.includes('bun run migrations:check "${base}"'));
   assert.deepEqual(steps.map((step: { run: string }) => step.run), [
-    "node scripts/migrate-deploy.mjs",
-    "npx prisma migration check",
-    "npx prisma db verify --strict",
-    "npm run test:integration",
+    "bun run db:migrate",
+    "bun --bun prisma migration check",
+    "bun --bun prisma db verify --strict",
+    "bun run test:integration --only-failures",
   ]);
   const pkg = JSON.parse(await file("package.json"));
-  assert.equal(pkg.scripts["migrations:check"], "node scripts/check-migration-order.mjs");
+  assert.equal(pkg.scripts["migrations:check"], "bun scripts/check-migration-order.mjs");
+  assert.equal(pkg.scripts["db:migrate"], "bun scripts/migrate-deploy.mjs");
 });
 
 test("CI blocks fixable high and critical image findings before anything is tagged", async () => {
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  const image = pipeline.slice(pipeline.indexOf("\n  image:\n"));
+  const ci = await file(".github/workflows/ci.yml");
+  const image = ci.slice(ci.indexOf("\n  publish-image:\n"), ci.indexOf("\n  publish:\n"));
   const scan = image.indexOf("aquasecurity/trivy-action@");
   assert.ok(scan > image.indexOf("scripts/smoke-image.sh"), "scan after smoke test");
   assert.ok(scan < image.indexOf("actions/upload-artifact"), "scan before digest upload");
@@ -293,11 +317,13 @@ test("CI blocks fixable high and critical image findings before anything is tagg
   assert.match(step, /exit-code: "1"/);
 });
 
-test("pull requests review new dependencies and audit production dependencies", async () => {
-  const verify = await file(".github/workflows/verify.yml");
-  const dependencies = verify.slice(verify.indexOf("\n  dependencies:\n"));
+test("pull requests review new dependencies and every verified commit audits production dependencies", async () => {
+  const ci = await file(".github/workflows/ci.yml");
+  const dependencies = ci.slice(ci.indexOf("\n  dependencies:\n"), ci.indexOf("\n  checks:\n"));
+  assert.match(dependencies, /if: github\.event_name == 'pull_request'\n/);
   assert.match(dependencies, /uses: actions\/dependency-review-action@v\d+(?:\.\d+){0,2}\n {8}with:\n {10}fail-on-severity: high\n/);
-  assert.match(dependencies, /run: node scripts\/audit-production\.mjs/);
+  const checks = ci.slice(ci.indexOf("\n  checks:\n"), ci.indexOf("\n  integration:\n"));
+  assert.match(checks, /run: bun scripts\/audit-production\.mjs/);
   const exceptions = JSON.parse(await file(".github/audit-exceptions.json"));
   for (const entry of exceptions) {
     assert.match(entry.advisory, /^GHSA(?:-[0-9a-z]{4}){3}$/);
@@ -323,7 +349,7 @@ test("workflows pin third-party actions to a commit and reference GitHub actions
 test("the image starts the supervisor with the migration and server commands and no seed", async () => {
   const dockerfile = await file("Dockerfile");
   const cmd = /^CMD \[(.*)\]$/m.exec(dockerfile)?.[1] ?? "";
-  assert.equal(cmd, '"node", "start.mjs"');
+  assert.equal(cmd, '"bun", "start.mjs"');
   assert.deepEqual(MIGRATE_COMMAND[1], ["migrate-deploy.mjs"]);
   assert.deepEqual(SERVER_COMMAND[1], ["server.js"]);
   assert.doesNotMatch(dockerfile, /ENTRYPOINT|seed/);
@@ -344,7 +370,7 @@ test("the migration wrapper uses the shipped baseline without rewriting records"
 
 test("the image ships both migration histories, the recovery tool and all runtime entry points", async () => {
   const dockerfile = await file("Dockerfile");
-  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "pg"\]/);
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner")).replace(/\\\n +/g, " ");
   for (const dir of ["schema", "migrations", "contract-migrations"]) {
     assert.ok(runner.includes("COPY --chown=node:node prisma/" + dir + " ./prisma/" + dir + "\n"), dir);
@@ -421,13 +447,13 @@ test("compose keeps postgres and redis data in bind mounts next to the compose f
 });
 
 test("compose runs the optional pgvector database next to the main database without making the app wait for it", async () => {
-  const [deploy, dev, envExample, gitignore, dockerignore, eslint] = await Promise.all([
+  const [deploy, dev, envExample, gitignore, dockerignore, lint] = await Promise.all([
     file("docker-compose.yml"),
     file("docker-compose.dev.yml"),
     file(".env.example"),
     file(".gitignore"),
     file(".dockerignore"),
-    file("eslint.config.mjs"),
+    file(".oxlintrc.json"),
   ]);
   for (const source of [deploy, dev]) {
     const services = composeServices(source);
@@ -455,7 +481,7 @@ test("compose runs the optional pgvector database next to the main database with
   assert.match(envExample, /^VECTOR_DATABASE_URL=postgresql:\/\/[^@\s]+@127\.0\.0\.1:5434\/\w+$/m);
   assert.ok(gitignore.split("\n").includes("/vector-data/"));
   assert.ok(dockerignore.split("\n").includes("vector-data"));
-  assert.match(eslint, /"vector-data\/\*\*"/);
+  assert.ok((JSON.parse(lint) as { ignorePatterns: string[] }).ignorePatterns.includes("vector-data/**"));
 });
 
 test("production compose drains requests on stop, rotates logs, and caps memory", async () => {
@@ -541,7 +567,7 @@ test("generate-env.sh writes the production .env and keeps an existing one", asy
 
 const modernBash = spawnSync("bash", ["-c", "((BASH_VERSINFO[0] >= 5))"]).status === 0;
 
-test("generate-env.sh --yes builds the production .env from the environment", { skip: !modernBash }, async () => {
+test.skipIf(!modernBash)("generate-env.sh --yes builds the production .env from the environment", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "llmhub-env-"));
   const output = path.join(dir, ".env");
   const run = (args: string[], answers: Record<string, string> = {}) =>
@@ -672,7 +698,8 @@ test("the keeper refreshes sign-ins from the image without the app, Redis, or mi
   const keeper = services.get("keeper") ?? "";
   const command = /^ {4}command: \[(.*)\]$/m.exec(keeper)?.[1] ?? "";
   assert.equal(command, '"node", "--liftoff-only", "--wasm-lazy-compilation", "keeper/keeper.mjs"');
-  assert.ok(smoke.includes(`node ${command.replaceAll('"', "").split(", ").slice(1).join(" ")}`), "the smoke test starts the keeper like compose");
+  const [runtime, ...keeperArgs] = command.replaceAll('"', "").split(", ");
+  assert.ok(smoke.includes(`${runtime} ${keeperArgs.join(" ")}`), "the smoke test starts the keeper like compose");
   assert.match(keeper, /image: ghcr\.io\/nicolaeser\/llmhub:\$\{LLMHUB_TAG:-latest\}/);
   assert.match(keeper, /^ {4}restart: unless-stopped$/m);
   assert.match(keeper, /depends_on:\n {6}- postgres\n/);
@@ -684,13 +711,17 @@ test("the keeper refreshes sign-ins from the image without the app, Redis, or mi
   assert.doesNotMatch(keeper, /REDIS_URL|ports:|docker\.sock|user:|service_healthy/);
   assert.match(services.get("app") ?? "", /^ {6}- login-journal:\/login-journal$/m);
   assert.match(services.get("app") ?? "", new RegExp(`^ {6}${KEEPER_MODE_ENV}: ${SEPARATE_KEEPER}$`, "m"));
-  assert.equal((KEEPER_COMMAND[1] as string[]).join(" "), command.replaceAll('"', "").split(", ").slice(1).join(" "), "the embedded keeper starts like the keeper service");
-  assert.equal(JSON.parse(pkg).scripts["keeper:build"], "node scripts/build-keeper.mjs");
-  assert.match(build, /entryPoints: \{ keeper: "src\/keeper\/main\.ts" \}/);
-  assert.match(build, /outdir: KEEPER_OUT_DIR/);
+  assert.equal((KEEPER_COMMAND[1] as string[]).join(" "), keeperArgs.join(" "), "the embedded keeper starts like the keeper service");
+  assert.equal(JSON.parse(pkg).scripts["keeper:build"], "bun scripts/build-keeper.mjs");
+  assert.match(build, /^import \{ build \} from "bun";$/m);
+  assert.match(build, /await build\(\{/);
+  assert.match(build, /entrypoints: \[`\$\{root\}src\/keeper\/main\.ts`\]/);
+  assert.match(build, /outdir: `\$\{root\}\$\{KEEPER_OUT_DIR\}`/);
   assert.match(build, /KEEPER_OUT_DIR = "\.next\/keeper"/);
+  assert.match(build, /naming: \{ entry: "keeper\.mjs"/);
   assert.match(build, /splitting: true/);
-  assert.match(dockerfile, /npm run build && npm run keeper:build/);
+  assert.match(build, /external: \["pg-native"\]/);
+  assert.match(dockerfile, /bun run build && bun run keeper:build/);
 });
 
 test("Redis snapshots atomically and keeps accepting writes when a snapshot fails", async () => {

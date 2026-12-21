@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { movedConnectTarget } from "@/app/(app)/developer/_components/moved-connect";
 
 const target = (query: string) => movedConnectTarget(new URLSearchParams(query));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { Queue } from "bullmq";
 import type { WebhookJobData } from "@/types/jobs";
 import { recordedDb } from "./support/recorded-db";
@@ -107,8 +108,8 @@ test("processWebhook delivers the queued alert and counts BullMQ attempts", asyn
   assert.deepEqual(audits("alert_delivered").map((after) => [after.webhook, after.attempts]), [["ops", 3]]);
 });
 
-test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const { buildQueueWorkers } = await import("@/worker/consumers");
   const { QUEUE_NAMES } = await import("@/lib/jobs/queues");
   const workers = buildQueueWorkers();
@@ -122,17 +123,17 @@ test("consumers attach BullMQ workers for the maintenance, models, webhooks, pus
   }
 });
 
-test("schedules upsert exactly the maintenance, model sync, and archive schedulers", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("schedules upsert exactly the maintenance, model sync, and archive schedulers", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const schedulers: unknown[][] = [];
   const added: unknown[][] = [];
-  t.mock.method(Queue.prototype, "upsertJobScheduler", async function (this: Queue, ...args: unknown[]) {
+  spyDuringTest(Queue.prototype, "upsertJobScheduler").mockImplementation(async function (this: Queue, ...args: unknown[]) {
     schedulers.push([this.name, ...args]);
-    return undefined;
+    return undefined as never;
   });
-  t.mock.method(Queue.prototype, "add", async function (this: Queue, ...args: unknown[]) {
+  spyDuringTest(Queue.prototype, "add").mockImplementation(async function (this: Queue, ...args: unknown[]) {
     added.push([this.name, ...args]);
-    return undefined;
+    return undefined as never;
   });
   const { registerWorkerSchedules } = await import("@/worker/schedules");
   const { QUEUE_NAMES, closeQueues } = await import("@/lib/jobs/queues");
@@ -149,12 +150,12 @@ test("schedules upsert exactly the maintenance, model sync, and archive schedule
   }
 });
 
-test("fireAlert enqueues signed webhooks without secrets when jobs are enabled", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("fireAlert enqueues signed webhooks without secrets when jobs are enabled", async () => {
+  spyDuringTest(console, "error").mockImplementation(() => {});
   const jobs: { queue: string; name: string; data: WebhookJobData }[] = [];
-  t.mock.method(Queue.prototype, "add", async function (this: Queue, name: string, data: WebhookJobData) {
+  spyDuringTest(Queue.prototype, "add").mockImplementation(async function (this: Queue, name: string, data: WebhookJobData) {
     jobs.push({ queue: this.name, name, data });
-    return undefined;
+    return undefined as never;
   });
   const { deliverWebhook, fireAlert } = await import("@/lib/alerts/notify");
   const { QUEUE_NAMES, closeQueues } = await import("@/lib/jobs/queues");

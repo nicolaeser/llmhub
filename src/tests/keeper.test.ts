@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { mock } from "node:test";
+import { test, spyOn } from "bun:test";
 import { nextCycleDelay, REPEATED_FAILURE_LOG_EVERY, runKeeperCycle, waitForDatabase, type KeeperFailures } from "@/keeper/cycle";
 import { heartbeatFresh, KEEPER_CYCLE_MS, KEEPER_RETRY_MS, KEEPER_STALE_MS, writeHeartbeat } from "@/keeper/heartbeat";
 import { errorFields } from "@/lib/logging/format";
@@ -10,14 +10,14 @@ import { errorFields } from "@/lib/logging/format";
 function captureLogs() {
   const lines: Record<string, unknown>[] = [];
   const record = (line: unknown) => lines.push(JSON.parse(String(line)) as Record<string, unknown>);
-  const log = mock.method(console, "log", record);
-  const error = mock.method(console, "error", record);
+  const log = spyOn(console, "log").mockImplementation(record);
+  const error = spyOn(console, "error").mockImplementation(record);
   return {
     events: () => lines.map((line) => line.event),
     lines,
     restore: () => {
-      log.mock.restore();
-      error.mock.restore();
+      log.mockRestore();
+      error.mockRestore();
     },
   };
 }

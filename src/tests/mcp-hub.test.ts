@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION } from "@/lib/mcp/client";
 import { answerMcp, INVALID_PARAMS } from "@/lib/mcp/endpoint";
 import { HUB_MCP_VERSION, scopedMcpTools } from "@/lib/mcp/hub";

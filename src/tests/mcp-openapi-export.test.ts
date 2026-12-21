@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { HOSTED_FILE_SCHEMA } from "@/lib/mcp/hosted";
 import { importOpenApi } from "@/lib/mcp/openapi";
 import { exportOpenApi } from "@/lib/mcp/openapi-export";

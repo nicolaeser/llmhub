@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -22,7 +22,7 @@ import { loadMcpServers } from "@/lib/mcp/toolset";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = ["search", "fetch", "delete"].map((name) => ({
   name,

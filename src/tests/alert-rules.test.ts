@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import {
   alertMailRecipients,
   anomalyLookbackDays,

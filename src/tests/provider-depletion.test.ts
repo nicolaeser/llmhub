@@ -1,6 +1,6 @@
 import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { providerDepleted } from "@/lib/gateway/dispatch/upstream";
 import { GateError } from "@/lib/gateway/errors";
 import type { JsonMap } from "@/types/gateway";

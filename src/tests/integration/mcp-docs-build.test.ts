@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
@@ -108,7 +108,7 @@ function modelReply(body: JsonMap): Response {
   );
 }
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => docsServer.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(docsServer.address() as AddressInfo).port}`;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -132,7 +132,7 @@ before(async () => {
   await db.orm.public.Setting.upsert({ create: { key: BUILDER_MODEL_KEY, value: alias }, update: { value: alias }, conflictOn: { key: BUILDER_MODEL_KEY } });
 });
 
-after(async () => {
+afterAll(async () => {
   globalThis.fetch = realFetch;
   await restoreModel?.();
   for (const id of serverIds) await db.orm.public.McpServer.where({ id }).deleteAndCount();

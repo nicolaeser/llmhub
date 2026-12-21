@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach, mock } from "node:test";
+import { test, afterEach, beforeEach, mock, spyOn } from "bun:test";
 import {
   ANTIGRAVITY_CLIENT_VERSION,
   ANTIGRAVITY_MANIFEST_MAX_BYTES,
@@ -57,14 +57,14 @@ beforeEach(() => {
   calls = [];
   logged = [];
   resetAntigravityVersion();
-  mock.method(console, "log", (line: string) => {
+  spyOn(console, "log").mockImplementation((line: string) => {
     logged.push(JSON.parse(line) as Record<string, unknown>);
   });
 });
 
 afterEach(() => {
   globalThis.fetch = realFetch;
-  mock.restoreAll();
+  mock.restore();
   resetAntigravityVersion();
 });
 

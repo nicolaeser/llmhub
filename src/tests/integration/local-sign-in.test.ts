@@ -2,7 +2,7 @@ import "./support/request-scope";
 import "./support/smtp-capture";
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { providerById } from "@/lib/auth/identity-providers";
@@ -27,7 +27,7 @@ const WEBHOOK_URL = "https://hooks.example.test/emergency";
 let restoreEnterprise: () => Promise<void>;
 let providerId = "";
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
   const provider = await db.orm.public.IdentityProvider.create({
@@ -41,7 +41,7 @@ before(async () => {
   providerId = provider.id;
 });
 
-after(async () => {
+afterAll(async () => {
   await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await restoreEnterprise();
   await closeDatabase();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { describe, test } from "bun:test";
 import { BACKUP_SUFFIX } from "../../scripts/updater/recreate.mjs";
 import { REDIS_SNAPSHOT_FLAGS, snapshotRedisCommand, switchRedisToSnapshots } from "../../scripts/updater/stack.mjs";
 
@@ -95,7 +95,7 @@ test("Redis migration preserves legacy anonymous data volumes", async () => {
   ]);
 });
 
-test("Redis migration never touches backups, stopped services, foreign projects or customized persistence", async (t) => {
+describe("Redis migration never touches backups, stopped services, foreign projects or customized persistence", () => {
   const cases: [string, (container: ReturnType<typeof redis>) => void][] = [
     ["backup", (container) => { container.Name += BACKUP_SUFFIX; }],
     ["stopped", (container) => { container.State.Running = false; }],
@@ -111,7 +111,7 @@ test("Redis migration never touches backups, stopped services, foreign projects 
     ["readonly data", (container) => { container.Mounts[0].RW = false; }],
     ["temporary data", (container) => { container.Mounts[0].Type = "tmpfs"; }],
   ];
-  for (const [name, customize] of cases) await t.test(name, async () => {
+  for (const [name, customize] of cases) test(name, async () => {
     const container = redis();
     customize(container);
     const { docker, mutations } = harness([container]);

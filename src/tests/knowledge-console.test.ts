@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { withKnowledgePermissions } from "@/lib/bootstrap/knowledge-permissions";
 import { companyEnabled, userAllowed } from "@/lib/rag/access";
 import { folderDepth, subtreeIds, textFilename } from "@/lib/rag/folders";

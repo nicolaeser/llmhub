@@ -9,7 +9,7 @@ import {
   resetGateway,
 } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { PolicyGroup, ProviderPolicy, TemplateRules } from "@/types/model-templates";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";

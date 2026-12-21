@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { relayEvent, relaySse } from "@/lib/gateway/protocols/sse";
 import type { JsonMap } from "@/types/gateway";
 

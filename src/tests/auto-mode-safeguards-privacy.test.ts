@@ -2,7 +2,7 @@ import "./support/redactor-env";
 import { gateway, groupRow, resetGateway, setOverride, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { applyGuardrails, withTrace } from "@/lib/gateway/access/gate";
 import { requestTokens } from "@/lib/gateway/billing/cost-cap";
 import { contextDemand, requestText } from "@/lib/gateway/billing/tokens";

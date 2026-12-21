@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { budgetedComplete, emptyUsage } from "@/lib/mcp/build-budget";
 import { BATCH_SYSTEM, draftCoverage, type CoverageRun } from "@/lib/mcp/builder-agent";
 import { DRAFT_RESPONSE_FORMAT } from "@/lib/mcp/builder-ir";

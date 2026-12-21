@@ -1,7 +1,7 @@
 import "./support/s3-env";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { after, afterEach, test } from "node:test";
+import { test, afterAll, afterEach } from "bun:test";
 import { gunzipSync } from "node:zlib";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -17,7 +17,7 @@ import type { ArchiveManifest, ComplianceArchiveInput } from "@/types/archive";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

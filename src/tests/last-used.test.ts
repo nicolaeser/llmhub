@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { LAST_USED_WRITE_MS, markUsed } from "@/lib/gateway/billing/last-used";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";

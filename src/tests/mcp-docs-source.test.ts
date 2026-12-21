@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { MAX_LINKED_DOCS_BYTES, docsLink, fetchDocs, htmlText, linkedText } from "@/lib/mcp/docs-source";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { builderDraftSchema, builderLinkSchema } from "@/schemas/mcp";
@@ -39,7 +39,7 @@ async function listen(handler: (path: string, headers: IncomingHttpHeaders) => A
   return { port: (server.address() as AddressInfo).port, requests };
 }
 
-after(() => {
+afterAll(() => {
   for (const server of servers) server.close();
 });
 

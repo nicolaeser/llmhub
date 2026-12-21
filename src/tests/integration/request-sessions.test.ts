@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { loadLogs } from "@/lib/gateway/request-logs/explorer";
@@ -8,7 +8,7 @@ import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 test("agent sessions sum their requests per session, key, and user inside the viewer's spend scope", async () => {
   const data = new TestData();

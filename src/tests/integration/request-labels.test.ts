@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { withTrace } from "@/lib/gateway/access/gate";
@@ -16,7 +16,7 @@ import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { preserveSetting, TestData } from "./support/fixtures";
 import type { Deployment } from "@/types/routing";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const deployment: Deployment = {
   id: "",

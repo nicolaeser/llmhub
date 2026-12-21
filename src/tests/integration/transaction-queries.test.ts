@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import pg from "pg";
 
 type QueryCallback = (error: unknown, result?: unknown) => void;
@@ -42,7 +42,7 @@ pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
   }
 } as unknown as pg.Client["query"];
 
-after(async () => {
+afterAll(async () => {
   const { closeDatabase } = await import("./support/database");
   await closeDatabase();
 });

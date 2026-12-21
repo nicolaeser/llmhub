@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { adoptedJevSettings, legacyJev } from "@/lib/bootstrap/jev-source";
 import { jevEndpointTarget, jevStatusCode, jevTransportCode } from "@/lib/gateway/catalog/jev-endpoint";
 import { DEFAULT_JEV_SETTINGS, jevEndpointFor, legacyJevSource } from "@/lib/gateway/catalog/jev-source";

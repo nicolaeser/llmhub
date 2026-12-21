@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
@@ -611,11 +611,11 @@ test("a reset claim, a stored reset view, and a nudge bump or reschedule the sna
   assert.equal(snapshotRows.get(target.id)?.resetsAt, null);
   nudgeLimits(target.id, "codex", now);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal((snapshotRows.get(target.id)?.nextAt as Date).getTime(), now);
+  assert.equal((snapshotRows.get(target.id)!.nextAt as Date).getTime(), now);
   snapshotRows.get(target.id)!.nextAt = new Date(now + 4 * MINUTE);
   nudgeLimits(target.id, "codex", now + 1_000);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal((snapshotRows.get(target.id)?.nextAt as Date).getTime(), now + 4 * MINUTE);
+  assert.equal((snapshotRows.get(target.id)!.nextAt as Date).getTime(), now + 4 * MINUTE);
   assert.equal(upstreamCalls.length, 0);
 });
 

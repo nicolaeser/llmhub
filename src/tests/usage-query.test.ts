@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { DEFAULT_USAGE_QUERY, usageHref, usageQueryFromSearch, usageQueryParams } from "@/lib/usage/usage-query";
 
 test("usage filters read from the URL keep supported ranges and trim ids", () => {

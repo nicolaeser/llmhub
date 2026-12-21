@@ -2,7 +2,7 @@ import { API_KEY, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTRE
 import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { digest, seal } from "@/lib/crypto";
 import { prepareBody, upstreamAnthropicVersion, upstreamHeaders } from "@/lib/gateway/dispatch/upstream";
 import { anthropicVersionParams } from "@/lib/gateway/protocols/anthropic-model-params";

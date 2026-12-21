@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { fullPath, pathSkeleton, scoreBuild, scoreLine, wireParams, type EvalExpected, type EvalProduced } from "@/lib/mcp/builder-eval";
 import { evalDocsPages, evalInventory, importEvalSpecs, inventoryProduced, type EvalSource } from "@/lib/mcp/builder-eval-run";
 import type { HostedTool } from "@/types/mcp";

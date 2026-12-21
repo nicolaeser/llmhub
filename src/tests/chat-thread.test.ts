@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { highlightCode, languageOf, looksLikeJson, toneOf, tokensOf } from "@/app/(app)/chat/_components/code-highlight";
 import { repairStreamingMarkdown } from "@/app/(app)/chat/_components/markdown-stream";
 import {

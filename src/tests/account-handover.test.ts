@@ -1,7 +1,7 @@
 import { gatewayRequest, resetGateway } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";

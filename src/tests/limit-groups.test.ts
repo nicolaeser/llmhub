@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { antigravityLimits } from "@/lib/gateway/upstreams/antigravity";
 import { antigravityFamily } from "@/lib/gateway/upstreams/antigravity-models";
 import { limitGroups, summaryGroups } from "@/lib/gateway/upstreams/limit-groups";

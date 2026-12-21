@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { addressInText, joinBasePath, normalizeBaseUrl, rebaseTools, toolUrl } from "@/lib/mcp/base-url";
 
 test("base URLs accept bare hosts and drop query, hash, and trailing slashes", () => {

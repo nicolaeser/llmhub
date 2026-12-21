@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, test } from "node:test";
+import { test, afterAll, afterEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 
@@ -14,7 +14,7 @@ import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { LimitPollAccount } from "@/types/providers";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const realFetch = globalThis.fetch;
 let usageCalls = 0;

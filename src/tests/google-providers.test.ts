@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import {
   chatToGemini,
@@ -782,7 +782,7 @@ test("Vertex embedding calls fan out for gemini-embedding and stay one batch for
   assert.equal(calls.length, 2);
   assert.equal(calls[0]!.url, `${EXPRESS_BASE}/publishers/google/models/gemini-embedding-001:predict`);
   assert.equal(calls[1]!.url, calls[0]!.url);
-  assert.equal((calls[0]!.init?.headers as Record<string, string>).Authorization, "Bearer ya29.token");
+  assert.equal((calls[0]!.init!.headers as Record<string, string>).Authorization, "Bearer ya29.token");
   assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
     instances: [{ content: "one" }],
     parameters: { outputDimensionality: 4 },
@@ -1187,7 +1187,7 @@ test("Gemini model lists keep generation, embedding, and image models across pag
   assert.equal(models[0]!.ownedBy, "google");
   assert.equal(calls[0]!.url, `${GEMINI_BASE}/models?pageSize=1000`);
   assert.equal(calls[1]!.url, `${GEMINI_BASE}/models?pageSize=1000&pageToken=p2`);
-  assert.equal((calls[0]!.init?.headers as Record<string, string>)["x-goog-api-key"], "AIzaTest");
+  assert.equal((calls[0]!.init!.headers as Record<string, string>)["x-goog-api-key"], "AIzaTest");
   respondWith(() => Response.json({ error: { code: 400, message: "API key not valid" } }, { status: 403 }));
   await assert.rejects(fetchGeminiModels(GEMINI_BASE, { key: "bad", headers: {}, keyHeader: "x-goog-api-key" }), /UPSTREAM_AUTH/);
 });
@@ -1229,7 +1229,7 @@ test("Vertex discovery lists Gemini, embedding, Imagen, and versioned Claude mod
   ]);
   assert.equal(calls[0]!.url, "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=100");
   assert.equal(calls[1]!.url, "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/anthropic/models?pageSize=100");
-  assert.equal((calls[0]!.init?.headers as Record<string, string>).Authorization, "Bearer ya29.token");
+  assert.equal((calls[0]!.init!.headers as Record<string, string>).Authorization, "Bearer ya29.token");
 });
 
 test("express mode keeps listed embedding models and skips Imagen", async () => {
@@ -1280,7 +1280,7 @@ test("Vertex discovery probes only the embedding models the list leaves out and 
   );
   const predict = calls.find((call) => call.url.endsWith("/gemini-embedding-001:predict"))!;
   assert.equal(predict.init?.method, "POST");
-  assert.equal((predict.init?.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
+  assert.equal((predict.init!.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
   assert.deepEqual(JSON.parse(String(predict.init?.body)), { instances: [{ content: "ping" }] });
   const embedContent = calls.find((call) => call.url.endsWith("/gemini-embedding-2:embedContent"))!;
   assert.deepEqual(JSON.parse(String(embedContent.init?.body)), { content: { parts: [{ text: "ping" }] } });
@@ -1329,7 +1329,7 @@ test("express mode falls back to the known Gemini models after a key check", asy
   const models = await fetchVertexModels(EXPRESS_BASE, auth);
   assert.deepEqual(models.map((model) => model.id), VERTEX_EXPRESS_MODELS.map((model) => model.id));
   assert.equal(calls[1]!.url, "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:countTokens");
-  assert.equal((calls[1]!.init?.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
+  assert.equal((calls[1]!.init!.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
   respondWith(() => Response.json({ error: { code: 400, message: "API key not valid" } }, { status: 400 }));
   await assert.rejects(fetchVertexModels(EXPRESS_BASE, auth), /UPSTREAM_AUTH/);
 });

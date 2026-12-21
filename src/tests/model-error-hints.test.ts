@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { test, afterEach } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { allowModel, modelChain } from "@/lib/gateway/access/gate";
 import { withDeployment } from "@/lib/gateway/dispatch/chat";

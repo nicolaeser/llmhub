@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { ZodError, z } from "zod";
 import { withAuditSource } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";

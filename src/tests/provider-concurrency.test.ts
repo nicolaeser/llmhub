@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 import { recordedDb } from "./support/recorded-db";

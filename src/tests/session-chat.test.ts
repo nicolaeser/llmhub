@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { requestTranscript } from "@/lib/gateway/request-logs/log-content";
 import { SessionChatBuilder, type ChatSource } from "@/lib/gateway/request-logs/session-chat";
 import type { TranscriptEntry } from "@/types/logs";

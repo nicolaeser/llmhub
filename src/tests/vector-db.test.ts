@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { blendScore, lexicalEnabled, rankingOptions } from "@/lib/rag/rank";
 import { CircuitBreaker } from "@/lib/rag/vector-db/breaker";
 import { createVectorRuntime, type PoolLike } from "@/lib/rag/vector-db/client";

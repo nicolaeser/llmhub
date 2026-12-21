@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { S3Error } from "@/lib/s3/client";
 import { s3FromParts } from "@/lib/s3/config";
 import { hasPlaceholder, presetEndpoint, S3_PRESETS, s3Preset } from "@/lib/s3/presets";

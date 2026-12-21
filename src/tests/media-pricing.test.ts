@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { capRequestCost, costFilter, estimateCost, estimateMediaCost, requestTokens } from "@/lib/gateway/billing/cost-cap";
 import { holdRequestBudget } from "@/lib/gateway/billing/hold-request";
 import { GateError } from "@/lib/gateway/errors";

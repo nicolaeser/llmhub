@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import sharp from "sharp";
 import db from "@/lib/db/prisma";
@@ -234,7 +234,7 @@ function upload(bytes: Buffer, name: string, type: string): FormData {
   return form;
 }
 
-before(async () => {
+beforeAll(async () => {
   owner = await ownerSession();
   const created = await runAsPrincipal(owner, () =>
     createProvider({ name: uniqueName("upstream"), kind: "openai_compat", baseUrl: UPSTREAM, apiKey: "sk-upstream" }),
@@ -247,7 +247,7 @@ before(async () => {
   });
 });
 
-after(async () => {
+afterAll(async () => {
   held?.release();
   stopLocalCatalogTasks();
   if (userIds.length) {
@@ -474,7 +474,7 @@ test("a message streams the answer in contract order and stores it; a second sen
     const ended = await running.rest();
     const last = ended.at(-1);
     assert.equal(last?.event, "message.end");
-    assert.equal((last?.data as { message: ChatMessage }).message.finish, "stopped");
+    assert.equal((last!.data as { message: ChatMessage }).message.finish, "stopped");
   } finally {
     gate.release();
     held = null;

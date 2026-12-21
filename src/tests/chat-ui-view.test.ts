@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { protectMath, repairStreamingMarkdown, webHref } from "@/app/(app)/chat/_components/markdown-stream";
 import { modelGroups, modelHints, modelSearchText, needsId, sharedLabels } from "@/app/(app)/chat/_components/model-view";
 import {

@@ -27,13 +27,6 @@ const PRODUCTION_DATABASE_NAME = /(^|[-_])(prod|production)([-_]|$)/i;
 
 export const services: ServiceEnv = {};
 
-export function isTestExecution(
-  env: Record<string, string | undefined> = process.env,
-  execArgv: readonly string[] = process.execArgv,
-): boolean {
-  return Boolean(env.NODE_TEST_CONTEXT) || !execArgv.includes("--test");
-}
-
 export function isolateOptionalServices(env: NodeJS.ProcessEnv): void {
   for (const name of SERVICE_ENV) {
     if (name === "DATABASE_URL") continue;

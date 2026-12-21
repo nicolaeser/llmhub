@@ -2,7 +2,7 @@ import "./support/request-scope";
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { prefixPattern } from "@/lib/db/like";
@@ -32,12 +32,12 @@ type Route = (req: Request, ctx: { params: Promise<Record<string, string>> }) =>
 const ISSUER = "https://id.example.test";
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
 });
 
-after(async () => {
+afterAll(async () => {
   await restoreEnterprise();
   await closeDatabase();
 });
@@ -143,7 +143,7 @@ test("first-time enrollment and a required password change run over the challeng
       ip,
     );
     assert.equal(confirmed.status, 200);
-    assert.equal((confirmed.data?.recoveryCodes as string[]).length > 0, true);
+    assert.equal((confirmed.data!.recoveryCodes as string[]).length > 0, true);
     const next = confirmed.data?.next as { step: string; challengeToken: string };
     assert.equal(next.step, "password");
     assert.equal(next.challengeToken, challengeToken);

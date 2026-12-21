@@ -1,7 +1,7 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { templateRoleId } from "@/lib/auth/roles";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -16,12 +16,12 @@ import { setRequestHeaders } from "./support/next-request.mjs";
 
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   await ensureSystemCatalog();
   restoreEnterprise = await preserveSetting("enterprise");
 });
 
-after(async () => {
+afterAll(async () => {
   await restoreEnterprise();
   await closeDatabase();
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { shouldAlert } from "@/lib/alerts/notify";
 import { ERR_ALL_PAUSED, ERR_NOT_ASSIGNED, RouterError } from "@/lib/gateway/core";
 

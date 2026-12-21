@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest } from "next/server";
 import { publicSentryEnv, sentryInitOptions } from "@/lib/sentry/options";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { lastCueEnd, measureSpeech, measureTranscription } from "@/lib/gateway/media/audio-usage";
 import { mediaSpecFor } from "@/lib/gateway/media/media-models";
 import { AUDIO_MODELS } from "@/lib/gateway/media/registry-audio";

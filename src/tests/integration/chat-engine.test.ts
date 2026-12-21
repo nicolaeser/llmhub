@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import sharp from "sharp";
 import db from "@/lib/db/prisma";
 import type { JsonValue, Row } from "@/lib/db/types";
@@ -305,7 +305,7 @@ function selected(input: Partial<ChatSettingsResolved>): ChatSettingsResolved {
   return { system: "", serverIds: [], knowledgeIds: [], imageGeneration: false, reasoning: "off", ...input };
 }
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
   port = (mcp.address() as AddressInfo).port;
   owner = await ownerSession();
@@ -341,7 +341,7 @@ before(async () => {
   await assign(serverIds.media!, { userId: alice.user.id });
 });
 
-after(async () => {
+afterAll(async () => {
   stopLocalCatalogTasks();
   mcp.close();
   const userIds = [alice?.user.id, bob?.user.id, owner?.user.id].filter((id): id is string => Boolean(id));

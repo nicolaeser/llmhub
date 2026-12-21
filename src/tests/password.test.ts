@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { isPasswordPolicyCode, passwordPolicyIssue } from "@/lib/auth/password-policy";
 
 test("passwords need length, a letter, and a number", () => {

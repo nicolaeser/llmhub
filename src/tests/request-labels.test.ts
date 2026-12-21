@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import type { Principal, RequestTrace } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { Deployment } from "@/types/routing";

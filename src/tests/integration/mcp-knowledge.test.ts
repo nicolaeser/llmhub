@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
@@ -205,7 +205,7 @@ async function callTool(secret: string, server: KnowledgeServer, name: string, a
   return { text, isError: result.isError === true, structured: result.structuredContent as JsonMap | undefined };
 }
 
-before(async () => {
+beforeAll(async () => {
   owner = await ownerSession();
   const created = await runAsPrincipal(owner, () =>
     createProvider({ name: uniqueName("upstream"), kind: "openai_compat", baseUrl: UPSTREAM, apiKey: "sk-upstream" }),
@@ -278,7 +278,7 @@ before(async () => {
   ids.hr = hr.server.id;
 });
 
-after(async () => {
+afterAll(async () => {
   stopLocalCatalogTasks();
   for (const id of [ids.docs, ids.hr]) if (id) await runAsPrincipal(owner, () => deleteMcpServer(id)).catch(() => undefined);
   const models = Object.values(aliases);
@@ -368,12 +368,12 @@ test("each knowledge server endpoint lists its own tools in the oldest and newes
 test("each caller only ever sees the knowledge bases of its own company, and expired ones never", async () => {
   const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
   assert.equal(listed.isError, false, listed.text);
-  assert.deepEqual((listed.structured?.knowledge_bases as JsonMap[]).map((base) => [base.id, base.name, base.documents]), [[stores.travel, "Travel policy", 1]]);
+  assert.deepEqual((listed.structured!.knowledge_bases as JsonMap[]).map((base) => [base.id, base.name, base.documents]), [[stores.travel, "Travel policy", 1]]);
   assert.doesNotMatch(listed.text, /Globex|Other project/);
   const hr = await callTool(secrets.a, "hr", "list_knowledge_bases", {});
-  assert.deepEqual((hr.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.hr]);
+  assert.deepEqual((hr.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.hr]);
   const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
-  assert.deepEqual((fromB.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
+  assert.deepEqual((fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
 
   const probing = await callTool(secrets.a, "docs", "search_knowledge", { query: "train", knowledge_base_ids: [stores.globex] });
   assert.equal(probing.isError, true);
@@ -544,7 +544,7 @@ test("the playground searches only knowledge bases of the user's company and str
       .filter((line) => line.startsWith("data: {"))
       .map((line) => JSON.parse(line.slice(6)) as JsonMap)
       .find((chunk) => chunk.object === PLAYGROUND_SOURCES_OBJECT);
-    assert.equal((sources?.results as JsonMap[])[0]?.text, "Train tickets: second class is reimbursed.");
+    assert.equal((sources!.results as JsonMap[])[0]?.text, "Train tickets: second class is reimbursed.");
     assert.match(stream, /second class is reimbursed/);
     assert.equal((await ask([stores.globex])).status, 404);
     await db.orm.public.User.where({ id: user.id }).update({ roleId: bare.id });
@@ -562,9 +562,9 @@ test("the playground searches only knowledge bases of the user's company and str
 test("switching a server to every readable store still stays inside the caller's company", async () => {
   await runAsPrincipal(owner, () => updateKnowledgeMcpServer({ id: ids.docs, name: names.docs, allStores: true, maxResults: 5, allowRead: true }));
   const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
-  assert.deepEqual((listed.structured?.knowledge_bases as JsonMap[]).map((base) => base.id).sort(), [stores.hr, stores.travel].sort());
+  assert.deepEqual((listed.structured!.knowledge_bases as JsonMap[]).map((base) => base.id).sort(), [stores.hr, stores.travel].sort());
   const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
-  assert.deepEqual((fromB.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
+  assert.deepEqual((fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
 });
 
 test("knowledge resources, prompts, and completion stay inside the caller's readable stores", async () => {

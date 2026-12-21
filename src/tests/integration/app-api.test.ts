@@ -1,6 +1,6 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { templateRoleId } from "@/lib/auth/roles";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -43,8 +43,8 @@ import { closeDatabase, uniqueName } from "./support/database";
 import { enrollTotp, givePassword } from "./support/factors";
 import { TestData } from "./support/fixtures";
 
-before(ensureSystemCatalog);
-after(closeDatabase);
+beforeAll(ensureSystemCatalog);
+afterAll(closeDatabase);
 
 test("a company user signs in over the app API, manages own keys, and never reaches another company", async () => {
   const data = new TestData();
@@ -61,7 +61,7 @@ test("a company user signs in over the app API, manages own keys, and never reac
     const session = await call(sessionGet, { token });
     assert.equal(session.status, 200);
     assert.equal(session.data?.companyScoped, true);
-    assert.deepEqual((session.data?.scope as { scope: unknown }).scope, {
+    assert.deepEqual((session.data!.scope as { scope: unknown }).scope, {
       kind: "company",
       id: mine.id,
       alias: mine.alias,
@@ -78,7 +78,7 @@ test("a company user signs in over the app API, manages own keys, and never reac
     assert.equal(key.org_id, mine.id);
 
     const listed = await call(keysGet, { token });
-    const ids = (listed.data?.keys as { token_id: string }[]).map((row) => row.token_id);
+    const ids = (listed.data!.keys as { token_id: string }[]).map((row) => row.token_id);
     assert.ok(ids.includes(key.token_id));
     assert.equal(ids.includes(otherKey.id), false);
 
@@ -368,7 +368,7 @@ test("LLM Hub Connect: share keys stay out of the key list but are readable by i
     });
     const listed = await call(keysGet, { token });
     assert.equal(listed.status, 200);
-    const listedIds = (listed.data?.keys as { token_id: string }[]).map((key) => key.token_id);
+    const listedIds = (listed.data!.keys as { token_id: string }[]).map((key) => key.token_id);
     assert.ok(!listedIds.includes(shareKey.id));
     const detail = await call(keyGet, { token, params: { id: shareKey.id } });
     assert.equal(detail.status, 200);
@@ -404,7 +404,7 @@ test("LLM Hub Connect: share keys stay out of the key list but are readable by i
     const page = await call(connectGet, { token });
     assert.equal(page.status, 200);
     assert.equal(JSON.stringify(page.data).includes(link.id), true);
-    const listedShare = (page.data?.shares as { label: string; budgetUsage: unknown }[]).find((share) => share.label === label);
+    const listedShare = (page.data!.shares as { label: string; budgetUsage: unknown }[]).find((share) => share.label === label);
     assert.equal(listedShare?.budgetUsage, null);
   } finally {
     if (cleanup.providerId) await db.orm.public.ProviderConnection.where({ id: cleanup.providerId }).deleteAndCount();

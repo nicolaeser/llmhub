@@ -4,7 +4,7 @@ import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { canOpen, canSee, homePath, NAV, navItemFor, platformOnlyPath, visibleNav } from "@/app/(app)/_components/nav-data";
 import { WORKSPACE_COOKIE } from "@/lib/auth/workspace-cookie";

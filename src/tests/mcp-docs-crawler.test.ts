@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { docsCrawlLimits, memoryDocsStore, runDocsCrawl } from "@/lib/mcp/docs-crawl";
 import { readApiDocument } from "@/lib/mcp/openapi";

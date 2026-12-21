@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { accountState, partialLimits, recoveryAt } from "@/app/(app)/providers/_components/account-status";
 import { unusedAtReset } from "@/app/(app)/providers/_components/limit-timing";
 import { limitGroups } from "@/lib/gateway/upstreams/limit-groups";

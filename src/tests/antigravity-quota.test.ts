@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { antigravityQuotaBuckets } from "@/lib/gateway/upstreams/antigravity-quota";
 import { limitGroups } from "@/lib/gateway/upstreams/limit-groups";
 import {

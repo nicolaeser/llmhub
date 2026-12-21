@@ -17,7 +17,7 @@ import { recordedDb } from "./support/recorded-db";
 import { rowMatches } from "./support/recorded-where";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { GateError } from "@/lib/gateway/errors";
 import { applyGuardrails, withTrace } from "@/lib/gateway/access/gate";

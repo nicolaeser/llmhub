@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { AuthError } from "@/lib/auth/errors";
@@ -19,7 +19,7 @@ import { documentationAddress, enrollTotp, givePassword, secondFactorFailures, t
 import { sessionOf, TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
 

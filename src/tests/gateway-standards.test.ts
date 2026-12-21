@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { chatUsageFromAnthropic, nativeMessagesBody } from "@/lib/gateway/protocols/anthropic";
 import { embeddingTokenUsage, usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";

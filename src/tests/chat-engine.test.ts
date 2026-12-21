@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import sharp from "sharp";
 import { CHAT_DISPLAY_BYTES, CHAT_ENDPOINT } from "@/lib/chat/constants";
 import { CHAT_ERRORS } from "@/lib/chat/error-codes";

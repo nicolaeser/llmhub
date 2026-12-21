@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { AlertDialog, type useOverlayState } from "@heroui/react";
 import ConfirmDialog from "@/components/console/confirm-dialog";

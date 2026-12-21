@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { parseEnvironment } from "@/lib/env";
 import { getQueueConnectionOptions, jobsEnabled, redisUrl } from "@/lib/jobs/connection";
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptMcpInstances, MCP_INSTANCES_ADOPTED } from "@/lib/bootstrap/mcp-instances";
@@ -19,7 +19,7 @@ import type { AuthenticatedSession } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = [{ name: "list_vms", title: "", description: "list", inputSchema: { type: "object" } }];
 

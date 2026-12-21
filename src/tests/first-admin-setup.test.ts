@@ -3,7 +3,7 @@ import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { digest } from "@/lib/crypto";
@@ -136,7 +136,7 @@ test("boot ensures the catalog and leaves seeding to the development command", a
   assert.match(legacyConfig, /path: "prisma\/migrations"/);
   for (const source of [config, legacyConfig]) assert.doesNotMatch(source, /seed/);
   const scripts = JSON.parse(pkg).scripts;
-  assert.equal(scripts["seed-dev"], "node scripts/seed-dev.mjs");
+  assert.equal(scripts["seed-dev"], "bun scripts/seed-dev.mjs");
   for (const name of ["dev", "build", "start", "db:generate", "db:migrate"]) {
     assert.doesNotMatch(scripts[name], /seed/);
   }

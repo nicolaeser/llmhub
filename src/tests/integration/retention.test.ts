@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { Client } from "pg";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -14,7 +14,7 @@ import type { LoggingSettingsView } from "@/types/settings";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2000-03-01T12:00:00.000Z");

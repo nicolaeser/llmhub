@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
 import { createServer, type AddressInfo, type Server } from "node:net";
-import test, { after, before } from "node:test";
-import {
-  activeOutboundProtocol,
-  applyOutboundProtocol,
-  outboundAgentOptions,
-  watchOutboundProtocol,
-} from "@/lib/http/outbound";
-import { DEFAULT_OUTBOUND_PROTOCOL, outboundProtocol } from "@/lib/http/outbound-protocol";
+import { test, afterAll, beforeAll } from "bun:test";
+import { unguardedFetch } from "@/lib/http/egress";
+import { guardOutboundFetch } from "@/lib/http/outbound";
 import { normalizeEnterprise } from "@/lib/settings/enterprise";
 import { generalSettingsSchema } from "@/schemas/settings";
 
@@ -48,7 +43,7 @@ let server: Server;
 let port = 0;
 let lastOffer: string[] | null = null;
 
-before(async () => {
+beforeAll(async () => {
   server = createServer((socket) => {
     let received = Buffer.alloc(0);
     socket.on("error", () => undefined);
@@ -64,8 +59,7 @@ before(async () => {
   port = (server.address() as AddressInfo).port;
 });
 
-after(async () => {
-  applyOutboundProtocol(DEFAULT_OUTBOUND_PROTOCOL);
+afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -75,70 +69,30 @@ async function offerOfNextFetch(): Promise<string[] | null> {
   return lastOffer;
 }
 
-test("unknown and missing protocol values fall back to HTTP/1.1", () => {
-  assert.equal(DEFAULT_OUTBOUND_PROTOCOL, "http1");
-  assert.equal(outboundProtocol(undefined), "http1");
-  assert.equal(outboundProtocol("h3"), "http1");
-  assert.equal(outboundProtocol("http2"), "http2");
-  assert.equal(normalizeEnterprise({}).outbound_protocol, "http1");
-  assert.equal(normalizeEnterprise({ outbound_protocol: "http2" }).outbound_protocol, "http2");
-  assert.equal(normalizeEnterprise({ outbound_protocol: "spdy" }).outbound_protocol, "http1");
-});
-
-test("general settings accept a missing protocol and reject an unknown one", () => {
+test("a protocol choice stored by an earlier release loads and is ignored", () => {
+  for (const stale of ["http2", "http1", "h3", null, 42]) {
+    const enterprise = normalizeEnterprise({ outbound_protocol: stale, update_check: false });
+    assert.equal("outbound_protocol" in enterprise, false, String(stale));
+    assert.equal(enterprise.update_check, false);
+  }
   const switches = { registration_enabled: false, update_check: true };
-  assert.equal(generalSettingsSchema.safeParse(switches).success, true);
-  assert.equal(generalSettingsSchema.safeParse({ ...switches, outbound_protocol: "http2" }).success, true);
-  assert.equal(generalSettingsSchema.safeParse({ ...switches, outbound_protocol: "h3" }).success, false);
-});
-
-test("only the HTTP/2 choice lets the agent negotiate HTTP/2", () => {
-  assert.equal(outboundAgentOptions("http1").allowH2, false);
-  assert.equal(outboundAgentOptions("http2").allowH2, true);
-  assert.equal(typeof outboundAgentOptions("http1").connect, "function");
-});
-
-test("the global fetch offers HTTP/2 only while the HTTP/2 choice is applied", async () => {
-  applyOutboundProtocol("http1");
-  assert.equal(activeOutboundProtocol(), "http1");
-  assert.deepEqual(await offerOfNextFetch(), ["http/1.1"]);
-
-  assert.equal(applyOutboundProtocol("http2"), true);
-  assert.equal(activeOutboundProtocol(), "http2");
-  const offered = await offerOfNextFetch();
-  assert.ok(offered?.includes("h2"), `expected h2 in ${JSON.stringify(offered)}`);
-
-  assert.equal(applyOutboundProtocol("http2"), false);
-  assert.equal(applyOutboundProtocol("http1"), true);
-  assert.deepEqual(await offerOfNextFetch(), ["http/1.1"]);
-});
-
-test("the watcher follows the stored setting and keeps the last choice when a read fails", async () => {
-  let stored: unknown = "http2";
-  let failing = false;
-  const stop = await watchOutboundProtocol(async () => {
-    if (failing) throw new Error("settings unavailable");
-    return stored;
-  }, 10);
-  try {
-    assert.equal(activeOutboundProtocol(), "http2");
-    stored = "http1";
-    await waitFor(() => activeOutboundProtocol() === "http1");
-    failing = true;
-    stored = "http2";
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    assert.equal(activeOutboundProtocol(), "http1");
-    failing = false;
-    await waitFor(() => activeOutboundProtocol() === "http2");
-  } finally {
-    stop();
+  for (const stale of ["http2", "h3"]) {
+    const parsed = generalSettingsSchema.safeParse({ ...switches, outbound_protocol: stale });
+    assert.equal(parsed.success, true, stale);
+    assert.deepEqual(parsed.data, switches);
   }
 });
 
-async function waitFor(done: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2_000;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error("condition not reached in time");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+test("the global fetch stays behind one connect-time egress guard", () => {
+  guardOutboundFetch();
+  const guarded = globalThis.fetch;
+  assert.notEqual(unguardedFetch(), guarded);
+  guardOutboundFetch();
+  assert.equal(globalThis.fetch, guarded);
+});
+
+test("every server-side fetch offers only HTTP/1.1", async () => {
+  guardOutboundFetch();
+  assert.deepEqual(await offerOfNextFetch(), ["http/1.1"]);
+  assert.deepEqual(await offerOfNextFetch(), ["http/1.1"]);
+});

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SyncError, createSyncHttp } from "@/lib/rag/sync/http";
 import { blocksMarkdown, confluenceHtml } from "@/lib/rag/sync/markup";
 import { confluenceConnector } from "@/lib/rag/sync/providers/confluence";

@@ -1,7 +1,7 @@
 import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { digest, seal } from "@/lib/crypto";
 import { prepareBody, requestHeaders, upstreamHeaders } from "@/lib/gateway/dispatch/upstream";
 import { anthropicPassthroughHeaders } from "@/lib/gateway/protocols/messages";

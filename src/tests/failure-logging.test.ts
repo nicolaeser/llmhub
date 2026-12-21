@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { Principal } from "@/types/gateway";
 import { recordedDb } from "./support/recorded-db";
 import db from "@/lib/db/prisma";

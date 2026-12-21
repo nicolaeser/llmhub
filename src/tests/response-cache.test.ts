@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { responseCacheColumns } from "@/lib/gateway/billing/billing";
 import {
   cacheBackend,

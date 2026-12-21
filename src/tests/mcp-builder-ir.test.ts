@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { readBatchAnswer } from "@/lib/mcp/builder-agent";
 import { DRAFT_RESPONSE_FORMAT, compileOperation, isOperationEntry, operationDocument } from "@/lib/mcp/builder-ir";
 import { blocking, hasBlocker, issueScore, lintTool } from "@/lib/mcp/builder-lint";

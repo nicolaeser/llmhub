@@ -3,7 +3,7 @@ import dns from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { syncBuiltinESMExports } from "node:module";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptJevSource, JEV_SOURCE_ADOPTED } from "@/lib/bootstrap/jev-source";
@@ -50,7 +50,7 @@ let origin = "";
 let closedOrigin = "";
 const realLookup = dns.lookup;
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
   const spare = createServer();
@@ -68,7 +68,7 @@ before(async () => {
   syncBuiltinESMExports();
 });
 
-after(async () => {
+afterAll(async () => {
   dns.lookup = realLookup;
   syncBuiltinESMExports();
   await new Promise<void>((resolve) => stub.close(() => resolve()));

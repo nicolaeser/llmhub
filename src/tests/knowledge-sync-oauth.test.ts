@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { constants, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
 import { pkceChallenge } from "@/lib/crypto";
 import { SyncError, createSyncHttp } from "@/lib/rag/sync/http";
 import { certificateThumbprint, clientAssertion, normalizeRsaKey, parseServiceAccount, storedServiceAccount, thumbprintHeader } from "@/lib/rag/sync/jwt";

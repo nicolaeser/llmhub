@@ -2,7 +2,7 @@ import { recordedDb, type DbCall, type DbStep } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { newTotpSecret, sealTotpSecret } from "@/lib/auth/totp";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";

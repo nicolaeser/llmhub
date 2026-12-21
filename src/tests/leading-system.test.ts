@@ -1,6 +1,6 @@
 import { UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { prepareBody } from "@/lib/gateway/dispatch/upstream";
 import { withSingleLeadingSystem } from "@/lib/gateway/protocols/leading-system";
 import type { JsonMap } from "@/types/gateway";

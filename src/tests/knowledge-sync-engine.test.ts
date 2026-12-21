@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { parseCursor, runConnector, type SyncFilters } from "@/lib/rag/sync/engine";
 import { SyncError } from "@/lib/rag/sync/http";
 import type { JsonValue } from "@/lib/db/types";

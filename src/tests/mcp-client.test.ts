@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   MCP_MAX_TOOL_RESULT_CHARS,
   MCP_PROTOCOL_VERSION,

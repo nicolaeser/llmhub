@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { escapeHtml, renderMailHtml, safeMailHref } from "@/lib/mail/html";
 import type { MailHtmlInput } from "@/types/mail";
 

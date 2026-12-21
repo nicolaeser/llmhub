@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
@@ -13,7 +13,7 @@ import type { JsonMap } from "@/types/gateway";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const UPSTREAM = "https://media-pricing-upstream.test/v1";
 
@@ -97,8 +97,8 @@ test("a media request is priced, logged, rolled up, and charged; operator prices
     await generate(secret, alias, 1);
     const operatorLog = await latestLog(alias);
     assert.equal(money(operatorLog?.cost ?? "0"), 0.25);
-    assert.equal((operatorLog?.media as JsonMap).source, "operator");
-    assert.equal((operatorLog?.media as JsonMap).purchase, 0.04);
+    assert.equal((operatorLog!.media as JsonMap).source, "operator");
+    assert.equal((operatorLog!.media as JsonMap).purchase, 0.04);
 
     await runAsPrincipal(owner, () =>
       updateModelGroup({ alias, newAlias: renamed, keepOldName: false, strategy: "least_inflight", numRetries: 0, overflowGroup: "", fallbackGroups: [] }),

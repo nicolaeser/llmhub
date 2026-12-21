@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import { test, afterEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -69,14 +69,14 @@ test("a new provider stores the chosen handling of new models and rejects unknow
 
   const made = await runAsPrincipal(session, () => createProvider({ ...body, newModels: "disabled" }));
   const [create] = recordedDb.called("ProviderConnection", "create");
-  assert.equal((create?.data as { newModels: string }).newModels, "disabled");
+  assert.equal((create!.data as { newModels: string }).newModels, "disabled");
   assert.equal(made.provider.newModels, "disabled");
   assert.ok(catalogTimers().has(`catalog-provider-${made.provider.id}`));
 
   remember();
   await runAsPrincipal(session, () => createProvider(body));
   const [fallback] = recordedDb.called("ProviderConnection", "create");
-  assert.equal((fallback?.data as { newModels: string }).newModels, "auto");
+  assert.equal((fallback!.data as { newModels: string }).newModels, "auto");
 
   remember();
   await assert.rejects(

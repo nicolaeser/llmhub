@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { serializeQueries, type QueryRunner } from "@/lib/db/sequential-client";
 
 type Callback = (error: unknown, result?: unknown) => void;

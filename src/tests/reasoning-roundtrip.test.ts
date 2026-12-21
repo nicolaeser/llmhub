@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { chatToAnthropic, nativeMessagesBody, withCacheBreakpoints } from "@/lib/gateway/protocols/anthropic";
 import { pipeChatStream } from "@/lib/gateway/protocols/chat-stream";
 import {

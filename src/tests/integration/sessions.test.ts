@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { test, afterAll, beforeEach } from "bun:test";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
@@ -24,7 +24,7 @@ import { closeDatabase, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 beforeEach(() => setRequestHeaders({}));
 
 const DAY_MS = 86_400_000;

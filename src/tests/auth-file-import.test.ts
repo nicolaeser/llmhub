@@ -3,7 +3,7 @@ import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import { holdAntigravityVersion } from "./support/antigravity-version";

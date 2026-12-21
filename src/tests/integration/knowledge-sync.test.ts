@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions, PERMISSIONS } from "@/lib/auth/permissions";
@@ -105,7 +105,7 @@ let owner: AuthenticatedSession;
 let adminA: AuthenticatedSession;
 let adminB: AuthenticatedSession;
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   dav.port = (server.address() as AddressInfo).port;
   orgA = (await db.orm.public.Organization.create({ alias: uniqueName("org-a") })).id;
@@ -118,7 +118,7 @@ before(async () => {
   assert.ok(permissions.includes(PERMISSIONS.KNOWLEDGE_MANAGE));
 });
 
-after(async () => {
+afterAll(async () => {
   server.close();
   await closeDatabase();
 });

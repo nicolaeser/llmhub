@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { boundedHistory, createAgent } from "../../scripts/updater/agent.mjs";
 import { updaterReportSchema, UPDATER_BODY_LIMIT } from "@/schemas/updater";
 import { updaterView } from "@/lib/updates/updater-view";

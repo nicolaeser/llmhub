@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { NextRequest } from "next/server";
 import { COMPANY_PERMISSIONS, effectivePermissions, roleTemplates } from "@/lib/auth/permissions";
 import {

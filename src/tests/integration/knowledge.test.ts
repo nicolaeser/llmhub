@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before, test } from "node:test";
+import { test, afterAll, afterEach, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
@@ -73,7 +73,7 @@ function holdNextEmbedding(): Hold {
   return { release, reached: reachedPromise, passed: passedPromise };
 }
 
-before(() => {
+beforeAll(() => {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url === `${UPSTREAM}/embeddings`) {
@@ -101,7 +101,7 @@ afterEach(() => {
   forgetKnowledgeAccess();
 });
 
-after(async () => {
+afterAll(async () => {
   globalThis.fetch = realFetch;
   await closeDatabase();
 });

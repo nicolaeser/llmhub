@@ -1,7 +1,7 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, type UpstreamCall } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
 import type { JsonMap } from "@/types/gateway";
 
@@ -71,10 +71,10 @@ test("an image generation is booked at the reference per-image rate everywhere r
     cost: 0.08,
   });
   const [spend] = recordedDb.called("SpendEvent", "create");
-  assert.equal((spend?.data as JsonMap).cost, "0.08");
+  assert.equal((spend!.data as JsonMap).cost, "0.08");
   const [daily] = recordedDb.called("UsageDaily", "add");
-  assert.equal((daily?.data as JsonMap).cost, 0.08);
-  assert.equal((daily?.data as JsonMap).purchaseCost, 0.08);
+  assert.equal((daily!.data as JsonMap).cost, 0.08);
+  assert.equal((daily!.data as JsonMap).purchaseCost, 0.08);
   assert.deepEqual(spendOf("VirtualKey"), [0.08]);
   assert.equal(gateway.upstream[0]?.body?.model, "imagen-4.0-generate-001");
 });
@@ -95,7 +95,7 @@ test("an operator price replaces the reference rate and markup applies on top", 
   assert.equal(Math.round(Number(media.cost) * 1e9) / 1e9, 0.055);
   assert.equal(Number(log?.cost), media.cost);
   const [daily] = recordedDb.called("UsageDaily", "add");
-  assert.equal((daily?.data as JsonMap).purchaseCost, 0.04);
+  assert.equal((daily!.data as JsonMap).purchaseCost, 0.04);
 });
 
 test("a token-priced image model books the reported tokens in the token columns and at token rates", async () => {

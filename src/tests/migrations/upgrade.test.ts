@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -30,7 +30,7 @@ const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
 type Database = { name: string; url: string; schema: string };
 
-async function harness(t: test.TestContext) {
+async function harness() {
   const base = assertDisposableDatabaseUrl(process.env, "migration tests");
   const admin = new pg.Client({ connectionString: base.toString() });
   await admin.connect();
@@ -39,7 +39,7 @@ async function harness(t: test.TestContext) {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "llmhub-migration-"));
   const reader = `${prefix}_reader`;
   await admin.query(`CREATE ROLE ${identifier(reader)}`);
-  t.after(async () => {
+  onTestFinished(async () => {
     for (const name of databases) await admin.query(`DROP DATABASE ${identifier(name)} WITH (FORCE)`);
     await admin.query(`DROP ROLE ${identifier(reader)}`);
     await admin.end();
@@ -183,10 +183,26 @@ async function assertCurrent(h: Harness, database: Database) {
   await assertSigned(h, database);
 }
 
-test("every published migration prefix upgrades without changing operators, credentials, settings, usage, or content", { timeout, concurrency: 3 }, async (t) => {
-  const h = await harness(t);
+function concurrencyLimit(limit: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (task: () => Promise<void>) => {
+    while (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    active++;
+    try {
+      await task();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  };
+}
+
+test("every published migration prefix upgrades without changing operators, credentials, settings, usage, or content", { timeout }, async () => {
+  const h = await harness();
   const source = await h.create();
   const prefix = await h.config([], "prefix");
+  const upgradeSlot = concurrencyLimit(3);
   const pending: Promise<void>[] = [];
   for (const name of legacy) {
     await cp(path.join(migrations, name), path.join(prefix.migrationPath, name), { recursive: true });
@@ -196,7 +212,7 @@ test("every published migration prefix upgrades without changing operators, cred
     if (name === "20261111120000_request_content_partitions") await partitionFixture(h, source);
     const before = await snapshot(h, source);
     const upgraded = await h.create(source);
-    pending.push(t.test(name, async () => {
+    pending.push(upgradeSlot(async () => {
       try {
         await h.boot(upgraded);
         await assertCurrent(h, upgraded);
@@ -211,12 +227,15 @@ test("every published migration prefix upgrades without changing operators, cred
         await h.query(upgraded, `INSERT INTO "RequestLogContent" ("logId", "request", "createdAt")
           VALUES ('upgrade-old-log', '{"oldClient":true}', '2101-01-01')`);
         assert.equal((await h.query(upgraded, `SELECT "sizeBytes" FROM "RequestLogContent" WHERE "createdAt" = '2101-01-01'`)).rows[0].sizeBytes, null);
+      } catch (error) {
+        throw new Error(`${name} did not upgrade cleanly`, { cause: error });
       } finally {
         await h.drop(upgraded);
       }
     }));
   }
-  await Promise.all(pending);
+  const failures = (await Promise.allSettled(pending)).flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []));
+  if (failures.length) throw new AggregateError(failures, failures.map((failure) => failure.message).join("; "));
 });
 
 async function signatures(h: Harness, database: Database) {
@@ -243,8 +262,8 @@ async function catalog(h: Harness, database: Database) {
   }));
 }
 
-test("fresh databases migrate concurrently from the Prisma 8 baseline and repeated starts change nothing", { timeout }, async (t) => {
-  const h = await harness(t);
+test("fresh databases migrate concurrently from the Prisma 8 baseline and repeated starts change nothing", { timeout }, async () => {
+  const h = await harness();
   const database = await h.create();
   await Promise.all([h.boot(database), h.boot(database)]);
   await assertSigned(h, database);
@@ -261,8 +280,8 @@ test("fresh databases migrate concurrently from the Prisma 8 baseline and repeat
   }
 });
 
-test("an upgraded Prisma 7 database matches a fresh Prisma 8 database and repeated starts change nothing", { timeout }, async (t) => {
-  const h = await harness(t);
+test("an upgraded Prisma 7 database matches a fresh Prisma 8 database and repeated starts change nothing", { timeout }, async () => {
+  const h = await harness();
   const upgraded = await h.create();
   await h.prisma(upgraded, ["migrate", "deploy"]);
   await coreFixture(h, upgraded);
@@ -280,8 +299,8 @@ test("an upgraded Prisma 7 database matches a fresh Prisma 8 database and repeat
   assert.deepEqual(await catalog(h, upgraded), await catalog(h, fresh));
 });
 
-test("a non-public schema is refused before anything is created", { timeout }, async (t) => {
-  const h = await harness(t);
+test("a non-public schema is refused before anything is created", { timeout }, async () => {
+  const h = await harness();
   const database = await h.create(undefined, "hub");
   await assert.rejects(h.boot(database), (error: unknown) => {
     assert.match(String((error as { stderr?: string }).stderr), /public schema/);
@@ -292,8 +311,8 @@ test("a non-public schema is refused before anything is created", { timeout }, a
   assert.equal(tables.rows[0].n, 0);
 });
 
-test("a failed compatibility copy rolls back all data and requires explicit Prisma recovery", { timeout }, async (t) => {
-  const h = await harness(t);
+test("a failed compatibility copy rolls back all data and requires explicit Prisma recovery", { timeout }, async () => {
+  const h = await harness();
   const database = await h.create();
   const old = await h.config(legacy, "old");
   await h.prisma(database, ["migrate", "deploy"], old.file);
@@ -324,8 +343,8 @@ test("a failed compatibility copy rolls back all data and requires explicit Pris
     FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].owner, h.reader);
 });
 
-test("normal concurrent boots recover an interrupted published migration and preserve all data", { timeout }, async (t) => {
-  const h = await harness(t);
+test("normal concurrent boots recover an interrupted published migration and preserve all data", { timeout }, async () => {
+  const h = await harness();
   const old = await h.config(legacy, "before-interruption");
   for (const schema of ["public"]) {
     const database = await h.create(undefined, schema);
@@ -386,8 +405,8 @@ test("normal concurrent boots recover an interrupted published migration and pre
   }
 });
 
-test("an unbaselined existing database is refused without altering its data", { timeout }, async (t) => {
-  const h = await harness(t);
+test("an unbaselined existing database is refused without altering its data", { timeout }, async () => {
+  const h = await harness();
   const database = await h.create();
   await h.query(database, `CREATE TABLE "preserved" (value text); INSERT INTO "preserved" VALUES ('keep');`);
   await assert.rejects(h.boot(database), (error: unknown) => {
@@ -397,8 +416,8 @@ test("an unbaselined existing database is refused without altering its data", { 
   assert.deepEqual((await h.query(database, `SELECT * FROM "preserved"`)).rows, [{ value: "keep" }]);
 });
 
-test("compatibility recovery refuses a partially applied regular migration", { timeout }, async (t) => {
-  const h = await harness(t);
+test("compatibility recovery refuses a partially applied regular migration", { timeout }, async () => {
+  const h = await harness();
   const database = await h.create();
   const broken = await h.config([...legacy, COMPATIBILITY_MIGRATION, CONTENT_SIZE_MIGRATION], "regular-failure");
   const file = path.join(broken.migrationPath, CONTENT_SIZE_MIGRATION, "migration.sql");
@@ -444,11 +463,11 @@ async function appliedMigrations(h: Harness, database: Database) {
     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`)).rows.map((row) => row.migration_name);
 }
 
-test("dropping the legacy MCP access model keeps converted rules and refuses unconverted ones without changes", { timeout }, async (t) => {
+test("dropping the legacy MCP access model keeps converted rules and refuses unconverted ones without changes", { timeout }, async () => {
   const folders = await migrationFolders();
   assert.ok(folders.includes(RELEASED_HEAD_MIGRATION) && folders.includes(MCP_LEGACY_DROP_MIGRATION));
   assert.ok(MCP_LEGACY_DROP_MIGRATION > RELEASED_HEAD_MIGRATION);
-  const h = await harness(t);
+  const h = await harness();
   const released = await h.config(folders.filter((name) => name <= RELEASED_HEAD_MIGRATION), "mcp-released");
   const beforeLevels = await h.config(folders.filter((name) => name < MCP_LEVELS_MIGRATION), "mcp-before-levels");
 

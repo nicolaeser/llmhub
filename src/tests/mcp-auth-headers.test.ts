@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { headerEntries } from "@/lib/mcp/auth";
 import { renderHostedRequest } from "@/lib/mcp/hosted";
 import { importOpenApi } from "@/lib/mcp/openapi";

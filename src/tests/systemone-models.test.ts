@@ -1,7 +1,7 @@
 import { API_KEY, gateway, groupRow, MODEL, resetGateway, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { GET } from "@/app/api/v1/models/route";
 import { loadGroup } from "@/lib/gateway/routing/runtime";
 import { fetchProviderModels } from "@/lib/gateway/upstreams/discovery";

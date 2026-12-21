@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach, onTestFinished } from "bun:test";
 import { recordedDb, type DbCall, type DbHandler } from "./support/recorded-db";
 import { applyIncrement, matchesCondition, matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot } from "./support/limit-snapshot-fake";
@@ -1084,13 +1084,13 @@ async function claudePool(): Promise<{ group: ResolvedModelGroup; mapped: PoolDe
   return { group, mapped };
 }
 
-test("routing skips subscription accounts at a limit and follows the quota strategies", async (t) => {
+test("routing skips subscription accounts at a limit and follows the quota strategies", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group, mapped } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const pickFor = async (strategy: string) => {
     const acquired = await acquireGroup({ ...group, strategy }, undefined, undefined, "");
     acquired.release();
@@ -1143,14 +1143,14 @@ test("a per provider account policy decides between accounts of that provider be
   forgetAccountPolicies();
 });
 
-test("restricted accounts only serve the keys, people, projects, departments, and companies assigned to them", async (t) => {
+test("restricted accounts only serve the keys, people, projects, departments, and companies assigned to them", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { ERR_NOT_ASSIGNED } = await import("@/lib/gateway/core");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group, mapped } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const none = { orgId: null, teamId: null, projectId: null, memberId: null, keyId: null };
   const caller = {
     orgId: "org-1",
@@ -1189,14 +1189,14 @@ test("restricted accounts only serve the keys, people, projects, departments, an
   assert.equal(await pickFor(caller), "dep-q2");
 });
 
-test("a key limited to chosen subscription accounts only routes to those accounts", async (t) => {
+test("a key limited to chosen subscription accounts only routes to those accounts", async () => {
   const { acquireGroup } = await import("@/lib/gateway/routing/runtime");
   const { ERR_NOT_ASSIGNED } = await import("@/lib/gateway/core");
   const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
   const { group } = await claudePool();
   policyRows.push({ kind: "claude", strategy: "inherit" });
   forgetAccountPolicies();
-  t.after(forgetAccountPolicies);
+  onTestFinished(forgetAccountPolicies);
   const caller = { orgId: "org-1", teamId: "", projectId: "", memberId: "", keyId: "key-1", accountIds: [] as string[] };
   const pickFor = async (accountIds: string[]) => {
     const acquired = await acquireGroup(group, undefined, undefined, "priority", undefined, { ...caller, accountIds });

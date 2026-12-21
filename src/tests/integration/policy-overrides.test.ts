@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions } from "@/lib/auth/permissions";
@@ -16,7 +16,7 @@ import type { GuardrailRule, PiiPolicy, PolicyLayer, PolicyScope } from "@/types
 import { closeDatabase } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const BLOCK_EMAIL: PiiPolicy = {
   enabled: true,

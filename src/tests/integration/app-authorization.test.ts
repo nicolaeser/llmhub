@@ -1,7 +1,7 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
@@ -43,7 +43,7 @@ let restoreEnterprise: () => Promise<void>;
 let providerId = "";
 let providerSlug = "";
 
-before(async () => {
+beforeAll(async () => {
   await provider.start();
   await operators.user();
   restoreEnterprise = await preserveSetting("enterprise");
@@ -60,7 +60,7 @@ before(async () => {
   resetOidcCache();
 });
 
-after(async () => {
+afterAll(async () => {
   await db.orm.public.Session.where((session) => session.sso.some((sso) => sso.providerId.eq(providerId))).deleteAndCount();
   if (providerId) await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await restoreEnterprise();
@@ -235,8 +235,8 @@ test("browser hand-off: the code works once with its verifier, and a web session
 
     const issued = await exchange(secondCode, second.verifier);
     assert.equal(issued.status, 200);
-    const token = (issued.data?.session as { token: string; factor: string }).token;
-    assert.equal((issued.data?.session as { factor: string }).factor, "TOTP");
+    const token = (issued.data!.session as { token: string; factor: string }).token;
+    assert.equal((issued.data!.session as { factor: string }).factor, "TOTP");
     const session = await call(sessionRoute, { token });
     assert.equal(session.status, 200);
     const replay = await exchange(secondCode, second.verifier);
@@ -496,7 +496,7 @@ test("multi-provider SSO: instance lists login providers, discover resolves doma
   try {
     const meta = await call(instanceRoute, {});
     assert.equal(meta.status, 200);
-    const sso = (meta.data?.signIn as { sso: { providers: { slug: string; name: string }[]; discovery: boolean } }).sso;
+    const sso = (meta.data!.signIn as { sso: { providers: { slug: string; name: string }[]; discovery: boolean } }).sso;
     assert.equal(sso.discovery, true);
     assert.ok(sso.providers.some((entry) => entry.slug === providerSlug));
     assert.equal(sso.providers.some((entry) => entry.slug === secondSlug), false);

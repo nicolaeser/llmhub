@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { allowUnpaused } from "@/lib/gateway/access/gate";
 import { sessionPrincipal } from "@/lib/gateway/access/principal";

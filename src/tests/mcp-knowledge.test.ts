@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { ResponsesStreamEncoder } from "@/lib/gateway/protocols/responses-stream";
 import { answerMcp, type McpEndpointTools } from "@/lib/mcp/endpoint";
 import { carriesStructuredContent } from "@/lib/mcp/hub";
@@ -103,7 +103,7 @@ test("search output is citation friendly, structured, and capped", () => {
   const short = searchOutput([passage(0, "Trains are second class.")], ["trains"]);
   assert.equal(short.isError, false);
   assert.match(short.text, /<result index="1" knowledge_base="Docs" knowledge_base_id="vs_a" document_id="file_0" title="Doc 0" source="https:\/\/docs.example\/a" score="0.500">/);
-  assert.deepEqual((short.structured?.results as JsonMap[])[0]!.source_url, "https://docs.example/a");
+  assert.deepEqual((short.structured!.results as JsonMap[])[0]!.source_url, "https://docs.example/a");
 
   const big = "x".repeat(MAX_PASSAGE_CHARS);
   const many = searchOutput(
@@ -111,7 +111,7 @@ test("search output is citation friendly, structured, and capped", () => {
     ["q"],
   );
   assert.ok(many.text.length <= MAX_KNOWLEDGE_OUTPUT_CHARS + 500, String(many.text.length));
-  const kept = (many.structured?.results as JsonMap[]).length;
+  const kept = (many.structured!.results as JsonMap[]).length;
   assert.ok(kept < 10 && kept > 0);
   assert.match(many.text, new RegExp(`${10 - kept} more passages were left out`));
   assert.equal(searchOutput([], ["q"]).text, "No matching passages were found in the knowledge bases.");

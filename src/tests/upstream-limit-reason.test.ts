@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 
 const GOOGLE_MESSAGE = "You exceeded your current quota, please check your plan and billing details.";

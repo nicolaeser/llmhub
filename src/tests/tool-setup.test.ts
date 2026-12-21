@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildToolConfigs } from "@/lib/tool-setup/configs";
 import { SETUP_TOOLS, type SetupPlan } from "@/lib/tool-setup/manifest";
 import { renderSetupScript } from "@/lib/tool-setup/scripts";

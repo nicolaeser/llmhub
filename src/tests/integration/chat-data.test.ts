@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import { cookies } from "next/headers";
 import sharp from "sharp";
@@ -128,7 +128,7 @@ async function messageRow(conversationId: string, seq: number, role: "user" | "a
   });
 }
 
-before(async () => {
+beforeAll(async () => {
   owner = await ownerSession();
   const created = await runAsPrincipal(owner, () =>
     createProvider({ name: uniqueName("upstream"), kind: "openai_compat", baseUrl: "http://upstream.chat-data.test/v1", apiKey: "sk-upstream" }),
@@ -141,7 +141,7 @@ before(async () => {
   });
 });
 
-after(async () => {
+afterAll(async () => {
   stopLocalCatalogTasks();
   if (userIds.length) {
     await db.orm.public.ChatConversation.where((row) => row.userId.in(userIds)).deleteAndCount();

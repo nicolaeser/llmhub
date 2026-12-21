@@ -3,7 +3,8 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test from "node:test";
+import { test } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { signingSecret } from "@/lib/crypto";
 import { PII_CATALOG, redactPii } from "@/lib/gateway/safety/pii";
 import { MCP_LEGACY_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION, McpClient } from "@/lib/mcp/client";
@@ -614,8 +615,8 @@ function answerText(path: string, json: JsonMap): string {
   return String(json.output_text);
 }
 
-test("the gateway MCP loop hands the model working media links under PII masking and blocking", async (t) => {
-  t.mock.method(Date, "now", cardLikeExpiryMoment);
+test("the gateway MCP loop hands the model working media links under PII masking and blocking", async () => {
+  spyDuringTest(Date, "now").mockImplementation(cardLikeExpiryMoment);
   const cases: [string, JsonMap, string][] = [
     ["/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "Draw a fox" }] }, "mask"],
     ["/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "Draw a fox" }] }, "block"],

@@ -62,7 +62,7 @@ export async function appSignIn(email: string, password: string, secret: string)
     },
   });
   assert.equal(done.status, 200);
-  return (done.data?.session as { token: string }).token;
+  return (done.data!.session as { token: string }).token;
 }
 
 export async function signedInWithRole(data: TestData, permissions: readonly Permission[], roleIds: string[]) {

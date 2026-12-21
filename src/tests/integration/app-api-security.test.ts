@@ -1,6 +1,6 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -16,8 +16,8 @@ import { appCall as call, signedInWithRole } from "./support/app-api";
 import { closeDatabase, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
 
-before(ensureSystemCatalog);
-after(closeDatabase);
+beforeAll(ensureSystemCatalog);
+afterAll(closeDatabase);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 

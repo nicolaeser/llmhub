@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildHostedRequest, callHosted, cleanToolName, mergeTools, readDraft, readPick, withoutSecrets } from "@/lib/mcp/hosted";
 import { McpError } from "@/lib/mcp/errors";
 import type { HostedTool, McpFetch } from "@/types/mcp";

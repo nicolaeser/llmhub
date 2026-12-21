@@ -1,6 +1,6 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { gateResponse } from "@/lib/gateway/access/gate";
 import { upstreamError } from "@/lib/gateway/dispatch/upstream";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { createTranslator, type Messages } from "next-intl";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";

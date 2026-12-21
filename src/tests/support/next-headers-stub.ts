@@ -1,14 +1,7 @@
-import { registerHooks } from "node:module";
+import { mock } from "bun:test";
 
 const jar = new Map<string, string>();
 let requestHeaders = new Headers();
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "next/headers") return { url: import.meta.url, shortCircuit: true };
-    return nextResolve(specifier, context);
-  },
-});
 
 export function setRequest(init: { cookies?: Record<string, string>; headers?: HeadersInit } = {}): void {
   requestHeaders = new Headers(init.headers);
@@ -34,3 +27,5 @@ export async function cookies() {
     },
   };
 }
+
+mock.module("next/headers", () => ({ headers, cookies }));

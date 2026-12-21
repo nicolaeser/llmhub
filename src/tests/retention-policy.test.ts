@@ -1,7 +1,7 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { retentionCutoff, shorterRetention } from "@/worker/retention";
 import { RETENTION_LEASE, runRetention } from "@/worker/retention-sweep";
 import type { RetentionStep, RetentionTable, RetentionTask } from "@/types/jobs";

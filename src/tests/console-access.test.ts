@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { hasUserActions, userActions, usersWithAccessTo } from "@/app/(app)/users/_components/user-actions";
 import {
   ACCESS_CHECK_GAP_MS,

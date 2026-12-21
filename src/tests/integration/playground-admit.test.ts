@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { POST } from "@/app/internal-api/playground/chat/route";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
@@ -9,7 +9,7 @@ import { incrementRateWindow } from "@/lib/rate-limit/shared";
 import { closeDatabase, createUser, uniqueName } from "./support/database";
 import { cookies, setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 async function loggedRequests(userId: string): Promise<number> {
   return (await db.orm.public.RequestLog.where({ userId }).aggregate((aggregate) => ({ logs: aggregate.count() }))).logs;

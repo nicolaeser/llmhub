@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";

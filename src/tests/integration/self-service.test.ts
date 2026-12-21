@@ -1,7 +1,8 @@
 import "./support/request-scope";
 import "./support/mail-env";
 import assert from "node:assert/strict";
-import { after, before, beforeEach, test } from "node:test";
+import { test, afterAll, beforeAll, beforeEach } from "bun:test";
+import { spyDuringTest } from "../support/test-spies";
 import { NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
@@ -24,12 +25,12 @@ import { withDeferredWork } from "./support/request-scope";
 const ORIGIN = new URL(env.NEXT_PUBLIC_APP_URL).origin;
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
 });
 
-after(async () => {
+afterAll(async () => {
   await restoreEnterprise();
   await closeDatabase();
 });
@@ -127,7 +128,7 @@ test("a client may register twenty times per hour", async () => {
   }
 });
 
-test("password reset answers the same for every address and mails from a deferred task", async (t) => {
+test("password reset answers the same for every address and mails from a deferred task", async () => {
   const data = new TestData();
   const ip = documentationAddress();
   const unknown = `${uniqueName("nobody")}@example.test`;
@@ -149,10 +150,11 @@ test("password reset answers the same for every address and mails from a deferre
     );
 
     const lines: string[] = [];
-    t.mock.method(console, "log", (line: string) => lines.push(line));
-    t.mock.method(console, "error", (line: string) => lines.push(line));
+    const logs = spyDuringTest(console, "log").mockImplementation((line: string) => lines.push(line));
+    const errors = spyDuringTest(console, "error").mockImplementation((line: string) => lines.push(line));
     for (const task of [...known.deferred, ...missing.deferred]) await task();
-    t.mock.restoreAll();
+    logs.mockRestore();
+    errors.mockRestore();
 
     const tokens = await db.orm.public.PasswordResetToken.where({ userId: user.id }).all();
     assert.equal(tokens.length, 1);

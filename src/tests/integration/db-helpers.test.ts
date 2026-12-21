@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { isForeignKeyViolation, isNoRows, isSerializationFailure, isUniqueViolation, violatedConstraint } from "@/lib/db/errors";
 import { containsPattern } from "@/lib/db/like";
@@ -8,7 +8,7 @@ import { arrays, atomic } from "@/lib/db/sql";
 import { withSerializableRetry } from "@/lib/db/serializable";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const ZERO_CACHE = {
   responseCacheHits: 0,
@@ -77,20 +77,24 @@ test("upsertIncrement creates once and then adds", async () => {
 
 test("array filters match inside ORM where callbacks", async () => {
   const alias = uniqueName("group");
-  await db.orm.public.ModelGroup.create({ alias, extraNames: ["a-1", "b-2"] } as never);
-  await db.orm.public.ModelGroup.create({ alias: `${alias}-empty` } as never);
-  const has = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.has(fns, g.extraNames, "a-1")).select("alias").all();
-  assert.deepEqual(has.map((row) => row.alias), [alias]);
-  const some = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, ["zz", "b-2"])).select("alias").all();
-  assert.deepEqual(some.map((row) => row.alias), [alias]);
-  const none = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, [])).all();
-  assert.equal(none.length, 0);
-  const empty = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
-  assert.deepEqual(empty.map((row) => row.alias), [`${alias}-empty`]);
-  const filled = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isNotEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
-  assert.deepEqual(filled.map((row) => row.alias), [alias]);
-  const escaped = await db.orm.public.ModelGroup.where((g) => g.alias.like(containsPattern("%"))).all();
-  assert.equal(escaped.length, 0);
+  try {
+    await db.orm.public.ModelGroup.create({ alias, extraNames: ["a-1", "b-2"] } as never);
+    await db.orm.public.ModelGroup.create({ alias: `${alias}-empty` } as never);
+    const has = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.has(fns, g.extraNames, "a-1"), g.alias.like(`${alias}%`))).select("alias").all();
+    assert.deepEqual(has.map((row) => row.alias), [alias]);
+    const some = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.hasSome(fns, g.extraNames, ["zz", "b-2"]), g.alias.like(`${alias}%`))).select("alias").all();
+    assert.deepEqual(some.map((row) => row.alias), [alias]);
+    const none = await db.orm.public.ModelGroup.where((g, { fns }) => arrays.hasSome(fns, g.extraNames, [])).all();
+    assert.equal(none.length, 0);
+    const empty = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
+    assert.deepEqual(empty.map((row) => row.alias), [`${alias}-empty`]);
+    const filled = await db.orm.public.ModelGroup.where((g, { fns }) => fns.and(arrays.isNotEmpty(fns, g.extraNames), g.alias.like(`${alias}%`))).select("alias").all();
+    assert.deepEqual(filled.map((row) => row.alias), [alias]);
+    const escaped = await db.orm.public.ModelGroup.where((g) => g.alias.like(containsPattern("%"))).all();
+    assert.equal(escaped.length, 0);
+  } finally {
+    await db.orm.public.ModelGroup.where((g) => g.alias.like(`${alias}%`)).deleteAndCount();
+  }
 });
 
 test("usage rollups insert once and add on conflict", async () => {

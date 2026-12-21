@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { mock } from "node:test";
+import { test, spyOn } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { keeperEmbedded, retryDelay, supervise } from "../../scripts/start.mjs";
 
@@ -42,7 +42,7 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 10_000) {
 async function withRun(run: (file: string, events: () => Record<string, unknown>[]) => Promise<void>) {
   const dir = await mkdtemp(path.join(tmpdir(), "llmhub-start-"));
   const logged: Record<string, unknown>[] = [];
-  const write = mock.method(process.stdout, "write", (chunk: unknown) => {
+  const write = spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
     const text = String(chunk);
     if (text.startsWith('{"ts"')) logged.push(JSON.parse(text) as Record<string, unknown>);
     return true;
@@ -50,7 +50,7 @@ async function withRun(run: (file: string, events: () => Record<string, unknown>
   try {
     await run(path.join(dir, "trace"), () => logged);
   } finally {
-    write.mock.restore();
+    write.mockRestore();
     await rm(dir, { recursive: true, force: true });
   }
 }

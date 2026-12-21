@@ -1,6 +1,6 @@
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions } from "@/lib/auth/permissions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";

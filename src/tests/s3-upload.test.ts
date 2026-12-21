@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import test, { afterEach } from "node:test";
+import { test, afterEach } from "bun:test";
 import { completeMultipartBody, contentMd5, isTransientS3Error, s3UploadStream } from "@/lib/s3/upload";
 import { S3Error } from "@/lib/s3/client";
 import type { S3Runtime } from "@/types/s3";

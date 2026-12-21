@@ -2,7 +2,7 @@ import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions } from "@/lib/auth/permissions";

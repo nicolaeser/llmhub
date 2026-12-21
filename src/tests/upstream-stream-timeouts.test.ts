@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import test, { after } from "node:test";
+import { test, afterAll } from "bun:test";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 
 type Upstream = (req: IncomingMessage, res: ServerResponse) => void;
@@ -14,7 +14,7 @@ const server = createServer((req, res) => {
 });
 const ready = new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
 
-after(() => {
+afterAll(() => {
   server.closeAllConnections();
   server.close();
 });

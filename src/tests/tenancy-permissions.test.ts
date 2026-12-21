@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { setupStepsFor } from "@/app/(app)/companies/_components/tree-model";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { effectivePermissions, permissions, roleTemplates } from "@/lib/auth/permissions";

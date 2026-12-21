@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { seal } from "@/lib/crypto";
 import type { JsonMap } from "@/types/gateway";
 
@@ -150,7 +150,7 @@ test("a Messages stream whose upstream connection breaks ends with an error even
   const res = await messages(alias);
   const seen = events(await res.text());
   assert.equal(seen.at(-1)?.event, "error");
-  assert.equal((seen.at(-1)?.data.error as JsonMap).type, "api_error");
+  assert.equal((seen.at(-1)!.data.error as JsonMap).type, "api_error");
   assert.deepEqual(await logged(), [{ status: 502, outcome: "error" }]);
 });
 

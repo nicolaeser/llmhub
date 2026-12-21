@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { allowedMetrics, frameSize, metricAllowed, normalizeConfig, targetRequired } from "@/lib/embed/catalog";
 import { embedDocument, escapeHtml, scriptJson } from "@/lib/embed/document";
 import { embedHeaders } from "@/lib/embed/headers";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { companyStores, ownedStores, ownsStore, readableStores, readsStore, scopeOf, storeOwner } from "@/lib/rag/scope";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";

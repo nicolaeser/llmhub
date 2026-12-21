@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { seal } from "@/lib/crypto";
@@ -23,7 +23,7 @@ import type { HostedTool, McpEndpointList } from "@/types/mcp";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const NODES: HostedTool = {
   name: "list_nodes",
@@ -52,12 +52,12 @@ const api = createServer((req: IncomingMessage, res: ServerResponse) => {
   res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ host, path }));
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 });
 
-after(() => {
+afterAll(() => {
   api.close();
 });
 
@@ -168,7 +168,7 @@ test("each company sees its own instances as the instance argument and tool call
     assert.equal(listedA.status, 200);
     const [toolA] = toolsOf(listedA.body);
     assert.deepEqual(instanceProperty(toolA)?.enum, ["pve-01", "pve-02", "acme"]);
-    assert.deepEqual((toolA?.inputSchema as JsonMap).required, ["instance"]);
+    assert.deepEqual((toolA!.inputSchema as JsonMap).required, ["instance"]);
     assert.match(String(instanceProperty(toolA)?.description), /acme — Acme cluster/);
     assert.equal(JSON.stringify(listedA.body).includes("globex"), false);
     const [toolB] = toolsOf((await viaServer(secretB, server.id, LIST)).body);

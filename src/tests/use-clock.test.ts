@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach, mock } from "node:test";
+import { test, afterEach, beforeEach, jest } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
@@ -8,13 +8,13 @@ import { createClock, useClock } from "@/lib/hooks/use-clock";
 const MINUTE_MS = 60_000;
 const PAGE_LOADED_AT = Date.UTC(2026, 9, 26, 20, 12);
 
-beforeEach(() => mock.timers.enable({ apis: ["setInterval", "Date"], now: PAGE_LOADED_AT }));
-afterEach(() => mock.timers.reset());
+beforeEach(() => jest.useFakeTimers({ toFake: ["setInterval", "Date"], now: PAGE_LOADED_AT }));
+afterEach(() => jest.useRealTimers());
 
 test("a clock read after a long idle stretch starts from the current time", () => {
   const clock = createClock(MINUTE_MS);
   assert.equal(clock.read().getTime(), PAGE_LOADED_AT);
-  mock.timers.tick(20 * MINUTE_MS);
+  jest.advanceTimersByTime(20 * MINUTE_MS);
   assert.equal(clock.read().getTime(), PAGE_LOADED_AT + 20 * MINUTE_MS);
 });
 
@@ -23,14 +23,14 @@ test("a subscribed clock keeps one snapshot between ticks and notifies on each t
   let notified = 0;
   const unsubscribe = clock.subscribe(() => notified++);
   const first = clock.read();
-  mock.timers.tick(MINUTE_MS - 1);
+  jest.advanceTimersByTime(MINUTE_MS - 1);
   assert.equal(clock.read(), first);
   assert.equal(notified, 0);
-  mock.timers.tick(1);
+  jest.advanceTimersByTime(1);
   assert.equal(notified, 1);
   assert.equal(clock.read().getTime(), PAGE_LOADED_AT + MINUTE_MS);
   unsubscribe();
-  mock.timers.tick(5 * MINUTE_MS);
+  jest.advanceTimersByTime(5 * MINUTE_MS);
   assert.equal(notified, 1);
 });
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { overrideChanges, overrideMatches, sameSummary, type PolicyBook } from "@/app/(app)/guardrails/_components/policy-view";
 import { newRule, nextRuleName, previewTerms, ruleMatches, upsertRule, withoutRule } from "@/app/(app)/guardrails/_components/rule-view";
 import { defaultGuardrails } from "@/lib/gateway/safety/guardrails";

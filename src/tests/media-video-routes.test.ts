@@ -2,7 +2,7 @@ import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, type Upstream
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import type { JsonMap } from "@/types/gateway";
 
 type Row = {

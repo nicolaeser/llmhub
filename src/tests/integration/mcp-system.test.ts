@@ -1,6 +1,6 @@
 import { capturedMail } from "./support/smtp-capture";
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
@@ -23,7 +23,7 @@ import type { JsonMap, Principal } from "@/types/gateway";
 import { closeDatabase, uniqueName } from "./support/database";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const SYSTEM = { kind: "system" } as const;
 const MODERN = "2025-06-18";

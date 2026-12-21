@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { apiFormatOf, convertApiDocument, convertApiValue } from "@/lib/mcp/api-formats";
 import { apiDocumentText } from "@/lib/mcp/api-formats/document-text";
 import { looksLikeCsdl } from "@/lib/mcp/api-formats/odata";

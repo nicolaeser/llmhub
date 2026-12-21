@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { toCsv, toJsonl } from "@/lib/export/csv";
 
 test("toCsv writes headers and escaped values", () => {

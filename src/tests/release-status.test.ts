@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import { test, afterEach } from "bun:test";
 import { releaseChannel, updateStatus } from "@/lib/updates/release-status";
 import type { PublishedRelease } from "@/types/updates";
 

@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { serializeUsage } from "@/lib/management/serialize";
 import {
   aggregateCostExplorer,

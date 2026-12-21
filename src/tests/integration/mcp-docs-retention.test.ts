@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { loadMcpBuild, retryMcpBuildOperations, retryMcpBuildPages, reuseMcpBuildDocs } from "@/lib/mcp/docs-build";
@@ -13,7 +13,7 @@ const NOW = new Date("2026-12-09T12:00:00Z");
 const data = new TestData();
 const serverIds: string[] = [];
 
-after(async () => {
+afterAll(async () => {
   for (const id of serverIds) await db.orm.public.McpServer.where({ id }).deleteAndCount();
   await data.cleanup();
   await closeDatabase();

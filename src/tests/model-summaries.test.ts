@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { groupMatches, groupSummary, type SummaryRoute } from "@/app/(app)/models/_components/group-summary";
 import { presetMatches, presetSummary } from "@/app/(app)/models/_components/preset-summary";
 import type { ModelPolicy, ProviderPolicy, TemplateRules } from "@/types/model-templates";

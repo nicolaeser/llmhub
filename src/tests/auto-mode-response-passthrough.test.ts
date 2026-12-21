@@ -3,7 +3,7 @@ import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, beforeEach, test } from "node:test";
+import { test, afterAll, beforeAll, beforeEach } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { cacheBypassed } from "@/lib/gateway/cache/response-cache";
 import { relayEvent } from "@/lib/gateway/protocols/sse";
@@ -41,12 +41,12 @@ const mcpServer = createServer(async (req: IncomingMessage, res) => {
   res.end(`event: message\ndata: ${JSON.stringify(event)}\n\n`);
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => mcpServer.listen(0, "127.0.0.1", resolve));
   port = (mcpServer.address() as AddressInfo).port;
 });
 
-after(() => {
+afterAll(() => {
   mcpServer.close();
 });
 

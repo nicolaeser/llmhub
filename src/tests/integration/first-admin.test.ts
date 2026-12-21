@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { containsPattern } from "@/lib/db/like";
 import { createFirstAdmin } from "@/lib/bootstrap/first-admin";
@@ -9,7 +9,7 @@ import { closeDatabase, createUser, uniqueName } from "./support/database";
 import { documentationAddress } from "./support/factors";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 function ownerInput() {
   const username = uniqueName("owner");
@@ -64,9 +64,9 @@ test("setup reports input problems with their policy codes and allows ten attemp
   }
 });
 
-test("racing setup requests on an empty user table create exactly one owner and no session", async (t) => {
+test("racing setup requests on an empty user table create exactly one owner and no session", async () => {
   if (((await db.orm.public.User.all()).length) > 0) {
-    t.skip("the user table is not empty");
+    console.warn("skipped: the user table is not empty");
     return;
   }
   const clients = [documentationAddress(), documentationAddress(), documentationAddress()];

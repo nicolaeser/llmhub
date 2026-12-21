@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "bun:test";
 import { fileURLToPath } from "node:url";
 import {
   importersOf,
@@ -58,9 +58,9 @@ test("allows Next special files and route actions only", () => {
   assert.equal(isForbiddenAppViewTsx("account-shell.tsx"), true);
 });
 
-test("walker allows _components and flags other view modules", (t) => {
+test("walker allows _components and flags other view modules", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "route-view-policy-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(tmp, { recursive: true, force: true }));
   mkdirSync(path.join(tmp, "projects", "_components"), { recursive: true });
   writeFileSync(
     path.join(tmp, "page.tsx"),
@@ -129,9 +129,9 @@ test("predicate flags whole-page extracts in _components", () => {
   assert.equal(isWholePageExtractName("account-shell.tsx"), false);
 });
 
-test("walker flags colocated *-page modules", (t) => {
+test("walker flags colocated *-page modules", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "route-view-page-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(tmp, { recursive: true, force: true }));
   mkdirSync(path.join(tmp, "projects", "_components"), { recursive: true });
   writeFileSync(
     path.join(tmp, "projects", "_components", "projects-page.tsx"),
@@ -457,9 +457,9 @@ test("moduleSpecifiers parses actual dependencies rather than comments or string
   `), ["./side-effect", "./types", "./things", "./lazy"]);
 });
 
-test("import graph resolves aliases, relative paths, extensions and directory indexes", (t) => {
+test("import graph resolves aliases, relative paths, extensions and directory indexes", () => {
   const src = mkdtempSync(path.join(os.tmpdir(), "route-owners-"));
-  t.after(() => rmSync(src, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(src, { recursive: true, force: true }));
   const put = (file: string, source: string) => {
     const full = path.join(src, file);
     mkdirSync(path.dirname(full), { recursive: true });

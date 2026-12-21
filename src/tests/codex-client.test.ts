@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { CODEX_BASE_INSTRUCTIONS, CODEX_COMPACT_INSTRUCTIONS } from "@/lib/gateway/catalog/codex-instructions";
 import { CODEX_CATALOG_LIMIT, codexCatalog } from "@/lib/gateway/catalog/codex-catalog";
 import { routeCatalogFacts } from "@/lib/gateway/catalog/model-context";
@@ -145,7 +145,7 @@ test("responses accept Codex requests and answer namespaced calls with their nam
   const tools = (upstream.body.tools as JsonMap[]).map((tool) => (tool.function as JsonMap).name);
   assert.deepEqual(tools, ["exec_command", SPAWN]);
   const history = (upstream.body.messages as JsonMap[]).find((message) => Array.isArray(message.tool_calls));
-  assert.equal(((history?.tool_calls as JsonMap[])[0]!.function as JsonMap).name, SPAWN);
+  assert.equal(((history!.tool_calls as JsonMap[])[0]!.function as JsonMap).name, SPAWN);
   const json = (await res.json()) as JsonMap;
   const call = (json.output as JsonMap[]).find((item) => item.type === "function_call");
   assert.equal(call?.name, "spawn_agent");
@@ -161,9 +161,9 @@ test("streamed Codex responses restore namespaces in every event", async () => {
   assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/);
   const events = sseEvents(await res.text());
   const added = events.find((event) => event.type === "response.output_item.added" && (event.item as JsonMap).type === "function_call");
-  assert.deepEqual([(added?.item as JsonMap).name, (added?.item as JsonMap).namespace], ["spawn_agent", "multi_agent_v1"]);
+  assert.deepEqual([(added!.item as JsonMap).name, (added!.item as JsonMap).namespace], ["spawn_agent", "multi_agent_v1"]);
   const completed = events.find((event) => event.type === "response.completed");
-  const output = ((completed?.response as JsonMap).output as JsonMap[]).find((item) => item.type === "function_call");
+  const output = ((completed!.response as JsonMap).output as JsonMap[]).find((item) => item.type === "function_call");
   assert.deepEqual([output?.name, output?.namespace], ["spawn_agent", "multi_agent_v1"]);
   const calls = events.flatMap((event) => [
     event.item as JsonMap | undefined,

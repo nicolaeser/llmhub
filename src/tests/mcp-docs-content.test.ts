@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { docsSections, endpointHints, parseDocsHtml, sectionText } from "@/lib/mcp/docs-content";
 import { apiTree, embeddedJson, harvestEmbedded, llmsLinks, probeFolders, searchIndexUrls, specUrlsInText, specsIn } from "@/lib/mcp/docs-discovery";
 

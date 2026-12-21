@@ -2,7 +2,7 @@ import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, setKeyOverride
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 import { createTranslator } from "next-intl";
 import { screenChatJson, screenChatOutput, withholdChatJson } from "@/lib/gateway/dispatch/chat";
 import { GateError } from "@/lib/gateway/errors";

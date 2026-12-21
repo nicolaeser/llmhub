@@ -1,7 +1,7 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import db from "@/lib/db/prisma";
 import { SESSION_COOKIE, SESSION_IDLE_TTL_MS, signSessionToken } from "@/lib/auth/cookie";
@@ -19,12 +19,12 @@ import type { AppDevice } from "@/types/auth";
 const DAY_MS = 86_400_000;
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   await ensureSystemCatalog();
 });
 
-after(async () => {
+afterAll(async () => {
   await restoreEnterprise();
   await closeDatabase();
 });

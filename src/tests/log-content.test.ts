@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   ChatStreamTranscript,
   logPayload,
@@ -28,7 +28,7 @@ test("logPayload shortens long strings and huge payloads and flags them", () => 
   const long = "word ".repeat(20_000);
   const stored = logPayload({ messages: [{ role: "user", content: long }] });
   assert.equal(stored?.truncated, true);
-  const content = (stored?.value as { messages: { content: string }[] }).messages[0]!.content;
+  const content = (stored!.value as { messages: { content: string }[] }).messages[0]!.content;
   assert.ok(content.length < long.length);
   assert.match(content, /… \[\+\d+ chars\]$/);
 

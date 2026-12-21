@@ -1,7 +1,7 @@
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { MCP_PROTOCOL_VERSION } from "@/lib/mcp/client";
 import { answerMcp, INVALID_PARAMS } from "@/lib/mcp/endpoint";
 import { mcpEndpointPath, mcpMessagesPath } from "@/lib/mcp/endpoint-paths";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
 import { digest, keyedDigest, open, seal } from "@/lib/crypto";
 import {

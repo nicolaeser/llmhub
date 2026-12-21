@@ -3,7 +3,7 @@ import { recordedDb } from "./support/recorded-db";
 import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { clientSessionKey, runSession } from "@/lib/gateway/routing/account-affinity";
 import { agentName, requestClient } from "@/lib/gateway/request-logs/request-session";
 import {

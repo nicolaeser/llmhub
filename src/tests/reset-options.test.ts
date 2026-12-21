@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { claudeWindows } from "@/lib/gateway/upstreams/claude-usage";
 import { claudeResetCredits, codexResetCredits, parseClaudeResets, parseCodexCredits } from "@/lib/gateway/upstreams/reset-credits";
 import {

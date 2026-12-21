@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import test from "node:test";
+import { test } from "bun:test";
 import { classifyContent, pageContent, pageDocument, robotsHeader } from "@/lib/rag/crawl/content";
 import { MAX_PATTERN_LENGTH, compilePattern, patternVerdict, urlFilter } from "@/lib/rag/crawl/patterns";
 import { parseRobots, robotsAllows } from "@/lib/rag/crawl/robots";

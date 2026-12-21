@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync, sign } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -183,7 +183,7 @@ function identityProvider(req: IncomingMessage, res: ServerResponse) {
   json(404, {});
 }
 
-before(async () => {
+beforeAll(async () => {
   server = createServer(identityProvider);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -199,7 +199,7 @@ before(async () => {
   providerId = created.id;
 });
 
-after(async () => {
+afterAll(async () => {
   await db.orm.public.Session.where((session) => session.sso.some((sso) => sso.providerId.eq(providerId))).deleteAndCount();
   await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await restoreRoleCheck();

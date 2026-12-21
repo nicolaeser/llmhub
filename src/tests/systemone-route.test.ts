@@ -1,7 +1,8 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, resetGateway, setKeyOverride, virtualKeyRow } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { gzipSync, zstdCompressSync } from "node:zlib";
 import { POST } from "@/app/api/v1/systemone/route";
 import { seal } from "@/lib/crypto";
@@ -178,15 +179,15 @@ test("System One decodes compressed SDK requests and forwards only the explicit 
   }
 });
 
-test("System One rebuilds multipart JSON from the masked request and the selected deployment", async (t) => {
+test("System One rebuilds multipart JSON from the masked request and the selected deployment", async () => {
   setKeyOverride({
     pii: { enabled: true, mode: "mask", output: false, entities: ["EMAIL_ADDRESS"], detector: "patterns", failure: "patterns" },
   });
   const calls: Request[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+  spyDuringTest(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
     calls.push(new Request(url, init));
     return Response.json(imageDecision);
-  });
+  }) as typeof fetch);
   const res = await POST(postBody(imageForm({ ...imageRequest, tag: "expenses" })));
   assert.equal(res.status, 200);
   assert.equal(calls.length, 1);
@@ -219,12 +220,12 @@ test("OpenRouter receives compressed SDK multipart assets as inline JSON images"
   });
 });
 
-test("System One rebuilds each fallback request using its own provider's format and model", async (t) => {
+test("System One rebuilds each fallback request using its own provider's format and model", async () => {
   const calls: Request[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+  spyDuringTest(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
     calls.push(new Request(url, init));
     return calls.length === 1 ? Response.json({}, { status: 503 }) : Response.json(imageDecision);
-  });
+  }) as typeof fetch);
   const form = imageForm({ ...imageRequest, fallbacks: ["routing"] });
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   form.set("photo", new Blob([jpeg]), "photo");

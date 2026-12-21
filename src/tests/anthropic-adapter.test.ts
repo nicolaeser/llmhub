@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import {
   AnthropicSseTranslator,
   anthropicToChat,
@@ -221,7 +221,7 @@ test("anthropicToChat maps text, tool_use, stop reasons, and usage", () => {
     { content: [{ type: "tool_use", id: "t", name: "n", input: {} }], stop_reason: "tool_use" },
     "m",
   );
-  assert.equal(((onlyTools.choices as JsonMap[])[0]?.message as JsonMap).content, null);
+  assert.equal(((onlyTools.choices as JsonMap[])[0]!.message as JsonMap).content, null);
 });
 
 test("AnthropicSseTranslator streams text, tool call deltas, and final usage", () => {

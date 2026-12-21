@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import test from "node:test";
+import { test } from "bun:test";
 import { NextResponse } from "next/server";
 import type { WorkerMode } from "@/types/jobs";
 import { recordedDb } from "./support/recorded-db";

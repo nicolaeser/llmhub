@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { columnSort, compareSortValues, sortByColumn } from "@/components/console/table-sort";
 
 test("the first click on a column sorts descending and the next click follows the header", () => {

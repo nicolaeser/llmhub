@@ -4,7 +4,7 @@ import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NextRequest } from "next/server";
 import { homePath, NAV, navItemFor, visibleNav } from "@/app/(app)/_components/nav-data";

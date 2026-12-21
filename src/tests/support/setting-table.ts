@@ -7,7 +7,7 @@ function matches(row: SettingRow, filter: Filter): boolean {
   if (typeof filter.field === "string" && typeof filter.op === "string") {
     const value = row[filter.field as keyof SettingRow];
     if (filter.op === "eq") return value === filter.args?.[0];
-    if (filter.op === "in") return (filter.args?.[0] as unknown[]).includes(value);
+    if (filter.op === "in") return (filter.args![0] as unknown[]).includes(value);
     if (filter.op === "lt") return value < String(filter.args?.[0]);
     throw new Error(`Unsupported Setting filter ${filter.op}`);
   }

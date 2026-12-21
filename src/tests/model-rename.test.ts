@@ -2,7 +2,7 @@ import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtu
 import { matchesWhere, type TableRow } from "./support/db-match";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";

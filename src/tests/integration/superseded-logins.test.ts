@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
@@ -8,7 +8,7 @@ import { newSubAddToken, storeSubAddAccount } from "@/lib/providers/sub-add-stor
 import type { SignInSession } from "@/types/providers";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS as P } from "@/lib/auth/permissions";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
@@ -24,7 +24,7 @@ import { enrollTotp, givePassword } from "./support/factors";
 import { TestData } from "./support/fixtures";
 import type { Permission } from "@/types/auth";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const TOOLS = ["search", "save"].map((name) => ({
   name,
@@ -157,7 +157,7 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
     const secret = String(
       (created.data as Record<string, unknown> | null)?.["secret"] ?? "",
     );
-    const id = (created.data?.token as { id: string }).id;
+    const id = (created.data!.token as { id: string }).id;
     assert.ok(secret.startsWith(MCP_TOKEN_PREFIX));
     assert.equal((await authenticateBearer(secret)).key?.token_id, id);
     const listed = await call(tokensGet, { token: connector.token });
@@ -173,7 +173,7 @@ test("MCP tokens through the app API: mcp:connect issues for itself within its a
       params: { id },
       body: {},
     });
-    assert.ok((rotated.data?.secret as string).startsWith(MCP_TOKEN_PREFIX));
+    assert.ok((rotated.data!.secret as string).startsWith(MCP_TOKEN_PREFIX));
     assert.equal(
       (await call(accessGet, { token: connector.token, params: { id } })).code,
       "FORBIDDEN",
@@ -240,7 +240,7 @@ test("a keys manager sees MCP access of a token, and connected apps list and ref
       },
     });
     assert.equal(created.status, 200, JSON.stringify(created));
-    const id = (created.data?.token as { id: string }).id;
+    const id = (created.data!.token as { id: string }).id;
     const access = await call(accessGet, {
       token: manager.token,
       params: { id },

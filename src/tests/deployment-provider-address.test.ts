@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
@@ -76,7 +76,7 @@ function readsGroup(call: DbCall): boolean {
 
 function createdRoutes(): { kind: string; baseUrl: string; providerId: string | null }[] {
   const call = recordedDb.called("ModelGroup", "create")[0];
-  const relation = (call?.data as { deployments?: { steps: { method: string; args: unknown[] }[] } }).deployments;
+  const relation = (call!.data as { deployments?: { steps: { method: string; args: unknown[] }[] } }).deployments;
   return (relation?.steps.find((step) => step.method === "create")?.args[0] ?? []) as never[];
 }
 

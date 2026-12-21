@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { createFormatter, createTranslator, type Messages } from "next-intl";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";

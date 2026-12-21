@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, beforeEach, test } from "node:test";
+import { test, afterAll, beforeAll, beforeEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { getEnterprise, normalizeMobileApp, patchEnterprise } from "@/lib/settings/enterprise";
@@ -22,7 +22,7 @@ const receiptRequests: string[][] = [];
 const realFetch = globalThis.fetch;
 let restoreEnterprise: () => Promise<void>;
 
-before(async () => {
+beforeAll(async () => {
   restoreEnterprise = await preserveSetting("enterprise");
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -48,7 +48,7 @@ before(async () => {
   }) as typeof fetch;
 });
 
-after(async () => {
+afterAll(async () => {
   globalThis.fetch = realFetch;
   await restoreEnterprise();
   if (roleIds.length) await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();

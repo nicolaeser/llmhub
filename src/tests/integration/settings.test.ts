@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { permissions } from "@/lib/auth/permissions";
 import { digest, seal } from "@/lib/crypto";
+import { getEnterprise } from "@/lib/settings/enterprise";
 import { saveGeneralSettings } from "@/lib/settings/general";
 import { issueScimToken, revokeScimToken } from "@/lib/settings/sign-in";
 import { GET as listScimUsers } from "@/app/scim/v2/Users/route";
@@ -12,7 +13,7 @@ import { closeDatabase, uniqueName } from "./support/database";
 import { enrollTotp, totpCode, wrongTotpCode } from "./support/factors";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
 
@@ -95,6 +96,30 @@ test("general settings are validated and need settings:manage", async () => {
       (err: unknown) => err instanceof Error && err.message === "VALIDATION",
     );
     assert.deepEqual(await db.orm.public.Setting.where({ key: "enterprise" }).first(), before);
+  } finally {
+    await restore();
+    await data.cleanup();
+  }
+});
+
+test("a protocol choice stored by an earlier release loads, is ignored, and is dropped on save", async () => {
+  const data = new TestData();
+  const restore = await preserveSetting("enterprise");
+  try {
+    const stale = JSON.stringify({ registration_enabled: true, update_check: false, outbound_protocol: "http2" });
+    await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: stale }, update: { value: stale }, conflictOn: { key: "enterprise" } });
+    const enterprise = await getEnterprise();
+    assert.equal("outbound_protocol" in enterprise, false);
+    assert.equal(enterprise.registration_enabled, true);
+    assert.equal(enterprise.update_check, false);
+    const admin = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
+    const view = await runAsPrincipal(admin, () =>
+      saveGeneralSettings({ registration_enabled: true, update_check: false, outbound_protocol: "http2" }),
+    );
+    assert.deepEqual(view.settings, { registration_enabled: true, update_check: false });
+    const stored = JSON.parse((await db.orm.public.Setting.where({ key: "enterprise" }).firstOrThrow()).value) as Record<string, unknown>;
+    assert.equal("outbound_protocol" in stored, false);
+    assert.equal(stored.update_check, false);
   } finally {
     await restore();
     await data.cleanup();

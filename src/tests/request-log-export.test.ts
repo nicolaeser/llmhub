@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { requestLogMarkdown } from "@/lib/export/request-log-markdown";
 import { requestLogPdf } from "@/lib/export/request-log-pdf";
 import { COLORS } from "@/lib/export/pdf";

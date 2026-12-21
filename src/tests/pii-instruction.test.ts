@@ -13,7 +13,7 @@ import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { seal } from "@/lib/crypto";
 import { defaultGuardrails } from "@/lib/gateway/safety/guardrails";

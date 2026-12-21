@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import test, { after, before, beforeEach } from "node:test";
+import { test, afterAll, beforeAll, beforeEach } from "bun:test";
 import { alertMail } from "@/lib/alerts/format";
 import { alertEmailsSchema } from "@/schemas/settings";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
@@ -68,14 +68,14 @@ const smtpServer = createServer((socket) => {
   socket.on("close", () => smtp.waiters.splice(0).forEach((wake) => wake()));
 });
 
-before(async () => {
+beforeAll(async () => {
   smtpServer.listen(0, "127.0.0.1");
   await once(smtpServer, "listening");
   process.env.SMTP_URL = `smtp://127.0.0.1:${(smtpServer.address() as AddressInfo).port}`;
   process.env.NEXT_PUBLIC_APP_URL = "https://hub.example.test";
 });
 
-after(() => {
+afterAll(() => {
   smtpServer.close();
 });
 

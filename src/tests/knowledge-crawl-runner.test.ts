@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import { checkCrawlUrl, crawlTransport } from "@/lib/rag/crawl/fetch";
 import { RUN_BUDGET_MS, runCrawl } from "@/lib/rag/crawl/runner";
 import type { JsonValue } from "@/lib/db/types";
@@ -110,7 +110,7 @@ function fakeContext(input: {
 
 const servers: Server[] = [];
 
-after(() => {
+afterAll(() => {
   for (const server of servers) server.close();
 });
 

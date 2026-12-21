@@ -3,7 +3,7 @@ import { recordedDb, type DbHandler } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { PII_RESTORE_INSTRUCTION } from "@/lib/gateway/safety/pii-instruction";
 import type { JsonMap } from "@/types/gateway";
@@ -50,12 +50,12 @@ const server = createServer(async (req: IncomingMessage, res) => {
   res.end(`event: message\ndata: ${JSON.stringify(event)}\n\n`);
 });
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as AddressInfo).port;
 });
 
-after(() => {
+afterAll(() => {
   server.close();
 });
 

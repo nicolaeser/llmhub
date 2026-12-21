@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { AuthError } from "@/lib/auth/errors";
 import { CHAT_ERRORS, chatError, chatErrorCode } from "@/lib/chat/error-codes";
 import { chatFailureCode, chatRefusal, isUpstreamFailure, rejectsRequestShape, withoutKeys } from "@/lib/chat/errors";

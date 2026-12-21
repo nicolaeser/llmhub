@@ -1,7 +1,7 @@
 import { gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
 
 const ALIAS = "claude-stream";

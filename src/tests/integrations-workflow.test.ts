@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { ingestDocument } from "@/lib/integrations/ingest";
 import { planIntegration } from "@/lib/integrations/agent-plan";
 import { DEFAULT_EXECUTION_POLICY, executeWorkflow, operationTool } from "@/lib/integrations/workflow";

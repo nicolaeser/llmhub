@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { backfillContentSizes, contentStorage, maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { contentSizeBytes, utcDayStart } from "@/lib/gateway/request-logs/content-size";
@@ -7,7 +7,7 @@ import { contentStoragePolicy, runRetentionSweep } from "@/worker/retention-swee
 import { normalizeEnterprise } from "@/lib/settings/enterprise";
 import { closeDatabase, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const DAY_MS = 86_400_000;
 
@@ -38,8 +38,11 @@ test("legacy content is measured without payload changes and counts logical UTF8
   }
 });
 
-test("cap honors archive holds and deletes only the oldest composite content row while keeping metadata", async (t) => {
-  if ((await contentStorage()).pendingRows) return t.skip("Existing unmeasured rows intentionally block size trimming");
+test("cap honors archive holds and deletes only the oldest composite content row while keeping metadata", async () => {
+  if ((await contentStorage()).pendingRows) {
+    console.warn("skipped: existing unmeasured rows intentionally block size trimming");
+    return;
+  }
   const tag = uniqueName("content-cap");
   const now = new Date();
   const today = utcDayStart(now);

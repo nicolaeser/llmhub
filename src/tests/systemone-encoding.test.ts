@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { constants, gzipSync, zstdCompressSync } from "node:zlib";
 import { systemOneBytes } from "@/lib/gateway/protocols/systemone-encoding";
 import { MAX_JSON_BYTES } from "@/lib/http/api";

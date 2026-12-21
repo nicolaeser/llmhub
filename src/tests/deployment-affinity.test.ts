@@ -2,7 +2,7 @@ import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gatew
 import { recordedDb } from "./support/recorded-db";
 import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { seal } from "@/lib/crypto";
 import { GateError } from "@/lib/gateway/errors";
 import type { JsonMap } from "@/types/gateway";

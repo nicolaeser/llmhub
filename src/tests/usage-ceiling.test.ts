@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach } from "bun:test";
 import { cappedLimits, CEILING_RECHECK_MS, ceilingHoldUntil } from "@/lib/gateway/routing/quota";
 import type { JsonMap } from "@/types/gateway";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { boardCounts, boardKey, LIVE_BOARD_LINGER_MS, nextLiveBoard } from "@/lib/gateway/request-logs/live-board";
 import { blocksRunning, liveRunningOf } from "@/lib/gateway/request-logs/log-live";
 import {

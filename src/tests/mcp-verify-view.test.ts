@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { buildMeter, coverageRows, reviewCategories, reviewedTotal } from "@/app/(app)/mcp/_components/builder-build-view";
 import { openApiHref, paramRows, summaryTone, verificationCounts } from "@/app/(app)/mcp/[id]/_components/hosted-tool-view";
 import { verificationOf } from "@/lib/mcp/server-view";

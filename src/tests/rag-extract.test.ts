@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import { decodeText, extensionOf, extractDocument, htmlText, ocrText } from "@/lib/rag/extract";
 import { readZipEntry, readZipText, zipEntries } from "@/lib/rag/zip";

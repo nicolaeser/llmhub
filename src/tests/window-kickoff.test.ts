@@ -3,7 +3,8 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import { test, beforeEach, onTestFinished } from "bun:test";
+import { spyDuringTest } from "./support/test-spies";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import {
@@ -409,9 +410,9 @@ test("kickoff inspection only reports successful requests for this account and r
   assert.equal(messageCalls().length, 0);
 });
 
-test("manual kickoff and sweep share an atomic claim, meter one request and refuse stale tests", async (t) => {
+test("manual kickoff and sweep share an atomic claim, meter one request and refuse stale tests", async () => {
   const { testWindowKickoff, runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
-  t.mock.method(Date, "now", () => NOW);
+  spyDuringTest(Date, "now").mockImplementation(() => NOW);
   const input = { id: ACCOUNT, model: ALIAS, lastAttempt: null };
   const send = () => runAsPrincipal(operator("providers:manage"), () => testWindowKickoff(input));
   const results = await Promise.all([send(), send()]);
@@ -424,11 +425,11 @@ test("manual kickoff and sweep share an atomic claim, meter one request and refu
   assert.deepEqual(recordedDb.called("GatewayAuditLog", "create").map((call) => (call.data as JsonMap).action), ["provider.kickoff_test"]);
 });
 
-test("manual and scheduled kickoffs respect model limits, usage ceilings and active cooldowns", async (t) => {
+test("manual and scheduled kickoffs respect model limits, usage ceilings and active cooldowns", async () => {
   const { testWindowKickoff, runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
   const { recordFailure, resetProviderHealthMemory } = await import("@/lib/gateway/routing/provider-health");
-  t.mock.method(Date, "now", () => NOW);
-  t.after(resetProviderHealthMemory);
+  spyDuringTest(Date, "now").mockImplementation(() => NOW);
+  onTestFinished(resetProviderHealthMemory);
   const send = () => runAsPrincipal(operator("providers:manage"), () => testWindowKickoff({ id: ACCOUNT, model: ALIAS, lastAttempt: null }));
   const group = claudeGroup();
   Object.assign(group.deployments[0].provider, { usageCeiling: 25 });

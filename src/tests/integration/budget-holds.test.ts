@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { money } from "@/lib/utils/money";
 import { assertBudget, recordUsage } from "@/lib/gateway/billing/billing";
@@ -13,7 +13,7 @@ import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 import { closeDatabase } from "./support/database";
 import { TestData } from "./support/fixtures";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const deployment: ResolvedDeployment = {
   id: "it-hold-dep",

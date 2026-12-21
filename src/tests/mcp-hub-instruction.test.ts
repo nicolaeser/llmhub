@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { stepBody } from "@/lib/mcp/chat-loop";
 import { hubToolsInstruction } from "@/lib/mcp/instruction";
 import { messagesStepBody } from "@/lib/mcp/messages-loop";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, test } from "node:test";
+import { test, afterAll, afterEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { clearEmbedCache } from "@/lib/embed/snapshot";
@@ -30,7 +30,7 @@ afterEach(async () => {
   resetRequestWindows();
 });
 
-after(async () => {
+afterAll(async () => {
   if (widgetIds.length) await db.orm.public.EmbedWidget.where((row) => row.id.in(widgetIds)).deleteAndCount();
   if (models.length) await db.orm.public.UsageDaily.where((row) => row.model.in(models)).deleteAndCount();
   await data.cleanup();

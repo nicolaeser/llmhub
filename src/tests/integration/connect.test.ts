@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, afterEach, beforeEach, test } from "node:test";
+import { test, afterAll, afterEach, beforeEach } from "bun:test";
 import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 
@@ -53,7 +53,7 @@ afterEach(async () => {
   if (catalogLock) await releaseLock(catalogLock);
 });
 
-after(async () => {
+afterAll(async () => {
   stopLocalCatalogTasks();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   await closeDatabase();
@@ -218,7 +218,7 @@ test("a sync mirrors every shared account with its routed models and limits, and
       (mine.provider.discovered as { id: string }[]).map((model) => model.id),
       [MODEL],
     );
-    const windows = (mine.provider.limitSnapshot?.limits as { windows: { usedPercent: number }[] }).windows;
+    const windows = (mine.provider.limitSnapshot!.limits as { windows: { usedPercent: number }[] }).windows;
     assert.deepEqual(
       windows.map((window) => window.usedPercent),
       [40],
@@ -241,7 +241,7 @@ test("a sync mirrors every shared account with its routed models and limits, and
 
     const extra = await db.orm.public.Deployment.create({ groupAlias: first.alias, kind: "claude", model: UNROUTED, providerId: first.provider.id });
     const modelsOf = async () =>
-      ((await db.orm.public.ProviderConnection.where({ id: mine.providerId }).first())?.discovered as { id: string }[]).map(
+      ((await db.orm.public.ProviderConnection.where({ id: mine.providerId }).first())!.discovered as { id: string }[]).map(
         (model) => model.id,
       );
     const settle = () =>
@@ -789,7 +789,7 @@ test("a share with API providers needs a budget, keeps its settings on the meter
     });
     const overrides = await db.orm.public.PolicyOverride.where({ keyId }).all();
     assert.equal(overrides.length, 1);
-    assert.equal((overrides[0]?.pii as { enabled: boolean }).enabled, false);
+    assert.equal((overrides[0]!.pii as { enabled: boolean }).enabled, false);
     assert.deepEqual([overrides[0]?.injection, overrides[0]?.secrets, overrides[0]?.rules], [null, null, null]);
     const createAudit = await db.orm.public.GatewayAuditLog.where({ objectId: shareId, action: "connect_share.create" }).firstOrThrow();
     const createdAudit = { label: "Robin", enabled: true, usageCeiling: 100, ...settings, keyId, accounts: [...accountIds].sort() };

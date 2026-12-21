@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import type { RowInput } from "@/lib/db/types";
 
@@ -18,7 +18,7 @@ import type { ResolvedDeployment } from "@/types/routing";
 import type { AccountAccess, SignInSession } from "@/types/providers";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 const CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const HOUR_MS = 3_600_000;

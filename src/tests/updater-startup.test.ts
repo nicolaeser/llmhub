@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { createStartupStatus } from "../../scripts/startup-status.mjs";
 import { inspectStartup, MIGRATION_WAIT_MS, STARTUP_STALE_MS, STARTUP_STATUS_PATH } from "../../scripts/updater/startup.mjs";
 import { migrateDatabase } from "../../scripts/migrate-deploy.mjs";

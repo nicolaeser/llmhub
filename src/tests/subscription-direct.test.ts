@@ -1,6 +1,6 @@
 import { API_KEY, gateway, gatewayRequest, resetGateway, UPSTREAM } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
 import { isRouterError } from "@/lib/gateway/core";
 import { costOf } from "@/lib/gateway/billing/cost";

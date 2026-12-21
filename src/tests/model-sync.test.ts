@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { fileURLToPath } from "node:url";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
@@ -567,7 +567,7 @@ test("Jev groups differently named models on its own OpenRouter key", async () =
   const { state } = await refreshCatalog({ actor: "worker", force: true });
   const jevCall = calls.find((call) => call.url.endsWith("/systemone"));
   assert.equal(jevCall?.url, "https://openrouter.ai/api/v1/systemone");
-  assert.equal((jevCall?.init?.headers as Record<string, string>).Authorization, "Bearer sk-or-jev");
+  assert.equal((jevCall!.init!.headers as Record<string, string>).Authorization, "Bearer sk-or-jev");
   assert.equal(jevBody.model, "jev-latest");
   assert.deepEqual(Object.keys((jevBody.questions as { same_model: { criteria: object } }).same_model.criteria), [
     "llama-3.3-70b-instruct",
@@ -738,7 +738,7 @@ test("provider discovery in the console runs the shared refresh as the signed-in
     calls.map((call) => call.url),
     ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
-  assert.equal((calls[0].init?.headers as Record<string, string>)["X-Title"], "LLM Hub");
+  assert.equal((calls[0].init!.headers as Record<string, string>)["X-Title"], "LLM Hub");
   assert.equal((db.providers.get(row.id)!.discovered as DiscoveredModel[]).length, 2);
   assert.deepEqual(
     db.audit.map((entry) => [entry.action, entry.actor]),
@@ -1053,7 +1053,7 @@ test("OpenRouter discovery adds the models of its separate embeddings list", asy
     calls.map((call) => call.url),
     ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
-  assert.equal((calls[1].init?.headers as Record<string, string>).Authorization, "Bearer sk-test");
+  assert.equal((calls[1].init!.headers as Record<string, string>).Authorization, "Bearer sk-test");
   const models = provider.discovered as DiscoveredModel[];
   assert.deepEqual(models.map((item) => item.id), ["openai/gpt-4o", "openai/text-embedding-3-small"]);
   assert.equal(models[1].costInputPer1k, 0.00002);

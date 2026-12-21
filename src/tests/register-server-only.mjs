@@ -1,15 +1,8 @@
-import { registerHooks } from "node:module";
+const empty = Bun.fileURLToPath(new URL("../../node_modules/next/dist/compiled/server-only/empty.js", import.meta.url));
 
-const empty = new URL(
-  "../../node_modules/next/dist/compiled/server-only/empty.js",
-  import.meta.url,
-).href;
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "server-only") {
-      return { url: empty, shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
+Bun.plugin({
+  name: "server-only",
+  setup(build) {
+    build.onResolve({ filter: /^server-only$/ }, () => ({ path: empty }));
   },
 });

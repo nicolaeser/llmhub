@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { AUTO_CHUNK_TOKENS, AUTO_OVERLAP_TOKENS, chunkSettings, chunkText, chunkingJson, normalizeText } from "@/lib/rag/chunking";
 import { buildFileIndex } from "@/lib/rag/file-index";
 import { attributesOf, matchesFilter } from "@/lib/rag/filters";

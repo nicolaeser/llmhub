@@ -1,6 +1,6 @@
 import { gateway, gatewayRequest, MODEL, resetGateway, virtualKeyRow } from "./support/gateway-harness";
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { test, beforeEach } from "bun:test";
 
 beforeEach(() => {
   resetGateway();

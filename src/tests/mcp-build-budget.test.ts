@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { BuildBudgetError, budgetedComplete, budgetLeft, emptyUsage, estimateInputTokens, isBudgetError } from "@/lib/mcp/build-budget";
 import { coverageCounts, discoverOperations, draftCoverage } from "@/lib/mcp/builder-agent";
 import { discoveryUrls } from "@/lib/mcp/builder";

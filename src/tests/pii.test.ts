@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { defaultEntityIds, isOpaqueText, piiPlaceholderGroups, redactJSON, redactPii, splitPiiPlaceholders } from "@/lib/gateway/safety/pii";
 import { PiiVault } from "@/lib/gateway/safety/pii-vault";
 

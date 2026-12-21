@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { test, afterAll, beforeAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import {
   addCrawlUrls,
@@ -68,12 +68,12 @@ function answer(req: IncomingMessage, res: ServerResponse) {
 
 const server = createServer(answer);
 
-before(async () => {
+beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   for (const entry of hanging) entry.res.destroy();
   await new Promise((resolve) => setTimeout(resolve, 300));
   await data.cleanup();

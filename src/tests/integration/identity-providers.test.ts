@@ -1,6 +1,6 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptIdentityProviders } from "@/lib/auth/identity-provider-adoption";
@@ -27,7 +27,7 @@ import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/d
 
 const created = { users: [] as string[], orgs: [] as string[], roles: [] as string[] };
 
-after(async () => {
+afterAll(async () => {
   await clearProviders();
   await db.orm.public.User.where((row, { fns }) => fns.or(row.id.in(created.users), row.orgId.in(created.orgs))).deleteAndCount();
   await db.orm.public.Organization.where((row) => row.id.in(created.orgs)).deleteAndCount();

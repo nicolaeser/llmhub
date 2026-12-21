@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { deleteUser } from "@/lib/auth/users";
 import { deleteScimUser } from "@/lib/auth/scim";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
 import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+afterAll(closeDatabase);
 
 function keyData(input: { userId: string; orgId?: string; projectId?: string; memberId?: string }) {
   const hash = uniqueName("hash");

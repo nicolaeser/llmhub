@@ -1,6 +1,6 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { backfillContentSizes, contentStorage, maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { contentMaxBytes, contentSizeBytes, utcDayStart } from "@/lib/gateway/request-logs/content-size";
 import { contentStoragePolicy, runRetentionSweep } from "@/worker/retention-sweep";

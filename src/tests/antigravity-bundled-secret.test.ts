@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { after, afterEach, before, beforeEach } from "node:test";
+import { test, afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { holdAntigravityVersion } from "./support/antigravity-version";
 
@@ -33,7 +33,7 @@ let imageDir = "";
 let config: typeof import("@/lib/gateway/upstreams/antigravity-config");
 let signIn: typeof import("@/lib/gateway/upstreams/subscription-sign-in");
 
-before(async () => {
+beforeAll(async () => {
   config = await import("@/lib/gateway/upstreams/antigravity-config");
   signIn = await import("@/lib/gateway/upstreams/subscription-sign-in");
   imageDir = await mkdtemp(path.join(tmpdir(), "llmhub-agy-image-"));
@@ -41,7 +41,7 @@ before(async () => {
   process.chdir(imageDir);
 });
 
-after(async () => {
+afterAll(async () => {
   process.chdir(repositoryCwd);
   await rm(imageDir, { recursive: true, force: true });
 });

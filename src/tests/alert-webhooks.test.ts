@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import test, { afterEach, beforeEach } from "node:test";
+import { test, afterEach, beforeEach } from "bun:test";
 import { alertWebhooksSchema } from "@/schemas/settings";
 import { recordedDb } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
