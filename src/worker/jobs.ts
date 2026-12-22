@@ -55,6 +55,7 @@ import type { RetentionHolds } from "@/types/archive";
 import type { Enterprise } from "@/types/settings";
 import type { MaintenanceSweepResult, SpendResetRow } from "@/types/jobs";
 import { money } from "@/lib/utils/money";
+import { resealStoredSecrets } from "@/lib/secrets/reseal";
 
 async function runNotificationSweep(now: Date): Promise<number> {
   const jobs: [string, () => Promise<number>][] = [
@@ -131,6 +132,7 @@ export async function runMaintenanceSweep(now = new Date()): Promise<Maintenance
     tempBudgets,
     budgetHolds,
     rotatedKeys,
+    resealedSecrets: 0,
     requestLogs: 0,
     requestContents: 0,
     contentRows: 0,
@@ -164,6 +166,7 @@ export async function runMaintenanceSweep(now = new Date()): Promise<Maintenance
     notifications: 0,
   };
 
+  result.resealedSecrets = await runSweepJob("app_secret_change", () => resealStoredSecrets(now));
   const enterprise = await sweepSettings();
   if (enterprise) {
     const holds = await retentionHolds(enterprise);

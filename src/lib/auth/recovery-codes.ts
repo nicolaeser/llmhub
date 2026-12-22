@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { keyedDigest } from "@/lib/crypto";
+import { earlierRecoveryKeys } from "@/lib/secrets/retired-recovery-keys";
 
 export const RECOVERY_CODE_COUNT = 10;
 
@@ -12,6 +13,11 @@ export function normalizeRecoveryCode(input: string): string | null {
 
 export function recoveryCodeHash(normalized: string): string {
   return keyedDigest("recovery-code", normalized);
+}
+
+export async function recoveryCodeHashes(normalized: string): Promise<string[]> {
+  const earlier = await earlierRecoveryKeys();
+  return [recoveryCodeHash(normalized), ...earlier.map((key) => keyedDigest("recovery-code", normalized, key))];
 }
 
 export function newRecoveryCodes(): { codes: string[]; hashes: string[] } {

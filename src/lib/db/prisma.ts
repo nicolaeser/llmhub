@@ -35,6 +35,11 @@ if (process.env.NODE_ENV !== "production") {
   globalForDb.pool = pool;
 }
 
+export async function closeConnections(): Promise<void> {
+  await db.close();
+  if (!pool.ended) await pool.end();
+}
+
 export const SERIALIZABLE = { isolationLevel: IsolationLevel.Serializable } as const;
 export const REPEATABLE_READ = { isolationLevel: IsolationLevel.RepeatableRead } as const;
 export { IsolationLevel };

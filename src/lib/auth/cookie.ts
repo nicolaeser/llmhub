@@ -1,5 +1,5 @@
 import "server-only";
-import { signingSecret } from "@/lib/crypto";
+import { sessionSecrets, signingSecret } from "@/lib/crypto";
 
 const encoder = new TextEncoder();
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
@@ -51,7 +51,10 @@ export async function verifySessionCookie(value: string): Promise<string | null>
   const [token, signature, extra] = value.split(".");
   if (extra !== undefined || !token || !signature) return null;
   if (!TOKEN_PATTERN.test(token) || !SIGNATURE_PATTERN.test(signature)) return null;
-  return constantTimeEqual(signature, await sign(signingSecret(), token)) ? token : null;
+  for (const secret of sessionSecrets()) {
+    if (constantTimeEqual(signature, await sign(secret, token))) return token;
+  }
+  return null;
 }
 
 export function sessionCookieOptions(expires: Date) {

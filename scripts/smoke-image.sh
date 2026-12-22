@@ -288,6 +288,23 @@ wait_ready
 expect_json /internal-api/ready '.status == "ready"'
 expect_json /internal-api/version ".version == \"${expected_build}\""
 
+expect_backup_tool() {
+  local output status=0
+  output="$(docker run --rm --network "${name}" \
+    -e NODE_ENV=production \
+    -e DATABASE_URL="${database_url}" \
+    -e APP_SECRET="${app_secret}" \
+    "${image}" node backup/backup.mjs list 2>&1)" || status=$?
+  if [ "${status}" -ne 1 ] || ! grep -q "No backup storage is set up" <<<"${output}"; then
+    echo "the backup tool did not read its settings from the database (exit ${status}): ${output}" >&2
+    return 1
+  fi
+  docker run --rm -e PGPASSWORD=llmhub --network "${name}" "${image}" sh -c \
+    "pg_dump --format=custom --compress=zstd:3 --host=${db} --username=llmhub llmhub > /tmp/smoke.dump && pg_restore --file=/dev/null /tmp/smoke.dump"
+  echo "the backup tool and the PostgreSQL client work"
+}
+expect_backup_tool
+
 docker run -d --quiet --name "${keeper}" --network "${name}" -v /login-journal --memory 256m \
   -e NODE_ENV=production \
   -e DATABASE_URL="${database_url}" \

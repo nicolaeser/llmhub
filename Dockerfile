@@ -68,9 +68,11 @@ COPY --chown=node:node prisma.config.ts prisma7.config.ts \
 COPY --chown=node:node scripts/updater ./updater
 COPY --chown=node:node scripts/redactor ./redactor
 COPY --from=builder --chown=node:node /app/.next/keeper ./keeper
+COPY --from=builder --chown=node:node /app/.next/backup ./backup
 ARG BUILD_ID=development
 ENV BUILD_ID=${BUILD_ID}
 RUN apk upgrade --no-cache
+RUN apk add --no-cache postgresql18-client
 RUN --mount=type=secret,id=antigravity_client_secret,required=false \
     if [ -s /run/secrets/antigravity_client_secret ]; then \
       install -o root -g node -m 0440 /run/secrets/antigravity_client_secret antigravity-client-secret; \

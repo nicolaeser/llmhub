@@ -11,6 +11,7 @@ import SignInTab from "./_components/sign-in-tab";
 import StorageTab from "./_components/storage-tab";
 import LoggingTab from "./_components/logging-tab";
 import ArchiveTab from "./_components/archive-tab";
+import BackupsTab from "./_components/backups-tab";
 import CacheTab from "./_components/cache-tab";
 import CatalogTab from "./_components/catalog-tab";
 import MobileAppTab from "./_components/mobile-app-tab";
@@ -29,6 +30,7 @@ export default function SettingsPage() {
           tab("updates", <UpdatesTab />),
           tab("sign-in", <SignInTab />),
           tab("storage", <StorageTab />),
+          tab("backups", <BackupsTab />),
           tab("logging", <LoggingTab />),
           tab("archive", <ArchiveTab />),
           tab("cache", <CacheTab />),

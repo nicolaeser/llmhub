@@ -1,6 +1,7 @@
 import type { QUEUE_NAMES } from "@/lib/jobs/queues";
 import type { BOOT_KEY } from "@/worker/boot";
 import type { WebhookEvent } from "@/types/alerts";
+import type { BackupTrigger } from "@/types/backup";
 
 export type GlobalWithWorkerBoot = typeof globalThis & {
   [BOOT_KEY]?: Promise<void>;
@@ -8,6 +9,8 @@ export type GlobalWithWorkerBoot = typeof globalThis & {
   __llmhubModelSyncTimer?: ReturnType<typeof setInterval>;
   __llmhubArchiveTimer?: ReturnType<typeof setInterval>;
   __llmhubArchiveRun?: Promise<void>;
+  __llmhubBackupTimer?: ReturnType<typeof setInterval>;
+  __llmhubBackupRun?: Promise<void>;
   __llmhubCatalogTimers?: Map<string, ReturnType<typeof setTimeout>>;
   __llmhubBullmqRetry?: ReturnType<typeof setTimeout>;
   __llmhubQueueWorkers?: { close: () => Promise<void> }[];
@@ -26,6 +29,7 @@ export type MaintenanceSweepResult = {
   tempBudgets: number;
   budgetHolds: number;
   rotatedKeys: number;
+  resealedSecrets: number;
   requestLogs: number;
   requestContents: number;
   contentRows: number;
@@ -101,6 +105,8 @@ export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 export type MaintenanceJobData = Record<string, never>;
 
 export type ArchiveJobData = Record<string, never>;
+
+export type BackupJobData = { trigger?: BackupTrigger };
 
 export type PushJobData = { ids: string[] };
 

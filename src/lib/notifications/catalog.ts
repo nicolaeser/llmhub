@@ -45,6 +45,7 @@ export const NOTIFICATION_TYPES: Record<string, NotificationTypeSpec> = {
   update_finished: { category: "updates", severity: "info" },
   update_failed: { category: "updates", severity: "critical" },
   archive_failed: { category: "system", severity: "critical" },
+  backup_failed: { category: "system", severity: "critical" },
   digest_daily: { category: "digest", severity: "info" },
   digest_weekly: { category: "digest", severity: "info" },
 };

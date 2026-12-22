@@ -14,6 +14,17 @@ const optionalTrimmedString = z
   .optional()
   .transform((v) => v?.trim() || undefined);
 
+const previousSecrets = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? "")
+      .split(",")
+      .map((secret) => secret.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.string().min(32, "every earlier secret needs at least 32 characters")));
+
 const IP_MODES = ["proxy", "cloudflare", "direct"] as const;
 
 const optionalHttpUrl = optionalTrimmedString.refine(
@@ -37,6 +48,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production"]),
   DATABASE_URL: z.string().min(1),
   APP_SECRET: z.string().min(32),
+  APP_SECRET_PREVIOUS: previousSecrets,
   NEXT_PUBLIC_APP_URL: z.preprocess(emptyToUndefined, z.string().default("http://localhost:3000")),
   S3_ACCESS_KEY_ID: optionalString,
   S3_SECRET_ACCESS_KEY: optionalString,

@@ -1,7 +1,7 @@
 {
   "title": "Settings",
   "subtitle": "Sign-in, storage, logging, caching, and the model catalog. Infrastructure secrets stay in the environment.",
-  "tabs": "{tab, select, general {General} updates {Updates} sign_in {Sign-in} storage {Storage} logging {Logging & alerts} archive {Compliance archive} cache {Response cache} catalog {Model catalog} mobile_app {Mobile app} other {Settings}}",
+  "tabs": "{tab, select, general {General} updates {Updates} sign_in {Sign-in} storage {Storage} backups {Backups} logging {Logging & alerts} archive {Compliance archive} cache {Response cache} catalog {Model catalog} mobile_app {Mobile app} other {Settings}}",
   "save": "Save",
   "saved": "Settings saved",
   "readOnly": "You can view these settings. Changing them needs the Manage settings permission.",
@@ -294,6 +294,70 @@
       "hint": "Restart LLM Hub after changing S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY."
     }
   },
+  "backups": {
+    "description": "Copies the database to S3-compatible storage on a schedule, encrypted with a key derived from APP_SECRET. The storage provider cannot read it.",
+    "health": "{health, select, waiting {Waiting for the first backup} running {Backup running} healthy {Healthy} failing {Failing} overdue {Overdue} other {Off}}",
+    "error": "{code, select, TOOL_MISSING {pg_dump is missing. Use the official image.} VERSION_MISMATCH {The PostgreSQL server is newer than the pg_dump in this image. Update LLM Hub.} DUMP_FAILED {PostgreSQL could not be read completely. The app log shows the message of pg_dump.} INCOMPLETE_UPLOAD {The stored file is missing or has the wrong size.} UNREACHABLE {The storage did not answer. Check the endpoint and the network.} AUTH {The storage rejected the access key.} SIGNATURE {The secret key or the region does not match.} DENIED {The access key may not write, list, or read in this bucket.} NO_BUCKET {The bucket does not exist at this endpoint.} REGION {The bucket lives in another region or needs another endpoint.} other {The backup failed. The app log shows the cause.}}",
+    "secret": {
+      "title": "{removable, select, true {The previous APP_SECRET is no longer needed} other {APP_SECRET is being changed}}",
+      "stored": "{done, select, true {Every stored secret is encrypted with the new APP_SECRET.} other {Stored secrets are being encrypted with the new APP_SECRET. This takes a minute or two.}}",
+      "unreadable": "{count, plural, one {# stored value opens with none of the configured secrets and must be entered again.} other {# stored values open with none of the configured secrets and must be entered again.}}",
+      "backups": "{count, plural, one {# backup still needs the previous secret, until {until, date, medium}.} other {# backups still need the previous secret, the last one until {until, date, medium}.}} Keep APP_SECRET_PREVIOUS until then.",
+      "remove": "Remove APP_SECRET_PREVIOUS from .env and restart with docker compose up -d. People who have not signed in since the change must sign in again."
+    },
+    "status": {
+      "title": "Status",
+      "subtitle": "A failed backup is retried on its own. After three failures, or when a backup is overdue, an alert goes out.",
+      "now": "Back up now",
+      "next": "Next backup {at, time, short}",
+      "last": "Last backup {at, time, short}, {size}",
+      "never": "No backup yet.",
+      "signIns": "Subscription sign-ins last saved {at, time, short}",
+      "failed": "Last attempt failed {at, time, short}",
+      "pruneFailed": "Old backups could not be deleted. The access key needs permission to delete objects."
+    },
+    "sheet": {
+      "download": "Download recovery sheet",
+      "hint": "The recovery sheet lists the storage and the restore command. Keep it outside this server, together with .env and the access key.",
+      "title": "LLM Hub recovery sheet",
+      "keep": "You also need .env with the APP_SECRET of this hub and the access key of the backup storage. This sheet contains neither.",
+      "steps": "Put docker-compose.yml and .env into a folder on the server, then run these commands there. The restore asks for the access key.",
+      "after": "The previous database is kept under another name. Never let two hubs run with the same subscription accounts, or both lose their sign-ins."
+    },
+    "schedule": {
+      "title": "Schedule",
+      "subtitle": "What is saved, how often, and for how long.",
+      "enabled": "Back up automatically",
+      "enabledHint": "Runs in the background while LLM Hub keeps working.",
+      "interval": "Interval",
+      "every": "{hours, plural, =24 {Every day} one {Every hour} other {Every # hours}}",
+      "retention": "Keep for (days)",
+      "retentionHint": "Older backups are deleted. The newest one always stays.",
+      "content": "Include stored prompts and responses",
+      "contentHint": "Off by default: they can be very large, and backups would keep them longer than their own retention."
+    },
+    "destination": {
+      "title": "Destination",
+      "subtitle": "Use a private bucket outside this server, best at another provider. A backup on the same machine is lost with it.",
+      "accessKey": "Access key ID",
+      "secretKey": "Secret access key",
+      "secretState": "{set, select, true {Saved, leave empty to keep it} other {Not set}}",
+      "secretHint": "Stored encrypted. The key needs to write, list, read, and delete objects. Enter it again after you change the bucket, endpoint, region, or access key ID.",
+      "keysMissing": "Enter the access key ID and the secret access key first."
+    },
+    "stored": {
+      "title": "Stored backups",
+      "subtitle": "As listed after the last run.",
+      "empty": "No backups in the bucket yet.",
+      "secret": "{previous, select, true {Previous} other {Current}}",
+      "columns": {
+        "created": "Created",
+        "size": "Size",
+        "secret": "APP_SECRET",
+        "name": "File"
+      }
+    }
+  },
   "logging": {
     "budgetAlerts": {
       "title": "Budget alerts",
@@ -335,8 +399,8 @@
     "webhookTitle": "Webhook {position, number}",
     "removeWebhook": "Remove webhook {position, number}",
     "events": "Events",
-    "eventLabel": "{event, select, upstream_exhaustion {Upstream exhaustion} budget_threshold {Budget threshold} provider_models_changed {Provider models changed} spend_anomaly {Spend anomaly} key_expiring {Key expiring} key_blocked {Key blocked} pii_blocked {PII blocked} emergency_sign_in {Emergency sign-in} error_rate_spike {Error rate spike} latency_spike {Latency spike} archive_failed {Compliance archive failed} other {Event}}",
-    "eventHint": "{event, select, upstream_exhaustion {No healthy deployment answered, or the upstream returned 5xx or 429.} budget_threshold {A key, person, project, department, or company crossed a budget alert threshold.} provider_models_changed {The hourly sync found added or removed provider models.} spend_anomaly {A key or project spent far more in the last hour than it usually does at that hour.} key_expiring {A key expires within the warning window set under Alert rules.} key_blocked {Someone blocked a key in the console, the management API, or the assistant.} pii_blocked {The PII policy blocked a request. At most one alert per key every 15 minutes, without the request content.} emergency_sign_in {An emergency-access account signed in locally instead of through the identity provider.} error_rate_spike {The share of 5xx and 429 answers rose above the threshold set under Error rate and latency.} latency_spike {The p95 latency rose above the threshold or far above its usual level, per the rules under Error rate and latency.} archive_failed {A day could not be archived to object storage after three attempts.} other {}}",
+    "eventLabel": "{event, select, upstream_exhaustion {Upstream exhaustion} budget_threshold {Budget threshold} provider_models_changed {Provider models changed} spend_anomaly {Spend anomaly} key_expiring {Key expiring} key_blocked {Key blocked} pii_blocked {PII blocked} emergency_sign_in {Emergency sign-in} error_rate_spike {Error rate spike} latency_spike {Latency spike} archive_failed {Compliance archive failed} backup_failed {Database backup failed} other {Event}}",
+    "eventHint": "{event, select, upstream_exhaustion {No healthy deployment answered, or the upstream returned 5xx or 429.} budget_threshold {A key, person, project, department, or company crossed a budget alert threshold.} provider_models_changed {The hourly sync found added or removed provider models.} spend_anomaly {A key or project spent far more in the last hour than it usually does at that hour.} key_expiring {A key expires within the warning window set under Alert rules.} key_blocked {Someone blocked a key in the console, the management API, or the assistant.} pii_blocked {The PII policy blocked a request. At most one alert per key every 15 minutes, without the request content.} emergency_sign_in {An emergency-access account signed in locally instead of through the identity provider.} error_rate_spike {The share of 5xx and 429 answers rose above the threshold set under Error rate and latency.} latency_spike {The p95 latency rose above the threshold or far above its usual level, per the rules under Error rate and latency.} archive_failed {A day could not be archived to object storage after three attempts.} backup_failed {The database backup failed three times in a row or is overdue.} other {}}",
     "eventsRequired": "Choose at least one event.",
     "format": "Message format",
     "formatLabel": "{format, select, json {JSON} slack {Slack} teams {Microsoft Teams} other {Format}}",

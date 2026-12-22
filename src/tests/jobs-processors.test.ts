@@ -50,10 +50,11 @@ function audits(action: string): Row[] {
     .map((call) => JSON.parse(String((call.data as Row).afterJson)));
 }
 
-test("the processors are the maintenance sweep, the model sync, webhook and push delivery, and the compliance archive", async () => {
+test("the processors are the maintenance sweep, the model sync, webhook and push delivery, the compliance archive, and the backup", async () => {
   const processors = await import("@/lib/jobs/processors");
   assert.deepEqual(Object.keys(processors).sort(), [
     "processArchive",
+    "processBackup",
     "processMaintenance",
     "processModelSync",
     "processPush",
@@ -120,7 +121,7 @@ test("processWebhook delivers the queued alert and counts BullMQ attempts", asyn
   );
 });
 
-test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async () => {
+test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, archive, and backup queues", async () => {
   spyDuringTest(console, "error").mockImplementation(() => {});
   const { buildQueueWorkers } = await import("@/worker/consumers");
   const { QUEUE_NAMES } = await import("@/lib/jobs/queues");
@@ -128,14 +129,14 @@ test("consumers attach BullMQ workers for the maintenance, models, webhooks, pus
   try {
     assert.deepEqual(
       workers.map((worker) => worker.name),
-      [QUEUE_NAMES.maintenance, QUEUE_NAMES.models, QUEUE_NAMES.webhooks, QUEUE_NAMES.push, QUEUE_NAMES.archive],
+      [QUEUE_NAMES.maintenance, QUEUE_NAMES.models, QUEUE_NAMES.webhooks, QUEUE_NAMES.push, QUEUE_NAMES.archive, QUEUE_NAMES.backup],
     );
   } finally {
     await Promise.all(workers.map((worker) => worker.close(true)));
   }
 });
 
-test("schedules upsert exactly the maintenance, model sync, and archive schedulers", async () => {
+test("schedules upsert exactly the maintenance, model sync, archive, and backup schedulers", async () => {
   spyDuringTest(console, "error").mockImplementation(() => {});
   const schedulers: unknown[][] = [];
   const added: unknown[][] = [];
@@ -155,6 +156,7 @@ test("schedules upsert exactly the maintenance, model sync, and archive schedule
       [QUEUE_NAMES.maintenance, QUEUE_NAMES.maintenance, { every: 60_000 }, { name: QUEUE_NAMES.maintenance, data: {} }],
       [QUEUE_NAMES.models, QUEUE_NAMES.models, { every: 7_200_000 }, { name: QUEUE_NAMES.models, data: {} }],
       [QUEUE_NAMES.archive, QUEUE_NAMES.archive, { every: 300_000 }, { name: QUEUE_NAMES.archive, data: {} }],
+      [QUEUE_NAMES.backup, QUEUE_NAMES.backup, { every: 300_000 }, { name: QUEUE_NAMES.backup, data: {}, opts: { attempts: 1 } }],
     ]);
     assert.deepEqual(
       added.map((call) => call.slice(0, 2)),

@@ -13,6 +13,7 @@ const EVENT_TITLES: Record<WebhookEvent, string> = {
   error_rate_spike: "Error rate spike",
   latency_spike: "Latency spike",
   archive_failed: "Compliance archive failed",
+  backup_failed: "Database backup failed",
 };
 
 const SLACK_SECTION_LIMIT = 3000;
@@ -29,6 +30,7 @@ const EVENT_PAGES: Record<WebhookEvent, string> = {
   error_rate_spike: "/logs",
   latency_spike: "/logs",
   archive_failed: "/settings?tab=archive",
+  backup_failed: "/settings?tab=backups",
 };
 
 function clip(value: string, limit: number): string {

@@ -218,6 +218,8 @@ export type SignInCredential = z.infer<typeof signInCredentialSchema>;
 
 export type LoginJournalEntry = z.infer<typeof loginJournalEntrySchema>;
 
+export type LoginJournalFile = { providerId: string; name: string; sealed: string };
+
 export type SignInStart = {
   method: SignInMethod;
   ticket: string;

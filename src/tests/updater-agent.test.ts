@@ -129,6 +129,28 @@ test("restart resumes a persisted command even after the app has cleared it", as
   }
 });
 
+test("a one-off compose run container is never an update target", async () => {
+  const h = await harness();
+  const inspect = h.options.docker.inspectContainer;
+  h.options.docker.listContainers = async () => [{ Id: "app" }, { Id: "restore" }];
+  h.options.docker.inspectContainer = async (id: string) => {
+    if (id !== "restore") return inspect(id);
+    const app = await inspect("app");
+    assert.ok(app);
+    const Labels = { ...app.Config.Labels, "com.docker.compose.oneoff": "True" };
+    return { ...app, Id: "restore", Name: "/test-app-run-1", Config: { ...app.Config, Labels } } as typeof app;
+  };
+  const agent = createAgent(h.options);
+  try {
+    await agent.start();
+    await agent.tick();
+    assert.equal(h.reports.at(-1)?.targets, 1);
+  } finally {
+    await agent.stop();
+    await h.close();
+  }
+});
+
 test("failed startup recovery is retried before commands execute", async () => {
   const h = await harness();
   const list = h.options.docker.listContainers;

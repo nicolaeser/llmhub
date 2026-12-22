@@ -186,6 +186,10 @@
       "title": "Compliance archive failed",
       "body": "The {dataset} export for {day} failed"
     },
+    "backup_failed": {
+      "title": "Database backup failed",
+      "body": "The database backup is failing or overdue"
+    },
     "digest_daily": {
       "title": "Daily summary",
       "body": "{spend} spent over {requests} requests"

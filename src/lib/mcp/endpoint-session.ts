@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { signingSecret } from "@/lib/crypto";
+import { sessionSecrets, signingSecret } from "@/lib/crypto";
 import type { JsonMap } from "@/types/gateway";
 import type { McpLogLevel } from "@/types/mcp";
 
@@ -43,8 +43,8 @@ function asMap(value: unknown): JsonMap | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonMap) : null;
 }
 
-function mac(purpose: string, payload: string): string {
-  return createHmac("sha256", signingSecret()).update(`mcp-${purpose}:${payload}`).digest("base64url");
+function mac(purpose: string, payload: string, secret = signingSecret()): string {
+  return createHmac("sha256", secret).update(`mcp-${purpose}:${payload}`).digest("base64url");
 }
 
 function sameMac(a: string, b: string): boolean {
@@ -65,7 +65,7 @@ function sealClaims(prefix: string, claims: object): string {
 function openClaims(prefix: string, token: string): JsonMap | null {
   const [head, payload, signature, extra] = token.split(".");
   if (head !== prefix || !payload || !signature || extra !== undefined) return null;
-  if (!sameMac(signature, mac(prefix, payload))) return null;
+  if (!sessionSecrets().some((secret) => sameMac(signature, mac(prefix, payload, secret)))) return null;
   try {
     return asMap(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")));
   } catch {
