@@ -63,6 +63,10 @@
       "hint": "Asks the GitHub releases API at most every six hours and shows Update available in the top bar. Turn it off in networks without internet access.",
       "state": "{state, select, available {Running {current}. {latest} is available.} current {Running {current}, the newest release.} other {Running {current}.}}",
       "open": "Open the release on GitHub"
+    },
+    "project": {
+      "title": "About LLM Hub",
+      "subtitle": "Who develops LLM Hub, and where its source code and releases live."
     }
   },
   "signIn": {
