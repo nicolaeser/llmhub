@@ -7,6 +7,7 @@ import { createTranslator } from "next-intl";
 import BrandMark from "@/components/brand/brand-mark";
 import { reportClientError } from "@/lib/sentry/report-client-error";
 import { errorDigest } from "@/lib/utils/error-digest";
+import { DEFAULT_PALETTE, paletteFromCookieHeader } from "@/lib/utils/palette-cookie";
 import de from "../../lang/de/GlobalError.json";
 import en from "../../lang/en/GlobalError.json";
 
@@ -41,6 +42,10 @@ function readTheme(): "dark" | "light" {
   return storedTheme() === "light" ? "light" : "dark";
 }
 
+function readPalette() {
+  return paletteFromCookieHeader(document.cookie);
+}
+
 function subscribeNever() {
   return () => {};
 }
@@ -48,6 +53,7 @@ function subscribeNever() {
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   const locale = useSyncExternalStore<Locale>(subscribeNever, readLocale, () => "en");
   const theme = useSyncExternalStore(subscribeNever, readTheme, () => "dark");
+  const palette = useSyncExternalStore(subscribeNever, readPalette, () => DEFAULT_PALETTE);
   const t = createTranslator({ locale, messages: MESSAGES[locale] });
   const digest = errorDigest(error);
   useEffect(() => {
@@ -55,7 +61,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
   }, [error, digest]);
 
   return (
-    <html lang={locale} className={`${theme} h-full antialiased`}>
+    <html lang={locale} data-theme={palette} className={`${theme} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <title>{t("documentTitle")}</title>
         <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">

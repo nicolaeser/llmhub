@@ -46,6 +46,7 @@
   "userMenu": {
     "open": "Account menu for {name}",
     "language": "Language",
+    "palette": "Color theme",
     "checkStatus": "Check connection"
   },
   "mobileApp": "Mobile app"

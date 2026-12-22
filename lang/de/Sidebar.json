@@ -46,6 +46,7 @@
   "userMenu": {
     "open": "Kontomenü für {name}",
     "language": "Sprache",
+    "palette": "Farbdesign",
     "checkStatus": "Verbindung prüfen"
   },
   "mobileApp": "Mobile App"

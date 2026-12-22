@@ -12,6 +12,10 @@
   "preferences": {
     "title": "Anzeige",
     "description": "Diese Einstellungen gelten nur für diesen Browser.",
+    "palette": "Farbdesign",
+    "paletteHint": "Jedes Farbdesign hat eine helle und eine dunkle Variante. Dazwischen wechselst du im Benutzermenü.",
+    "paletteName": "{palette, select, indigo {Indigo} lagoon {Lagune} orchid {Orchidee} paper {Papier} graphite {Graphit} other {}}",
+    "paletteDescription": "{palette, select, indigo {Der Standard: Indigo auf kühlen Grautönen.} lagoon {Petrol auf Grautönen mit einem Hauch Meer.} orchid {Magenta auf sanften Pflaumengrautönen.} paper {Tintenblau auf warmen, papierartigen Tönen.} graphite {Schwarz, Weiß und Grau ohne Akzentfarbe.} other {}}",
     "timeZone": "Zeitzone",
     "timeZoneHint": "Datums- und Zeitangaben in der Konsole verwenden diese Zone. Zu Beginn ist es die Zeitzone deines Browsers."
   },

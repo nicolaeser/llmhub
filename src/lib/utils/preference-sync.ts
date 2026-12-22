@@ -2,7 +2,9 @@ import { errorFields } from "@/lib/logging/format";
 
 export const PREFERENCE_CHANNEL = "llmhub-preferences-v1";
 
-type Preference = "sidebar" | "time-zone";
+const PREFERENCES = ["sidebar", "time-zone", "palette"] as const;
+
+type Preference = (typeof PREFERENCES)[number];
 type Subscription = { preference: Preference; listener: () => void };
 
 const subscriptions = new Set<Subscription>();
@@ -40,7 +42,8 @@ export function onPreferenceChange(preference: Preference, listener: () => void)
     channel = openChannel();
     if (channel) {
       channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data === "sidebar" || event.data === "time-zone") notify(event.data);
+        const preference = PREFERENCES.find((name) => name === event.data);
+        if (preference) notify(preference);
       };
     }
     window.addEventListener("focus", syncOnFocus);

@@ -1,8 +1,9 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Card, Description, Label, Radio, RadioGroup } from "@heroui/react";
 
-export type Choice<T extends string> = { id: T; label: string; hint: string };
+export type Choice<T extends string> = { id: T; label: string; hint: string; preview?: ReactNode };
 
 export default function ChoiceCards<T extends string>({
   label,
@@ -49,6 +50,7 @@ export default function ChoiceCards<T extends string>({
                   <span className="min-w-0 flex-1 space-y-1">
                     <Label>{option.label}</Label>
                     <span className="block text-xs font-normal text-muted">{option.hint}</span>
+                    {option.preview ? <span className="block pt-2">{option.preview}</span> : null}
                   </span>
                 </Radio.Content>
               </Radio>

@@ -12,6 +12,10 @@
   "preferences": {
     "title": "Display",
     "description": "These settings apply to this browser only.",
+    "palette": "Color theme",
+    "paletteHint": "Each color theme has a light and a dark version. Switch between them in the user menu.",
+    "paletteName": "{palette, select, indigo {Indigo} lagoon {Lagoon} orchid {Orchid} paper {Paper} graphite {Graphite} other {}}",
+    "paletteDescription": "{palette, select, indigo {The standard look: indigo on cool greys.} lagoon {Teal on greys with a hint of sea.} orchid {Magenta on soft plum greys.} paper {Ink blue on warm, paper-like tones.} graphite {Black, white and grey, without an accent color.} other {}}",
     "timeZone": "Time zone",
     "timeZoneHint": "Dates and times across the console use this zone. It starts as your browser's time zone."
   },
