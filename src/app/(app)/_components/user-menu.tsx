@@ -2,7 +2,7 @@
 
 import { useRef, useSyncExternalStore, useTransition } from "react";
 import { Avatar, Dropdown, Header, Label, Separator, Tooltip } from "@heroui/react";
-import { ChevronsUpDown, LogOut, Moon, RefreshCw, Smartphone, Sun, UserRound } from "lucide-react";
+import { ChevronsUpDown, LogOut, Moon, Palette, RefreshCw, Smartphone, Sun, UserRound } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import type { Key } from "react-aria-components";
@@ -142,6 +142,10 @@ export default function UserMenu({ user, variant }: { user: ConsoleUser; variant
               ))}
             </Dropdown.Section>
             <Separator />
+            <Dropdown.Item id="palette" href="/account?tab=preferences" textValue={t("userMenu.palette")}>
+              <Palette size={16} aria-hidden className="shrink-0 text-muted" />
+              <Label>{t("userMenu.palette")}</Label>
+            </Dropdown.Item>
             <Dropdown.Item id="theme" textValue={tCommon("theme.toggle", { isDark: isDark ? "true" : "false" })}>
               {isDark ? (
                 <Sun size={16} aria-hidden className="shrink-0 text-muted" />
