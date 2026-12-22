@@ -8,6 +8,7 @@ import { useClock } from "@/lib/hooks/use-clock";
 import type { ServerHealth } from "@/types/updates";
 import { useBuildStatus } from "./build-status";
 import { useConsoleScope } from "./console-scope";
+import { ProjectCredits, VersionLink } from "./project-credits";
 import { phasePercent, updaterActive } from "./updater-history-view";
 import UpdaterPanel, { Fact } from "./updater-panel";
 
@@ -58,7 +59,7 @@ export default function LiveBadge() {
             <ul className="divide-y divide-border">
               <Fact label={t("live.connection")}>{label}</Fact>
               <Fact label={t("live.version")}>
-                <code className="font-mono text-xs break-all">{served?.version ?? build?.loaded ?? ""}</code>
+                <VersionLink version={served?.version ?? build?.loaded ?? ""} />
               </Fact>
               {served ? <Fact label={t("live.started")}>{format.relativeTime(new Date(served.startedAt), now)}</Fact> : null}
             </ul>
@@ -74,6 +75,8 @@ export default function LiveBadge() {
                 />
               </>
             ) : null}
+            <Separator />
+            <ProjectCredits />
           </Popover.Dialog>
         </Popover.Content>
       </Popover>

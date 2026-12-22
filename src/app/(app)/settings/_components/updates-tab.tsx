@@ -9,6 +9,7 @@ import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
 import type { UpdaterView } from "@/types/updates";
 import { useBuildStatus } from "../../_components/build-status";
+import { ProjectFacts } from "../../_components/project-credits";
 import UpdaterActivity from "../../_components/updater-activity";
 import { AutoUpdateSwitch, UpdateChimeSwitch, UpdaterButtons } from "../../_components/updater-controls";
 import UpdaterHistory from "../../_components/updater-history";
@@ -107,6 +108,10 @@ export default function UpdatesTab() {
             </a>
           ) : null}
         </div>
+      </SettingSection>
+
+      <SettingSection title={t("project.title")} subtitle={t("project.subtitle")}>
+        <ProjectFacts version={releases.current} />
       </SettingSection>
     </div>
   );

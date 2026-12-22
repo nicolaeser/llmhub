@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import {
@@ -128,4 +128,43 @@ test("without a notice the footer status slot keeps the version in place", async
     }),
   );
   assert.equal(html, '<p class="truncate text-xs text-muted" title="v2026.10.07.38e8b1b">Version v2026.10.07.38e8b1b</p>');
+});
+
+test("the server status menu and the updates settings credit the project and link to GitHub", async () => {
+  const { ProjectCredits, ProjectFacts } = await import("@/app/(app)/_components/project-credits");
+  const version = "v2026.10.07.38e8b1b";
+  const repository = "https://github.com/nicolaeser/llmhub";
+  const linksOf = (locale: "en" | "de", child: ReactElement) => {
+    const messages = JSON.parse(readFileSync(path.join(root, `lang/${locale}/Common.json`), "utf8"));
+    const html = renderToStaticMarkup(
+      createElement(NextIntlClientProvider, { locale, timeZone: "UTC", messages: { Common: messages }, children: child }),
+    );
+    const links = html.match(/<a [^>]*>/g) ?? [];
+    for (const link of links) assert.match(link, /target="_blank" rel="noreferrer noopener"/);
+    return { html, hrefs: links.map((link) => /href="([^"]*)"/.exec(link)?.[1]) };
+  };
+
+  for (const locale of ["en", "de"] as const) {
+    const credits = linksOf(locale, createElement(ProjectCredits));
+    assert.match(credits.html, /Nico Laeser/);
+    assert.deepEqual(credits.hrefs, ["https://github.com/nicolaeser", `${repository}/blob/main/LICENSE`, repository, `${repository}/issues`]);
+
+    const facts = linksOf(locale, createElement(ProjectFacts, { version }));
+    assert.deepEqual(facts.hrefs, [
+      `${repository}/releases/tag/${version}`,
+      "https://github.com/nicolaeser",
+      repository,
+      `${repository}/blob/main/LICENSE`,
+      `${repository}/releases`,
+      `${repository}/issues`,
+    ]);
+    const local = linksOf(locale, createElement(ProjectFacts, { version: DEVELOPMENT_BUILD }));
+    assert.equal(local.hrefs.length, facts.hrefs.length - 1);
+    assert.match(local.html, /development/);
+  }
+
+  const badge = await readJsx(path.join(components, "live-badge.tsx"));
+  assert.ok(rendersComponent(badge, importedAs(badge, "./project-credits", "ProjectCredits")));
+  const updates = await readJsx(path.join(root, "src/app/(app)/settings/_components/updates-tab.tsx"));
+  assert.ok(rendersComponent(updates, importedAs(updates, "../../_components/project-credits", "ProjectFacts")));
 });
