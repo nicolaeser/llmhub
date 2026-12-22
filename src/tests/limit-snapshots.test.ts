@@ -408,6 +408,32 @@ test("a poll that finds the account usable again frees its cooled deployments, a
   assert.equal((await coolingDown(ids, now + 2 * MINUTE)).size, 0);
 });
 
+test("a usage limit that named a reset hours away ends with the first later read that shows room", async () => {
+  const { refreshLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  const { recordFailure, coolingDown, resetProviderHealthMemory } = await import("@/lib/gateway/routing/provider-health");
+  resetProviderHealthMemory();
+  const target = await account();
+  const route = `${target.id}-model`;
+  deploymentsByProvider.set(target.id, [route]);
+  const now = Date.now();
+  const resetAt = now + 3 * HOUR;
+  const limitedAt = (at: number) => recordFailure(route, at, resetAt, { reason: "limit", status: 429, retryAt: resetAt });
+  const held = async (at: number) => (await coolingDown([route], at)).has(route);
+  limitedAt(now);
+
+  respond(() => usage(100, 3 * 3_600));
+  await refreshLimits(target, { kind: "scheduled" }, { now: now + MINUTE, random: () => 0.5 });
+  assert.equal(await held(now + MINUTE), true);
+
+  respond(() => usage(40));
+  await refreshLimits(target, { kind: "manual" }, { now: now + 5 * MINUTE, random: () => 0.5 });
+  assert.equal(await held(now + 5 * MINUTE), false);
+
+  limitedAt(now + 11 * MINUTE);
+  await refreshLimits(target, { kind: "manual" }, { now: now + 10 * MINUTE, random: () => 0.5 });
+  assert.equal(await held(now + 11 * MINUTE), true);
+});
+
 test("stream traffic marks an account as streaming for one poll interval", async () => {
   const { recordStreamTraffic, isStreamingActive, LIMITS_POLL_MS } = await import("@/lib/gateway/upstreams/limit-store");
   const now = Date.now();

@@ -56,6 +56,7 @@ import ConnectInviteDialog from "./connect-invite-dialog";
 import ConnectJoinDialog from "./connect-join-dialog";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import ConnectShareDialog from "./connect-share-dialog";
+import ConnectStatsSection from "./connect-stats";
 import {
   ACCOUNT_POOLS,
   ACCOUNT_STATUS_COLOR,
@@ -694,6 +695,8 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
           </ul>
         )}
       </section>
+
+      <ConnectStatsSection shares={data.shares} links={data.links} />
 
       {canManage ? (
         <>

@@ -32,6 +32,14 @@ export async function settleAction<T>(load: ActionLoader<T>): Promise<T | Action
   }
 }
 
+export async function fetchAction<T>(url: string): Promise<T | ActionFail> {
+  const res = await fetch(url, { cache: "no-store" });
+  const body: unknown = await res.json().catch(() => null);
+  if (res.ok && body) return body as T;
+  const code = body && typeof body === "object" ? (body as { code?: unknown }).code : undefined;
+  return actionFail(typeof code === "string" && isActionCode(code) ? code : "REQUEST_FAILED");
+}
+
 type FailListener = (error: string) => void;
 
 let failListener: FailListener | null = null;

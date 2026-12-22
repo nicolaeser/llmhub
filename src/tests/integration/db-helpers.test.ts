@@ -4,7 +4,7 @@ import db from "@/lib/db/prisma";
 import { isForeignKeyViolation, isNoRows, isSerializationFailure, isUniqueViolation, violatedConstraint } from "@/lib/db/errors";
 import { containsPattern } from "@/lib/db/like";
 import { rollups } from "@/lib/db/rollups";
-import { arrays, atomic } from "@/lib/db/sql";
+import { arrays, atomic, dates } from "@/lib/db/sql";
 import { withSerializableRetry } from "@/lib/db/serializable";
 import { closeDatabase, uniqueName } from "./support/database";
 
@@ -119,6 +119,37 @@ test("array filters match inside ORM where callbacks", async () => {
     assert.equal(escaped.length, 0);
   } finally {
     await db.orm.public.ModelGroup.where((g) => g.alias.like(`${alias}%`)).deleteAndCount();
+  }
+});
+
+test("the UTC day of a timestamp ignores the time zone of the database session", async () => {
+  const providerId = uniqueName("provider");
+  const moments = ["2026-12-01T00:00:00.000Z", "2026-12-01T23:59:59.999Z", "2026-12-02T00:00:00.000Z"];
+  try {
+    await db.orm.public.RequestLog.createAndCount(moments.map((moment) => ({ providerId, createdAt: new Date(moment) })));
+    for (const zone of ["UTC", "Pacific/Kiritimati", "America/Los_Angeles"]) {
+      const rows = await db.transaction(async (tx) => {
+        await tx.execute(tx.raw.sql`SELECT set_config('TimeZone', ${zone}, true)`.affectedCount().build());
+        return tx.query(
+          tx.sql.public.RequestLog.select("day", (log, fns) => dates.utcDay(fns, log.createdAt))
+            .select("requests", (_log, fns) => fns.count())
+            .where((log, fns) => fns.eq(log.providerId, providerId))
+            .groupBy("day")
+            .orderBy("day")
+            .build(),
+        );
+      });
+      assert.deepEqual(
+        rows,
+        [
+          { day: "2026-12-01", requests: 2 },
+          { day: "2026-12-02", requests: 1 },
+        ],
+        zone,
+      );
+    }
+  } finally {
+    await db.orm.public.RequestLog.where({ providerId }).deleteAndCount();
   }
 });
 

@@ -89,7 +89,7 @@ export function SectionLoading({ shape = "list", rows = 3 }: { shape?: SectionSh
   );
 }
 
-export function LoadError({ state, className }: { state: LoadStatus; className?: string }) {
+export function LoadError({ state, title, className }: { state: LoadStatus; title?: string; className?: string }) {
   const t = useTranslations("Common");
   const tError = useTranslations("Error");
   if (state.error === null) return null;
@@ -97,7 +97,7 @@ export function LoadError({ state, className }: { state: LoadStatus; className?:
     <Alert status="danger" className={className}>
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>{t("loadFailed")}</Alert.Title>
+        <Alert.Title>{title ?? t("loadFailed")}</Alert.Title>
         <Alert.Description>{tError("code", { code: state.error })}</Alert.Description>
       </Alert.Content>
       <Button size="sm" variant="danger-soft" isPending={state.pending} onPress={() => state.reload()}>

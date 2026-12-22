@@ -1,4 +1,5 @@
 import { param } from "@prisma/orm-postgres/runtime";
+import type { Expression, Functions, QueryContext } from "@prisma/orm-postgres/builder/types";
 import type { OrmFunctions } from "@prisma/orm-postgres/orm-client";
 import type { Contract } from "@/generated/prisma/contract";
 import contractJson from "@/generated/prisma/contract.json";
@@ -23,6 +24,7 @@ interface Fragment {
 }
 type OrmFns = OrmFunctions<Contract>;
 type FieldExpression = Parameters<OrmFns["raw"]>[1];
+type UtcTimestamp = Expression<{ codecId: "pg/timestamp-date@1"; nullable: false }>;
 interface RawFns {
   raw(strings: TemplateStringsArray, ...values: unknown[]): Fragment;
   and(...predicates: unknown[]): unknown;
@@ -179,5 +181,10 @@ function arrayIsNotEmpty(fns: OrmFns, field: FieldExpression) {
   return fns.raw`cardinality(${field}) > 0`.returns("pg/bool@1");
 }
 
+function utcDayOf(fns: Pick<Functions<QueryContext>, "raw">, timestamp: UtcTimestamp) {
+  return fns.raw`${timestamp}::date`.returns("pg/date-string@1");
+}
+
 export const atomic = { increment, incrementReturning, upsertIncrement };
 export const arrays = { has: arrayHas, hasSome: arrayHasSome, isEmpty: arrayIsEmpty, isNotEmpty: arrayIsNotEmpty };
+export const dates = { utcDay: utcDayOf };

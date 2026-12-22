@@ -672,6 +672,7 @@ const CHAT: AppApiOperation[] = [
 
 const CONNECT: AppApiOperation[] = [
   op("GET", "/connect", P.PROVIDERS_READ, "LLM Hub Connect: shares, links, shareable accounts and usage", platform),
+  op("GET", "/connect/stats", P.PROVIDERS_READ, "Connect statistics per day, share, link and model (days=7, 30 or 90)", platform),
   op(
     "POST",
     "/connect/shares",

@@ -69,6 +69,10 @@ export const connectLinkLoggingSchema = z
   })
   .refine((data) => data.requireNoLogging !== undefined || data.requireNoPii !== undefined);
 
+export const CONNECT_STATS_RANGES = [7, 30, 90] as const;
+
+export const connectStatsSchema = z.object({ days: z.literal(CONNECT_STATS_RANGES).default(30) });
+
 const text = (max: number) => z.string().max(max);
 const count = z.number().finite().min(0);
 
