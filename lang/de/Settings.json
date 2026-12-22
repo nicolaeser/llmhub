@@ -63,6 +63,10 @@
       "hint": "Fragt höchstens alle sechs Stunden die GitHub-Releases ab und zeigt oben „Update verfügbar“. Schalte es in Netzen ohne Internetzugang aus.",
       "state": "{state, select, available {Installiert ist {current}. Verfügbar ist {latest}.} current {Installiert ist {current}, das neueste Release.} other {Installiert ist {current}.}}",
       "open": "Release auf GitHub öffnen"
+    },
+    "project": {
+      "title": "Über LLM Hub",
+      "subtitle": "Wer LLM Hub entwickelt und wo Quellcode und Releases liegen."
     }
   },
   "signIn": {

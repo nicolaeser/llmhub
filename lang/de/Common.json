@@ -137,5 +137,15 @@
     "hours": "{hours, select, 0 {Bis zum Fortsetzen} 1 {1 Stunde} 24 {1 Tag} 168 {7 Tage} other {{hours, number, integer} Stunden}}",
     "until": "{timed, select, yes {Wird am {until} von selbst fortgesetzt.} other {Bleibt pausiert, bis jemand die Pause beendet.}}",
     "state": "{scope, select, member {Person pausiert} project {Projekt pausiert} team {Abteilung pausiert} org {Unternehmen pausiert} other {Pausiert}}{timed, select, yes { bis {until}} other {}}"
+  },
+  "project": {
+    "credit": "LLM Hub wird von <author>{name}</author> entwickelt und steht unter der <terms>{license}-Lizenz</terms>.",
+    "github": "GitHub",
+    "issue": "Problem melden",
+    "releases": "Alle Releases",
+    "version": "Version",
+    "author": "Entwickelt von",
+    "source": "Quellcode",
+    "license": "Lizenz"
   }
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, afterEach } from "bun:test";
+import { releaseUrl } from "@/lib/updates/project";
 import { releaseChannel, updateStatus } from "@/lib/updates/release-status";
 import type { PublishedRelease } from "@/types/updates";
 
@@ -30,6 +31,11 @@ test("release channels follow the CI tag formats", () => {
   assert.equal(releaseChannel("vdev2026.11.15.9472612"), "dev");
   assert.equal(releaseChannel("development"), null);
   assert.equal(releaseChannel("0.1.0"), null);
+});
+
+test("only published builds link to their GitHub release", () => {
+  for (const { tag, url } of releases) assert.equal(releaseUrl(tag), url);
+  for (const build of ["development", "0.1.0", "", "v2026.10.07.671389b/../../evil"]) assert.equal(releaseUrl(build), null, build);
 });
 
 test("existing development installs discover releases using the new version prefix", () => {

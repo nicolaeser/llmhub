@@ -6,10 +6,11 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { currentBuild } from "@/lib/updates/build";
+import { PROJECT_REPOSITORY } from "@/lib/updates/project";
 import { noUpdate, releaseChannel, updateStatus } from "@/lib/updates/release-status";
 import type { PublishedRelease, UpdateStatus } from "@/types/updates";
 
-export const RELEASES_URL = "https://api.github.com/repos/nicolaeser/llmhub/releases?per_page=30";
+export const RELEASES_URL = `https://api.github.com/repos/${PROJECT_REPOSITORY}/releases?per_page=30`;
 
 const CHECK_TTL_MS = 6 * 3_600_000;
 const FAILURE_TTL_MS = 30 * 60_000;
