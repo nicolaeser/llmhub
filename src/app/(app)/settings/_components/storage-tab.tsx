@@ -1,18 +1,19 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Alert, Button, Chip, Disclosure, Spinner, toast } from "@heroui/react";
+import { Button, Chip, Disclosure, Spinner, toast } from "@heroui/react";
 
 import { useTranslations } from "next-intl";
 import { SettingSection, SettingText } from "./setting-fields";
 import { useErrorToast } from "@/components/console/use-error-toast";
-import { hasPlaceholder, presetEndpoint, S3_ADDRESSING, S3_PRESETS, s3Preset } from "@/lib/s3/presets";
+import { hasPlaceholder } from "@/lib/s3/presets";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
-import type { S3PresetId, S3ProbeResult, S3Settings } from "@/types/s3";
+import type { S3ProbeResult, S3Settings } from "@/types/s3";
 import { loadStorageSettingsAction, saveStorageSettingsAction, testStorageSettingsAction } from "../_action";
-import OptionSelect from "./option-select";
+import ProbeAlert, { probeValues } from "./probe-alert";
 import SaveBar, { SettingsLead } from "./save-bar";
+import StorageFields from "./storage-fields";
 import TabState from "./tab-state";
 
 export default function StorageTab() {
@@ -30,27 +31,11 @@ export default function StorageTab() {
 
   const settings = draft ?? view.settings;
   const disabled = !view.canManage || pending;
-  const preset = s3Preset(settings.preset);
   const endpointPending = hasPlaceholder(settings.endpoint);
   const update = (patch: Partial<S3Settings>) => {
     setDraft({ ...settings, ...patch });
     setProbe(null);
   };
-
-  function pickPreset(id: S3PresetId) {
-    const next = s3Preset(id);
-    update({
-      preset: id,
-      region: next.region,
-      endpoint: presetEndpoint(next, next.region),
-      addressing: next.addressing,
-    });
-  }
-
-  function changeRegion(region: string) {
-    const templated = preset.endpoint.includes("{region}") && settings.endpoint === presetEndpoint(preset, settings.region);
-    update({ region, ...(templated ? { endpoint: presetEndpoint(preset, region) } : {}) });
-  }
 
   function save() {
     start(async () => {
@@ -80,23 +65,7 @@ export default function StorageTab() {
     <div className="space-y-8">
       <SettingsLead description={t("description")} canManage={view.canManage} />
 
-      {probe ? (
-        <Alert status={probe.ok ? "success" : "danger"}>
-          <Alert.Indicator />
-          <Alert.Content className="min-w-0">
-            <Alert.Title>{t("probe.title", { ok: probe.ok ? "true" : "false" })}</Alert.Title>
-            <Alert.Description className="break-words">
-              {probe.ok
-                ? t("probe.ok", { ms: probe.latencyMs, key: probe.key })
-                : t("probe.failed", {
-                    code: probe.code,
-                    step: probe.step ?? "none",
-                    status: probe.status ? String(probe.status) : "none",
-                  })}
-            </Alert.Description>
-          </Alert.Content>
-        </Alert>
-      ) : null}
+      {probe ? <ProbeAlert probe={probe} failure={probe.ok ? "" : t("probe.failed", probeValues(probe))} /> : null}
 
       <SettingSection title={t("bucket.title")} subtitle={t("bucket.subtitle")}>
         <div className="flex flex-wrap items-center gap-3">
@@ -104,65 +73,7 @@ export default function StorageTab() {
             {t("state", { active: view.active ? "true" : "false" })}
           </Chip>
         </div>
-        <div className="grid gap-4 md:grid-cols-2 md:items-start">
-          <OptionSelect
-            label={t("preset")}
-            value={settings.preset}
-            options={S3_PRESETS.map((item) => ({
-              id: item.id,
-              label: t("presets.name", { id: item.id }),
-              description: t("presets.note", { id: item.id }),
-            }))}
-            onChange={pickPreset}
-            isDisabled={disabled}
-            description={t("presets.note", { id: settings.preset })}
-          />
-          <SettingText
-            label={t("field", { field: "bucket" })}
-            value={settings.bucket}
-            onChange={(bucket) => update({ bucket })}
-            isDisabled={disabled}
-            hint={t("bucketHint")}
-          />
-          <SettingText
-            label={t("field", { field: "region" })}
-            value={settings.region}
-            onChange={changeRegion}
-            isDisabled={disabled}
-            placeholder={preset.region}
-          />
-          <SettingText
-            label={t("field", { field: "endpoint" })}
-            value={settings.endpoint}
-            onChange={(endpoint) => update({ endpoint })}
-            isDisabled={disabled}
-            placeholder={presetEndpoint(preset, settings.region) || "https://s3.example.com"}
-            hint={endpointPending ? t("endpointPlaceholder") : t("endpointHint")}
-          />
-          <SettingText
-            label={t("field", { field: "prefix" })}
-            value={settings.prefix}
-            onChange={(prefix) => update({ prefix })}
-            isDisabled={disabled}
-            placeholder="llmhub"
-          />
-          <OptionSelect
-            label={t("field", { field: "addressing" })}
-            value={settings.addressing}
-            options={S3_ADDRESSING.map((mode) => ({
-              id: mode,
-              label: t("addressing", { mode: mode.replace("-", "_") }),
-              description: t("addressingHint", { mode: mode.replace("-", "_") }),
-            }))}
-            onChange={(addressing) => update({ addressing })}
-            isDisabled={disabled}
-          />
-        </div>
-        {preset.docs ? (
-          <a href={preset.docs} target="_blank" rel="noreferrer noopener" className="text-sm font-medium text-accent">
-            {t("presets.docs", { id: settings.preset })}
-          </a>
-        ) : null}
+        <StorageFields value={settings} onChange={update} isDisabled={disabled} prefixPlaceholder="llmhub" />
         <Disclosure>
           <Disclosure.Heading>
             <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-sm text-muted">

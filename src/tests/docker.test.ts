@@ -78,7 +78,7 @@ test("every stage builds on the rolling Alpine tag of the packageManager's Bun m
   assert.equal(froms[0][1], `oven/bun:${major}-alpine`, "a major tag picks up Bun and Alpine security releases on every build");
   assert.doesNotMatch(dockerfile, /@sha256:|^FROM \S+:\d+\.\d+/m);
   for (const [, image, stage] of froms.slice(1)) assert.equal(image, stage === "builder" ? "deps" : "base");
-  assert.doesNotMatch(dockerfile, /apk add|apt-get|dumb-init|\bnode:\d|\bnpm\b|\bnpx\b|NODE_OPTIONS/);
+  assert.doesNotMatch(dockerfile, /apk add (?!--no-cache postgresql18-client\n)|apt-get|dumb-init|\bnode:\d|\bnpm\b|\bnpx\b|NODE_OPTIONS/);
 });
 
 test("the runner applies pending Alpine updates on every build", async () => {
@@ -89,7 +89,9 @@ test("the runner applies pending Alpine updates on every build", async () => {
   const step = runner.indexOf("RUN apk upgrade --no-cache\n");
   assert.ok(step > runner.indexOf("ENV BUILD_ID=${BUILD_ID}"), "re-run on every build so a cached layer never skips an Alpine fix");
   assert.ok(step < runner.indexOf("USER node"), "run by root");
-  assert.equal(dockerfile.match(/\bapk\b/g)?.length, 1);
+  const client = runner.indexOf("RUN apk add --no-cache postgresql18-client\n");
+  assert.ok(client > step && client < runner.indexOf("USER node"), "the client comes from the updated package index");
+  assert.equal(dockerfile.match(/\bapk\b/g)?.length, 2);
 });
 
 test("the runner only carries runtime files and runs as the node user with node resolving to Bun", async () => {
@@ -743,13 +745,52 @@ test("the keeper refreshes sign-ins from the image without the app, Redis, or mi
   assert.equal(JSON.parse(pkg).scripts["keeper:build"], "bun scripts/build-keeper.mjs");
   assert.match(build, /^import \{ build \} from "bun";$/m);
   assert.match(build, /await build\(\{/);
-  assert.match(build, /entrypoints: \[`\$\{root\}src\/keeper\/main\.ts`\]/);
-  assert.match(build, /outdir: `\$\{root\}\$\{KEEPER_OUT_DIR\}`/);
+  assert.match(build, /entrypoints: \[`\$\{root\}src\/\$\{name\}\/main\.ts`\]/);
+  assert.match(build, /outdir: `\$\{root\}\$\{outDir\}`/);
+  assert.match(build, /await bundle\("keeper", KEEPER_OUT_DIR\);/);
   assert.match(build, /KEEPER_OUT_DIR = "\.next\/keeper"/);
-  assert.match(build, /naming: \{ entry: "keeper\.mjs"/);
+  assert.match(build, /naming: \{ entry: `\$\{name\}\.mjs`/);
   assert.match(build, /splitting: true/);
   assert.match(build, /external: \["pg-native"\]/);
   assert.match(dockerfile, /bun run build && bun run keeper:build/);
+});
+
+test("the image carries the backup tool and the PostgreSQL client of the bundled server", async () => {
+  const [deploy, dockerfile, build] = await Promise.all([file("docker-compose.yml"), file("Dockerfile"), file("scripts/build-keeper.mjs")]);
+  const major = /image: postgres:(\d+)-alpine/.exec(deploy)?.[1];
+  assert.match(dockerfile, new RegExp(`apk add --no-cache postgresql${major}-client`));
+  assert.match(dockerfile, /\/app\/\.next\/backup \.\/backup/);
+  assert.match(build, /await bundle\("backup", BACKUP_OUT_DIR\);/);
+});
+
+test.skipIf(!modernBash)("generate-env.sh --rotate-app-secret keeps the old secret and every other line", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "llmhub-rotate-"));
+  const output = path.join(dir, ".env");
+  const old = "o".repeat(40);
+  const run = () =>
+    spawnSync("bash", [path.join(root, "generate-env.sh"), "--rotate-app-secret"], {
+      encoding: "utf8",
+      input: "",
+      env: { NODE_ENV: "production", PATH: process.env.PATH ?? "", ENV_OUTPUT: output },
+    });
+  try {
+    assert.equal(run().status, 1);
+    await writeFile(output, `# kept\nNODE_ENV=production\nAPP_SECRET=${old}\nEXTRA='a b'\n`);
+    const first = run();
+    assert.equal(first.status, 0, first.stderr);
+    const once = await readFile(output, "utf8");
+    const secret = /^APP_SECRET=([0-9a-f]{64})$/m.exec(once)?.[1];
+    assert.ok(secret);
+    assert.ok(!first.stderr.includes(secret) && !first.stderr.includes(old));
+    assert.equal(once, `# kept\nNODE_ENV=production\nAPP_SECRET=${secret}\nAPP_SECRET_PREVIOUS=${old}\nEXTRA='a b'\n`);
+    assert.equal(run().status, 0);
+    const twice = await readFile(output, "utf8");
+    assert.match(twice, new RegExp(`^APP_SECRET_PREVIOUS=${secret},${old}$`, "m"));
+    assert.equal(twice.match(/^APP_SECRET/gm)?.length, 2);
+    assert.equal((await stat(output)).mode & 0o777, 0o600);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("Redis snapshots atomically and keeps accepting writes when a snapshot fails", async () => {

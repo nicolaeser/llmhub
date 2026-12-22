@@ -2,7 +2,7 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { matchTotp, openTotpSecret } from "@/lib/auth/totp";
-import { normalizeRecoveryCode, recoveryCodeHash } from "@/lib/auth/recovery-codes";
+import { normalizeRecoveryCode, recoveryCodeHashes } from "@/lib/auth/recovery-codes";
 import { clearSecondFactorFailures, releaseAttempts, reserveSecondFactorAttempt, secondFactorLockReached } from "@/lib/auth/throttle";
 import { SYSTEM_ACTOR, recordSecurityEvent, securityEvent, userActor } from "@/lib/auth/security-events";
 import type { SecondFactorProof } from "@/types/security";
@@ -51,11 +51,10 @@ async function consumeTotp(userId: string, row: { secret: string; lastTimeStep: 
 async function consumeRecoveryCode(userId: string, code: string): Promise<boolean> {
   const normalized = normalizeRecoveryCode(code);
   if (!normalized) return false;
-  const count = await db.orm.public.RecoveryCode.where({
-    userId,
-    codeHash: recoveryCodeHash(normalized),
-    usedAt: null,
-  }).updateAndCount({ usedAt: new Date() });
+  const hashes = await recoveryCodeHashes(normalized);
+  const count = await db.orm.public.RecoveryCode.where({ userId, usedAt: null })
+    .where((row) => row.codeHash.in(hashes))
+    .updateAndCount({ usedAt: new Date() });
   if (count !== 1) return false;
   await recordSecurityEvent(userId, userActor(userId), "2fa.recovery_used");
   return true;

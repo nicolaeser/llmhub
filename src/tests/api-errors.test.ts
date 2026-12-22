@@ -239,6 +239,7 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
       "settings/mobile-app.ts",
       "settings/sign-in.ts",
       "settings/compliance-archive.ts",
+      "settings/backups.ts",
       "settings/catalog.ts",
       "models/aliases.ts",
       "rag/console.ts",

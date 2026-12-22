@@ -5,9 +5,9 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { getQueueConnectionOptions } from "@/lib/jobs/connection";
 import { QUEUE_NAMES } from "@/lib/jobs/queues";
-import { processArchive, processMaintenance, processModelSync, processPush, processWebhook } from "@/lib/jobs/processors";
+import { processArchive, processBackup, processMaintenance, processModelSync, processPush, processWebhook } from "@/lib/jobs/processors";
 import { wrapWorkerProcessor } from "@/lib/sentry/worker-jobs";
-import type { ArchiveJobData, MaintenanceJobData, ModelSyncJobData, PushJobData, WebhookJobData } from "@/types/jobs";
+import type { ArchiveJobData, BackupJobData, MaintenanceJobData, ModelSyncJobData, PushJobData, WebhookJobData } from "@/types/jobs";
 
 const CONCURRENCY = 1;
 const LOCK_DURATION_MS = 60_000;
@@ -51,6 +51,7 @@ export function buildQueueWorkers(): Worker[] {
     new Worker(QUEUE_NAMES.webhooks, wrapWorkerProcessor<WebhookJobData>(QUEUE_NAMES.webhooks, processWebhook), workerOptions()),
     new Worker(QUEUE_NAMES.push, wrapWorkerProcessor<PushJobData>(QUEUE_NAMES.push, processPush), workerOptions()),
     new Worker(QUEUE_NAMES.archive, wrapWorkerProcessor<ArchiveJobData>(QUEUE_NAMES.archive, processArchive), workerOptions()),
+    new Worker(QUEUE_NAMES.backup, wrapWorkerProcessor<BackupJobData>(QUEUE_NAMES.backup, processBackup), workerOptions()),
   ];
   workers.forEach(attachListeners);
   return workers;

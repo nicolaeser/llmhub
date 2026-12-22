@@ -1,7 +1,7 @@
 {
   "title": "Einstellungen",
   "subtitle": "Anmeldung, Speicher, Protokollierung, Cache und Modellkatalog. Infrastruktur-Secrets bleiben in der Umgebung.",
-  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} mobile_app {Mobile App} other {Einstellungen}}",
+  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} backups {Backups} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} mobile_app {Mobile App} other {Einstellungen}}",
   "save": "Speichern",
   "saved": "Einstellungen gespeichert",
   "readOnly": "Du kannst diese Einstellungen ansehen. Zum Ändern brauchst du die Berechtigung Einstellungen verwalten.",
@@ -290,6 +290,70 @@
       "hint": "Starte LLM Hub nach Änderungen an S3_ACCESS_KEY_ID oder S3_SECRET_ACCESS_KEY neu."
     }
   },
+  "backups": {
+    "description": "Kopiert die Datenbank nach Zeitplan in einen S3-kompatiblen Speicher, verschlüsselt mit einem Schlüssel aus APP_SECRET. Der Speicheranbieter kann sie nicht lesen.",
+    "health": "{health, select, waiting {Wartet auf das erste Backup} running {Backup läuft} healthy {In Ordnung} failing {Schlägt fehl} overdue {Überfällig} other {Aus}}",
+    "error": "{code, select, TOOL_MISSING {pg_dump fehlt. Verwende das offizielle Image.} VERSION_MISMATCH {Der PostgreSQL-Server ist neuer als pg_dump in diesem Image. Aktualisiere LLM Hub.} DUMP_FAILED {PostgreSQL ließ sich nicht vollständig lesen. Das App-Log zeigt die Meldung von pg_dump.} INCOMPLETE_UPLOAD {Die gespeicherte Datei fehlt oder hat die falsche Größe.} UNREACHABLE {Der Speicher hat nicht geantwortet. Prüfe Endpunkt und Netzwerk.} AUTH {Der Speicher hat den Access Key abgelehnt.} SIGNATURE {Der Secret Key oder die Region passt nicht.} DENIED {Der Access Key darf in diesem Bucket nicht schreiben, auflisten oder lesen.} NO_BUCKET {Der Bucket existiert an diesem Endpunkt nicht.} REGION {Der Bucket liegt in einer anderen Region oder braucht einen anderen Endpunkt.} other {Das Backup ist fehlgeschlagen. Das App-Log zeigt die Ursache.}}",
+    "secret": {
+      "title": "{removable, select, true {Das bisherige APP_SECRET wird nicht mehr gebraucht} other {APP_SECRET wird gewechselt}}",
+      "stored": "{done, select, true {Alle gespeicherten Geheimnisse sind mit dem neuen APP_SECRET verschlüsselt.} other {Gespeicherte Geheimnisse werden gerade mit dem neuen APP_SECRET verschlüsselt. Das dauert ein bis zwei Minuten.}}",
+      "unreadable": "{count, plural, one {# gespeicherter Wert lässt sich mit keinem der eingetragenen Secrets öffnen und muss neu eingegeben werden.} other {# gespeicherte Werte lassen sich mit keinem der eingetragenen Secrets öffnen und müssen neu eingegeben werden.}}",
+      "backups": "{count, plural, one {# Backup braucht noch das bisherige Secret, und zwar bis {until, date, medium}.} other {# Backups brauchen noch das bisherige Secret, das letzte bis {until, date, medium}.}} Behalte APP_SECRET_PREVIOUS bis dahin.",
+      "remove": "Entferne APP_SECRET_PREVIOUS aus .env und starte mit docker compose up -d neu. Wer sich seit dem Wechsel nicht angemeldet hat, muss sich neu anmelden."
+    },
+    "status": {
+      "title": "Status",
+      "subtitle": "Ein fehlgeschlagenes Backup wird von selbst wiederholt. Nach drei Fehlversuchen oder bei einem überfälligen Backup kommt ein Alarm.",
+      "now": "Jetzt sichern",
+      "next": "Nächstes Backup {at, time, short}",
+      "last": "Letztes Backup {at, time, short}, {size}",
+      "never": "Noch kein Backup.",
+      "signIns": "Abo-Anmeldungen zuletzt gesichert {at, time, short}",
+      "failed": "Letzter Versuch fehlgeschlagen {at, time, short}",
+      "pruneFailed": "Alte Backups ließen sich nicht löschen. Der Access Key braucht das Recht, Objekte zu löschen."
+    },
+    "sheet": {
+      "download": "Notfallblatt herunterladen",
+      "hint": "Das Notfallblatt nennt den Speicher und den Befehl zum Wiederherstellen. Bewahre es außerhalb dieses Servers auf, zusammen mit .env und dem Access Key.",
+      "title": "LLM Hub Notfallblatt",
+      "keep": "Du brauchst außerdem die .env mit dem APP_SECRET dieses Hubs und den Access Key des Backup-Speichers. Beides steht nicht auf diesem Blatt.",
+      "steps": "Lege docker-compose.yml und .env in einen Ordner auf dem Server und führe dort diese Befehle aus. Das Wiederherstellen fragt nach dem Access Key.",
+      "after": "Die bisherige Datenbank bleibt unter einem anderen Namen erhalten. Lass nie zwei Hubs mit denselben Abo-Konten laufen, sonst verlieren beide ihre Anmeldungen."
+    },
+    "schedule": {
+      "title": "Zeitplan",
+      "subtitle": "Was gesichert wird, wie oft und wie lange.",
+      "enabled": "Automatisch sichern",
+      "enabledHint": "Läuft im Hintergrund, LLM Hub arbeitet dabei weiter.",
+      "interval": "Intervall",
+      "every": "{hours, plural, =24 {Jeden Tag} one {Jede Stunde} other {Alle # Stunden}}",
+      "retention": "Aufbewahren (Tage)",
+      "retentionHint": "Ältere Backups werden gelöscht. Das neueste bleibt immer.",
+      "content": "Gespeicherte Prompts und Antworten einschließen",
+      "contentHint": "Standardmäßig aus: Sie können sehr groß sein, und Backups würden sie länger behalten als ihre eigene Aufbewahrung."
+    },
+    "destination": {
+      "title": "Ziel",
+      "subtitle": "Nimm einen privaten Bucket außerhalb dieses Servers, am besten bei einem anderen Anbieter. Ein Backup auf derselben Maschine geht mit ihr verloren.",
+      "accessKey": "Access Key ID",
+      "secretKey": "Secret Access Key",
+      "secretState": "{set, select, true {Gespeichert, leer lassen zum Behalten} other {Nicht gesetzt}}",
+      "secretHint": "Wird verschlüsselt gespeichert. Der Key muss Objekte schreiben, auflisten, lesen und löschen dürfen. Gib ihn neu ein, wenn du Bucket, Endpunkt, Region oder Access Key ID änderst.",
+      "keysMissing": "Gib zuerst Access Key ID und Secret Access Key ein."
+    },
+    "stored": {
+      "title": "Gespeicherte Backups",
+      "subtitle": "Stand nach dem letzten Lauf.",
+      "empty": "Noch keine Backups im Bucket.",
+      "secret": "{previous, select, true {Bisheriges} other {Aktuelles}}",
+      "columns": {
+        "created": "Erstellt",
+        "size": "Größe",
+        "secret": "APP_SECRET",
+        "name": "Datei"
+      }
+    }
+  },
   "logging": {
     "budgetAlerts": {
       "title": "Budget-Alarme",
@@ -331,8 +395,8 @@
     "webhookTitle": "Webhook {position, number}",
     "removeWebhook": "Webhook {position, number} entfernen",
     "events": "Events",
-    "eventLabel": "{event, select, upstream_exhaustion {Upstream erschöpft} budget_threshold {Budget-Schwelle} provider_models_changed {Anbietermodelle geändert} spend_anomaly {Kosten-Anomalie} key_expiring {Key läuft ab} key_blocked {Key gesperrt} pii_blocked {PII blockiert} emergency_sign_in {Notfall-Anmeldung} error_rate_spike {Fehlerquote gestiegen} latency_spike {Latenz gestiegen} archive_failed {Compliance-Archiv fehlgeschlagen} other {Event}}",
-    "eventHint": "{event, select, upstream_exhaustion {Kein gesundes Deployment hat geantwortet oder der Upstream lieferte 5xx oder 429.} budget_threshold {Ein Key, eine Person, ein Projekt, eine Abteilung oder ein Unternehmen hat eine Budget-Alarmschwelle überschritten.} provider_models_changed {Der stündliche Sync hat hinzugefügte oder entfernte Anbietermodelle gefunden.} spend_anomaly {Ein Key oder Projekt hat in der letzten Stunde deutlich mehr ausgegeben als sonst um diese Uhrzeit.} key_expiring {Ein Key läuft innerhalb der Vorwarnzeit aus den Alarmregeln ab.} key_blocked {Jemand hat einen Key in der Konsole, über die Management-API oder den Assistenten gesperrt.} pii_blocked {Die PII-Richtlinie hat eine Anfrage blockiert. Höchstens ein Alarm pro Key alle 15 Minuten, ohne Anfrageinhalt.} emergency_sign_in {Ein Konto mit Notfallzugang hat sich lokal statt über den Identitätsanbieter angemeldet.} error_rate_spike {Der Anteil der Antworten mit 5xx und 429 liegt über der Schwelle unter Fehlerquote und Latenz.} latency_spike {Die p95-Latenz liegt über der Schwelle oder weit über ihrem üblichen Wert, gemäß den Regeln unter Fehlerquote und Latenz.} archive_failed {Ein Tag ließ sich nach drei Versuchen nicht in den Objektspeicher archivieren.} other {}}",
+    "eventLabel": "{event, select, upstream_exhaustion {Upstream erschöpft} budget_threshold {Budget-Schwelle} provider_models_changed {Anbietermodelle geändert} spend_anomaly {Kosten-Anomalie} key_expiring {Key läuft ab} key_blocked {Key gesperrt} pii_blocked {PII blockiert} emergency_sign_in {Notfall-Anmeldung} error_rate_spike {Fehlerquote gestiegen} latency_spike {Latenz gestiegen} archive_failed {Compliance-Archiv fehlgeschlagen} backup_failed {Datenbank-Backup fehlgeschlagen} other {Event}}",
+    "eventHint": "{event, select, upstream_exhaustion {Kein gesundes Deployment hat geantwortet oder der Upstream lieferte 5xx oder 429.} budget_threshold {Ein Key, eine Person, ein Projekt, eine Abteilung oder ein Unternehmen hat eine Budget-Alarmschwelle überschritten.} provider_models_changed {Der stündliche Sync hat hinzugefügte oder entfernte Anbietermodelle gefunden.} spend_anomaly {Ein Key oder Projekt hat in der letzten Stunde deutlich mehr ausgegeben als sonst um diese Uhrzeit.} key_expiring {Ein Key läuft innerhalb der Vorwarnzeit aus den Alarmregeln ab.} key_blocked {Jemand hat einen Key in der Konsole, über die Management-API oder den Assistenten gesperrt.} pii_blocked {Die PII-Richtlinie hat eine Anfrage blockiert. Höchstens ein Alarm pro Key alle 15 Minuten, ohne Anfrageinhalt.} emergency_sign_in {Ein Konto mit Notfallzugang hat sich lokal statt über den Identitätsanbieter angemeldet.} error_rate_spike {Der Anteil der Antworten mit 5xx und 429 liegt über der Schwelle unter Fehlerquote und Latenz.} latency_spike {Die p95-Latenz liegt über der Schwelle oder weit über ihrem üblichen Wert, gemäß den Regeln unter Fehlerquote und Latenz.} archive_failed {Ein Tag ließ sich nach drei Versuchen nicht in den Objektspeicher archivieren.} backup_failed {Das Datenbank-Backup ist dreimal hintereinander fehlgeschlagen oder überfällig.} other {}}",
     "eventsRequired": "Wähle mindestens ein Event.",
     "format": "Nachrichtenformat",
     "formatLabel": "{format, select, json {JSON} slack {Slack} teams {Microsoft Teams} other {Format}}",

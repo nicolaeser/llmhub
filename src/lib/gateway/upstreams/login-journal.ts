@@ -2,10 +2,11 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { mkdir, open as openFile, readdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { open, seal } from "@/lib/crypto";
+import { open, reseal, seal } from "@/lib/crypto";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { loginJournalEntrySchema } from "@/schemas/providers";
-import type { LoginJournalEntry } from "@/types/providers";
+import type { LoginJournalEntry, LoginJournalFile } from "@/types/providers";
+import type { ResealCounts } from "@/types/secrets";
 
 export const LOGIN_JOURNAL_DIR = "/login-journal";
 export const LOGIN_JOURNAL_KEEP = 3;
@@ -67,21 +68,65 @@ export class LoginJournal {
 
   async record(entry: LoginJournalEntry): Promise<boolean> {
     if (!(await this.available())) return false;
-    const folder = this.folder(entry.providerId);
+    await this.write(entry.providerId, entry.refreshedAt, seal(JSON.stringify(loginJournalEntrySchema.parse(entry))));
+    await this.prune(this.folder(entry.providerId));
+    return true;
+  }
+
+  private async write(providerId: string, refreshedAt: number, sealed: string): Promise<void> {
+    const folder = this.folder(providerId);
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    const name = `${String(entry.refreshedAt).padStart(STAMP_DIGITS, "0")}-${randomBytes(8).toString("hex")}.login`;
+    const name = `${String(refreshedAt).padStart(STAMP_DIGITS, "0")}-${randomBytes(8).toString("hex")}.login`;
     const temp = path.join(folder, `.${name}.tmp`);
     const handle = await openFile(temp, "wx", 0o600);
     try {
-      await handle.writeFile(seal(JSON.stringify(loginJournalEntrySchema.parse(entry))), "utf8");
+      await handle.writeFile(sealed, "utf8");
       await handle.sync();
     } finally {
       await handle.close();
     }
     await rename(temp, path.join(folder, name));
     await syncDirectory(folder);
-    await this.prune(folder);
-    return true;
+  }
+
+  async files(): Promise<LoginJournalFile[]> {
+    const files: LoginJournalFile[] = [];
+    for (const providerId of await this.providers()) {
+      const folder = this.folder(providerId);
+      for (const name of await this.entryNames(folder)) {
+        const sealed = await readFile(path.join(folder, name), "utf8").catch(() => "");
+        if (sealed) files.push({ providerId, name, sealed });
+      }
+    }
+    return files;
+  }
+
+  async restore(files: readonly LoginJournalFile[]): Promise<number> {
+    if (!(await this.available())) return 0;
+    let restored = 0;
+    for (const file of files) {
+      const refreshedAt = Number(ENTRY_FILE.exec(file.name)?.[1]);
+      if (!Number.isFinite(refreshedAt)) continue;
+      const newest = await this.latestStamp(file.providerId);
+      if (newest !== null && newest >= refreshedAt) continue;
+      await this.write(file.providerId, refreshedAt, file.sealed);
+      await this.prune(this.folder(file.providerId));
+      restored += 1;
+    }
+    return restored;
+  }
+
+  async reseal(): Promise<ResealCounts> {
+    const counts = { resealed: 0, unreadable: 0 };
+    for (const file of await this.files()) {
+      const next = reseal(file.sealed);
+      if (next.state === "unreadable") counts.unreadable += 1;
+      if (next.state !== "resealed") continue;
+      await this.write(file.providerId, Number(ENTRY_FILE.exec(file.name)?.[1]), next.value);
+      await removeQuietly(path.join(this.folder(file.providerId), file.name));
+      counts.resealed += 1;
+    }
+    return counts;
   }
 
   private async prune(folder: string): Promise<void> {

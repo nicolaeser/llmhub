@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 
 OUTPUT=${ENV_OUTPUT:-.env}
 FORCE=false
+ROTATE_SECRET=false
 ASSUME_DEFAULTS=false
 APP_NAME="LLM Hub"
 REPOSITORY=nicolaeser/llmhub
@@ -18,7 +19,7 @@ URL_SAFE='^[A-Za-z0-9._~-]+$'
 SMTP_PATTERN='^(smtps?)://(([^:@/]*)(:([^@/]*))?@)?([^:@/]+)(:([0-9]+))?/?$'
 
 usage() {
-  printf 'Usage: %s [--force] [--yes]\n\n' "$0"
+  printf 'Usage: %s [--force] [--yes]\n       %s --rotate-app-secret\n\n' "$0" "$0"
   printf 'Writes the production %s and downloads docker-compose.yml next to it. In a\n' "$OUTPUT"
   printf 'terminal it asks for the domain, release channel, automatic updates, port, mail,\n'
   printf 'single sign-on, object storage, an external redaction model, and error\n'
@@ -26,7 +27,8 @@ usage() {
   printf 'also downloads docker-compose.au.yml and sets COMPOSE_FILE to use both files.\n'
   printf 'It installs curl when neither curl nor wget is available.\n\n'
   printf '  --force  update an existing %s and keep its values\n' "$OUTPUT"
-  printf '  --yes    accept every default without asking\n\n'
+  printf '  --yes    accept every default without asking\n'
+  printf '  --rotate-app-secret  replace APP_SECRET and keep the old one in APP_SECRET_PREVIOUS\n\n'
   printf 'Variables already set in the environment are used as answers;\n'
   printf 'AUTO_UPDATE=yes or AUTO_UPDATE=no answers the automatic updates question.\n'
   printf 'ENV_OUTPUT=path writes somewhere other than %s; the compose files go next to it.\n' "$OUTPUT"
@@ -36,6 +38,7 @@ for arg in "$@"; do
   case "$arg" in
     -f | --force) FORCE=true ;;
     -y | --yes) ASSUME_DEFAULTS=true ;;
+    --rotate-app-secret) ROTATE_SECRET=true ;;
     -h | --help)
       usage
       exit 0
@@ -57,7 +60,7 @@ UPDATER_WAS_ON=false
 UPDATER_ON=false
 UPDATING=false
 if [[ -f $OUTPUT ]]; then
-  if [[ $FORCE != true ]]; then
+  if [[ $FORCE != true && $ROTATE_SECRET != true ]]; then
     printf '%s already exists. Run %s --force to update it; its values are kept.\n' "$OUTPUT" "$0" >&2
     exit 1
   fi
@@ -734,6 +737,36 @@ write_env() {
   say "${GREEN}✔${RESET} Wrote ${BOLD}$OUTPUT${RESET}$backup"
 }
 
+rotate_app_secret() {
+  local old previous new tmp line
+  [[ -f $OUTPUT ]] || fail "$OUTPUT does not exist, so there is no APP_SECRET to replace."
+  old=$(existing APP_SECRET)
+  previous=$(existing APP_SECRET_PREVIOUS)
+  ((${#old} >= 32)) || fail "$OUTPUT holds no usable APP_SECRET."
+  [[ $old != *,* ]] || fail "APP_SECRET contains a comma, which separates the entries of APP_SECRET_PREVIOUS, so it cannot be replaced."
+  new=$(gen_hex32)
+  ((${#new} == 64)) || fail "could not generate APP_SECRET"
+  previous=$(quote "$old${previous:+,$previous}")
+  tmp=$(mktemp "${OUTPUT}.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  while IFS= read -r line || [[ -n $line ]]; do
+    case "$line" in
+      APP_SECRET=*) printf 'APP_SECRET=%s\nAPP_SECRET_PREVIOUS=%s\n' "$new" "$previous" ;;
+      APP_SECRET_PREVIOUS=*) ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done <"$OUTPUT" >"$tmp"
+  chmod 600 "$tmp"
+  cp -p "$OUTPUT" "$OUTPUT.bak"
+  chmod 600 "$OUTPUT.bak"
+  mv "$tmp" "$OUTPUT"
+  trap - EXIT
+  say "${GREEN}✔${RESET} Replaced APP_SECRET in ${BOLD}$OUTPUT${RESET} (previous version in $OUTPUT.bak)"
+  say "  1. Restart with ${BOLD}docker compose up -d${RESET}. ${APP_NAME} encrypts its stored secrets again on its own."
+  say "  2. Store a copy of the new $OUTPUT away from this server."
+  say "  3. Remove APP_SECRET_PREVIOUS once ${BOLD}Settings → Backups${RESET} says that it is no longer needed, then restart again."
+}
+
 next_steps() {
   local origin port host step=1
   origin=$(value_of NEXT_PUBLIC_APP_URL)
@@ -776,6 +809,11 @@ next_steps() {
   say "${DIM}Back up $OUTPUT together with the database. Without the same APP_SECRET, stored provider keys and two-factor secrets cannot be read.${RESET}"
 }
 
+if $ROTATE_SECRET; then
+  rotate_app_secret
+  exit 0
+fi
+
 if $INTERACTIVE; then
   say "${BOLD}${APP_NAME}${RESET} production setup"
   say "${DIM}Writes $OUTPUT and downloads the compose files. Enter accepts the value shown; passwords and secrets are generated.${RESET}"
@@ -807,7 +845,7 @@ generated REDIS_PASSWORD gen_password 1
 
 section "Secrets"
 generated APP_SECRET gen_hex32 32
-note "APP_SECRET encrypts provider keys and two-factor secrets and signs sessions. It must never change."
+note "APP_SECRET encrypts provider keys and two-factor secrets and signs sessions. Replace it only with $0 --rotate-app-secret."
 database_drift
 
 section "Mail"

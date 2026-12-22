@@ -172,6 +172,8 @@ export const PROBLEMS = {
   ARCHIVE_LOCK_NEEDS_RETENTION: { status: 422, title: "Object lock requires a retention period" },
   ARCHIVE_DATASETS_REQUIRED: { status: 422, title: "Choose at least one dataset for compliance archive" },
   ARCHIVE_STORAGE_REQUIRED: { status: 422, title: "Configure archive storage before enabling compliance archive" },
+  BACKUP_STORAGE_REQUIRED: { status: 422, title: "Configure backup storage before backing up" },
+  BACKUP_RUNNING: { status: 409, title: "A backup is already running" },
   ARCHIVE_RUN_MISSING: { status: 404, title: "Compliance archive run not found" },
   MCP_OAUTH_APP_URL: { status: 409, title: "MCP OAuth sign-in needs an https app URL" },
   MCP_URL_INVALID: { status: 422, title: "Invalid MCP server address" },

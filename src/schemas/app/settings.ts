@@ -5,6 +5,7 @@ import {
   cacheSettingsSchema,
   catalogSettingsSchema,
   jevSettingsInputSchema,
+  backupSettingsInputSchema,
   complianceArchiveInputSchema,
   generalSettingsSchema,
   appRolesModeSchema,
@@ -84,6 +85,8 @@ export const jevConnectionTestBodySchema = bodyOf(jevSettingsInputSchema);
 export const labelKeysBodySchema = z.object({ keys: z.array(z.string().max(200)).max(100) }).strict();
 
 export const complianceArchiveBodySchema = bodyOf(complianceArchiveInputSchema);
+
+export const backupSettingsBodySchema = bodyOf(backupSettingsInputSchema);
 
 export const mobileAppSettingsSchema = z
   .object({

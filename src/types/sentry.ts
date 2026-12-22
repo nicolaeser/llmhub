@@ -1,7 +1,19 @@
 import type { SENTRY_DATA_COLLECTION } from "@/lib/sentry/options";
 import type { WORKER_JOB_ID_TAGS } from "@/lib/sentry/worker-jobs";
 
-export type SentryEnv = Record<string, string | undefined>;
+type SentryVariable =
+  | "SENTRY_DSN"
+  | "SENTRY_ENVIRONMENT"
+  | "SENTRY_RELEASE"
+  | "SENTRY_TRACES_SAMPLE_RATE"
+  | "NEXT_PUBLIC_SENTRY_DSN"
+  | "NEXT_PUBLIC_SENTRY_ENVIRONMENT"
+  | "NEXT_PUBLIC_SENTRY_RELEASE"
+  | "NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE"
+  | "BUILD_ID"
+  | "NODE_ENV";
+
+export type SentryEnv = { readonly [Name in SentryVariable]?: string };
 
 export type SentryInitOptions = {
   dsn: string | undefined;

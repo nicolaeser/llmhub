@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CACHE_STATS_RANGES, CACHE_TTL_MAX_SECONDS, SEMANTIC_THRESHOLD_MIN } from "@/lib/gateway/cache/cache-settings";
+import { BACKUP_INTERVALS_HOURS, BACKUP_RETENTION_MAX_DAYS } from "@/lib/backup/options";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { MAX_ALERT_EMAILS, MAX_ALERT_WEBHOOKS, WEBHOOK_EVENTS, WEBHOOK_FORMATS } from "@/lib/alerts/events";
 import { vectorDefaultsSchema } from "@/schemas/rag";
@@ -212,4 +213,14 @@ export const complianceArchiveInputSchema = z.object({
   prefix: z.string().trim().max(ARCHIVE_PREFIX_MAX).regex(ARCHIVE_PREFIX_PATTERN),
   retention_days: z.number().int().min(0).max(RETENTION_MAX_DAYS),
   lock_mode: z.enum(ARCHIVE_LOCK_MODES),
+});
+
+export const backupSettingsInputSchema = z.object({
+  enabled: z.boolean(),
+  interval_hours: z.number().refine((value) => BACKUP_INTERVALS_HOURS.some((hours) => hours === value)),
+  retention_days: z.number().int().min(1).max(BACKUP_RETENTION_MAX_DAYS),
+  include_content: z.boolean(),
+  storage: storageSettingsSchema.omit({ public_base_url: true }),
+  access_key_id: z.string().trim().max(256),
+  secret_access_key: z.string().trim().max(1_024),
 });

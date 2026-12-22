@@ -186,6 +186,10 @@
       "title": "Compliance-Archiv fehlgeschlagen",
       "body": "Der Export {dataset} für {day} ist fehlgeschlagen"
     },
+    "backup_failed": {
+      "title": "Datenbank-Backup fehlgeschlagen",
+      "body": "Das Datenbank-Backup schlägt fehl oder ist überfällig"
+    },
     "digest_daily": {
       "title": "Tägliche Zusammenfassung",
       "body": "{spend} ausgegeben bei {requests} Anfragen"

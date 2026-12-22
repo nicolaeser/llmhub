@@ -10,6 +10,11 @@ export function configuredImageRef(container) {
   return /^sha256:[a-f0-9]{64}$/.test(image ?? "") ? (container.Config?.Labels?.[UPDATER_IMAGE_REF_LABEL] ?? image) : image;
 }
 export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
+const COMPOSE_ONEOFF_LABEL = "com.docker.compose.oneoff";
+
+export function isOneOff(container) {
+  return container.Config?.Labels?.[COMPOSE_ONEOFF_LABEL] === "True";
+}
 
 function unset(value) {
   return value === undefined || value === null || (Array.isArray(value) && value.length === 0) || value === "";

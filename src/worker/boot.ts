@@ -9,6 +9,8 @@ import { reportWorkerJobFailure } from "@/lib/sentry/worker-jobs";
 import { setWorkerMode } from "./health";
 import { ARCHIVE_INTERVAL_MS } from "./archive-schedule";
 import { runArchiveInProcess } from "./archive";
+import { BACKUP_TICK_MS } from "@/lib/backup/schedule";
+import { runBackupInProcess } from "./backup";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 
 const WORKER_TICK_MS = 60_000;
@@ -58,9 +60,17 @@ function startLocalArchive(g: GlobalWithWorkerBoot): void {
   g.__llmhubArchiveTimer = timer;
 }
 
+function startLocalBackup(g: GlobalWithWorkerBoot): void {
+  if (g.__llmhubBackupTimer) return;
+  const timer = setInterval(() => void runBackupInProcess(), BACKUP_TICK_MS);
+  timer.unref();
+  g.__llmhubBackupTimer = timer;
+}
+
 function startLocalTimer(g: GlobalWithWorkerBoot): void {
   startLocalModelSync(g);
   startLocalArchive(g);
+  startLocalBackup(g);
   if (g.__llmhubWorkerTimer) return;
   const tick = () =>
     leasedMaintenanceSweep().catch((err) => {
@@ -85,6 +95,10 @@ function stopLocalTimers(g: GlobalWithWorkerBoot): void {
   if (g.__llmhubArchiveTimer) {
     clearInterval(g.__llmhubArchiveTimer);
     g.__llmhubArchiveTimer = undefined;
+  }
+  if (g.__llmhubBackupTimer) {
+    clearInterval(g.__llmhubBackupTimer);
+    g.__llmhubBackupTimer = undefined;
   }
 }
 

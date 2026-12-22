@@ -14,7 +14,7 @@ export function publicSentryEnv(): SentryEnv {
   };
 }
 
-export function readSentryDsn(source: SentryEnv, keys: readonly string[] = DSN_KEYS): string | undefined {
+export function readSentryDsn(source: SentryEnv, keys: readonly (typeof DSN_KEYS)[number][] = DSN_KEYS): string | undefined {
   for (const key of keys) {
     const value = source[key]?.trim();
     if (value) return value;

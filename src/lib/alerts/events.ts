@@ -10,6 +10,7 @@ export const WEBHOOK_EVENTS = [
   "error_rate_spike",
   "latency_spike",
   "archive_failed",
+  "backup_failed",
 ] as const;
 
 export const WEBHOOK_FORMATS = ["json", "slack", "teams"] as const;

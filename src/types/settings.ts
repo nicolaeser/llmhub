@@ -18,10 +18,11 @@ import type { AntigravitySettings } from "@/types/providers";
 import type { VectorStoreDefaults } from "@/types/rag";
 import type { FeatureModelChoice } from "@/types/models";
 import type { S3Settings } from "@/types/s3";
+import type { BackupSettings } from "@/types/backup";
 import type { ComplianceArchiveSettings } from "@/types/archive";
 import type { UpdaterView, UpdateStatus } from "@/types/updates";
 
-export type SettingsTab = "general" | "updates" | "sign-in" | "storage" | "logging" | "archive" | "cache" | "catalog" | "mobile-app";
+export type SettingsTab = "general" | "updates" | "sign-in" | "storage" | "backups" | "logging" | "archive" | "cache" | "catalog" | "mobile-app";
 
 export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
 
@@ -145,6 +146,7 @@ export type Enterprise = {
   guardrails?: GuardrailPolicy;
   s3?: S3Settings;
   compliance_archive?: ComplianceArchiveSettings;
+  backups?: BackupSettings;
   budget_alert_thresholds?: number[];
   label_keys?: string[];
   spend_anomaly_factor?: number;

@@ -4,7 +4,15 @@ import { mkdir, open, readFile, rename, statfs, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { clearInterval, setInterval } from "node:timers";
-import { COMPOSE_PROJECT_LABEL, composeImageLabel, configuredImageRef, containerName, createConfigFor, shortId } from "./container-config.mjs";
+import {
+  COMPOSE_PROJECT_LABEL,
+  composeImageLabel,
+  configuredImageRef,
+  containerName,
+  createConfigFor,
+  isOneOff,
+  shortId,
+} from "./container-config.mjs";
 import { DockerError } from "./docker.mjs";
 import { parseJson, readText, send } from "./http.mjs";
 import { digestsFor, imageRefOf, isPinned, normalizeRepository, parseImageRef, updateAvailable } from "./image-ref.mjs";
@@ -363,7 +371,7 @@ export function createAgent({
     }
     const summaries = await docker.listContainers([`${COMPOSE_PROJECT_LABEL}=${project}`, `${TARGET_LABEL}=true`], true);
     const labeled = (await Promise.all(summaries.map((summary) => docker.inspectContainer(summary.Id)))).filter(
-      (container) => container && !isBackup(container),
+      (container) => container && !isBackup(container) && !isOneOff(container),
     );
     const containers = labeled.filter((container) => container.State?.Running === true);
     status.targets = containers.length;

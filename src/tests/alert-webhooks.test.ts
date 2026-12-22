@@ -68,6 +68,7 @@ test("normalizeEnterprise migrates the single legacy webhook to every event", as
         "error_rate_spike",
         "latency_spike",
         "archive_failed",
+        "backup_failed",
       ],
     },
   ]);

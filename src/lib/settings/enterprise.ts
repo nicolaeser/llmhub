@@ -42,6 +42,7 @@ import type { AlertEmails, AlertStateKind, AlertWebhook, WebhookFormat } from "@
 import type { CatalogRouting, JevSettings } from "@/types/model-catalog";
 import { DEFAULT_OIDC_SCOPES, MAX_ALLOWED_DOMAINS, MAX_ROLE_MAPPINGS, OIDC_PROVIDER_IDS, oidcScopes, trimIssuer } from "@/lib/auth/oidc-presets";
 import { S3_ADDRESSING, S3_PRESET_IDS } from "@/lib/s3/presets";
+import { DEFAULT_BACKUPS, normalizeBackups } from "@/lib/backup/settings";
 import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
 import type { OidcSettings, RoleMapping } from "@/types/auth";
 import type { S3AddressingSetting, S3Settings } from "@/types/s3";
@@ -180,6 +181,7 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   oidc: normalizeOidc({}),
   s3: normalizeS3({}),
   compliance_archive: DEFAULT_COMPLIANCE_ARCHIVE,
+  backups: DEFAULT_BACKUPS,
   mobile_app: DEFAULT_MOBILE_APP,
 };
 
@@ -438,6 +440,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     guardrails: normalizeGuardrails(rec.guardrails),
     s3: normalizeS3(rec.s3),
     compliance_archive: normalizeComplianceArchive(rec.compliance_archive),
+    backups: normalizeBackups(rec.backups),
     budget_alert_thresholds: (() => {
       const list = asNumberArray(rec.budget_alert_thresholds);
       return list.length ? list : [50, 80, 100];
@@ -530,6 +533,7 @@ export async function getEnterprise(): Promise<Enterprise> {
   const jev = enterprise.catalog_jev ?? DEFAULT_JEV;
   const antigravity = enterprise.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = enterprise.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const backups = enterprise.backups ?? DEFAULT_BACKUPS;
   const mobileApp = enterprise.mobile_app ?? DEFAULT_MOBILE_APP;
   return {
     ...enterprise,
@@ -537,6 +541,7 @@ export async function getEnterprise(): Promise<Enterprise> {
     catalog_jev: { ...jev, api_key: open(jev.api_key) },
     antigravity: { client_secret: open(antigravity.client_secret) },
     compliance_archive: { ...archive, password: open(archive.password) },
+    backups: { ...backups, secret_access_key: open(backups.secret_access_key) },
     mobile_app: { ...mobileApp, expo_access_token: open(mobileApp.expo_access_token) },
   };
 }
@@ -685,11 +690,13 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     compliance_archive: patch.compliance_archive
       ? normalizeComplianceArchive({ ...current.compliance_archive, ...patch.compliance_archive })
       : current.compliance_archive,
+    backups: patch.backups ? normalizeBackups({ ...current.backups, ...patch.backups }) : current.backups,
     mobile_app: patch.mobile_app ? normalizeMobileApp({ ...current.mobile_app, ...patch.mobile_app }) : current.mobile_app,
   };
   const jev = next.catalog_jev ?? DEFAULT_JEV;
   const antigravity = next.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = next.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const backups = next.backups ?? DEFAULT_BACKUPS;
   const mobileApp = next.mobile_app ?? DEFAULT_MOBILE_APP;
   await writeJson(SETTING_ENTERPRISE, {
     ...next,
@@ -697,6 +704,7 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     catalog_jev: { ...jev, api_key: seal(jev.api_key) },
     antigravity: { client_secret: seal(antigravity.client_secret) },
     compliance_archive: { ...archive, password: seal(archive.password) },
+    backups: { ...backups, secret_access_key: seal(backups.secret_access_key) },
     mobile_app: { ...mobileApp, expo_access_token: seal(mobileApp.expo_access_token) },
   });
   return next;

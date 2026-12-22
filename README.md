@@ -67,10 +67,11 @@ The script creates all passwords and the `APP_SECRET` for you. It shows a summar
 It also writes `COMPOSE_FILE` into `.env`: `docker-compose.yml`, or `docker-compose.yml:docker-compose.au.yml` with automatic updates. A plain `docker compose` then uses the right files, so you never need `-f`. When neither curl nor wget is installed, the script installs curl with the system package manager (through `sudo` if you are not root).
 
 > [!IMPORTANT]
-> Keep a backup of `.env`. `APP_SECRET` encrypts the stored provider keys and two-factor secrets and signs the sessions. If you lose it or change it, LLM Hub can no longer read them.
+> Keep a backup of `.env`. `APP_SECRET` encrypts the stored provider keys and two-factor secrets and signs the sessions. If you lose it, LLM Hub can no longer read them. To replace it, see [Change APP_SECRET](#change-app_secret).
 
 More options:
 
+- `./generate-env.sh --rotate-app-secret` replaces `APP_SECRET` and keeps the old one in `APP_SECRET_PREVIOUS` (see [Change APP_SECRET](#change-app_secret)). Everything else in `.env` stays as it is.
 - `./generate-env.sh --yes` takes the default answers without asking. It also runs that way without a terminal. Give answers as environment variables, for example `NEXT_PUBLIC_APP_URL=https://hub.example.com AUTO_UPDATE=yes ./generate-env.sh --yes`. `AUTO_UPDATE` (`yes` or `no`) only answers the question and isn't written to `.env`.
 - The script never overwrites an existing `.env` unless you add `--force`. With `--force` it keeps the existing values (including the secrets) and saves the old file as `.env.bak`.
 - On every run, the script compares the compose files listed in `COMPOSE_FILE` with the current versions. It asks before it replaces a changed file and keeps the old one as `<file>.bak`; with `--yes` it replaces them. Files it doesn't know, such as your own `docker-compose.override.yml`, stay in `COMPOSE_FILE` untouched.
@@ -176,7 +177,7 @@ The [Jev AI credential test in n8n](https://github.com/Venomous-101/n8n-nodes-je
 - **Safety and privacy.** PII detection (personal data) can mask, block, or restore values. It finds them with fixed patterns, with a [redaction model](#pii-redaction-model), or with both. Guardrail rules check input and output, and policies can differ per company, project, or key.
 - **Stored content.** Request and response bodies are stored apart from the log data. You can turn storing off per key, user, or person. They are deleted after 7 days by default, like request logs, and trimmed from the oldest once they pass 5 GB.
 - **Usage and cost.** Daily usage numbers, dashboards, chargeback by company, department, and project, price markups, exports as CSV, JSONL, PDF, and Markdown, and usage reports by email. Prompt cache tokens are billed at provider prices. Images, speech, transcriptions, and videos are billed per image, character, second, or token, at built-in list prices or at prices an admin sets per model, and each request log shows how its price came about. `GET /api/v1/models?output_modalities=image,audio,video` lists the media models a key may use with their capabilities and prices. A video is billed when the job is accepted and is not refunded if it fails later. An optional response cache with semantic matching answers repeated requests.
-- **Operations.** Request, spend, and audit logs with filters and their own retention rules. A live view shows the sessions that are generating right now with their answers as they stream, plus finished requests per minute. Signed alert webhooks in JSON, Slack, or Teams format, for example when providers run out, budgets reach a threshold, spending looks unusual, keys expire or get blocked, PII is blocked, provider models change, or an archive day fails. A daily [compliance archive](#compliance-archive) to S3.
+- **Operations.** Request, spend, and audit logs with filters and their own retention rules. A live view shows the sessions that are generating right now with their answers as they stream, plus finished requests per minute. Signed alert webhooks in JSON, Slack, or Teams format, for example when providers run out, budgets reach a threshold, spending looks unusual, keys expire or get blocked, PII is blocked, provider models change, an archive day fails, or a backup fails. A daily [compliance archive](#compliance-archive) to S3. Encrypted [database backups](#backup-and-restore) to a bucket of their own.
 - **Chat.** Console users chat with the models, MCP tools, and knowledge bases they may use, in the browser under **Chat** and in the mobile app. Conversations are saved and private to each user, accept images and documents (PDF, Word, Excel, and text files up to 20 MB each), and can create images when an MCP media server with an image model is available. Answers count against the user's own budget and show their tokens and cost. The **Use chat** permission (`chat:use`) controls access; every role gets it once with the upgrade, and admins can remove it.
 - **Access control.** Console accounts with required two-factor authentication (authenticator app, passkeys, recovery codes), editable roles and permissions, console users limited to one company, OIDC single sign-on, SCIM provisioning, and personal management keys for the `/api/mgmt` automation API.
 
@@ -192,7 +193,8 @@ Default retention: request logs and stored prompts and responses are deleted aft
 | --- | --- | --- | --- |
 | `NODE_ENV` | yes | none | `production` or `development`. Any other value stops the container before it starts. The compose file and the image set `production`. |
 | `DATABASE_URL` | yes | none | PostgreSQL connection string. The compose files build it from the `POSTGRES_*` values and replace any value in `.env`. |
-| `APP_SECRET` | yes | none | At least 32 characters. Encrypts provider keys, secret settings, and two-factor secrets, and signs sessions and sign-in state. Changing it makes all of them unreadable. |
+| `APP_SECRET` | yes | none | At least 32 characters. Encrypts provider keys, secret settings, and two-factor secrets, and signs sessions and sign-in state. The key of the database backups comes from it too. Change it only together with `APP_SECRET_PREVIOUS`. |
+| `APP_SECRET_PREVIOUS` | no | unset | Earlier values of `APP_SECRET`, newest first, separated by commas. They still open stored secrets, sessions, recovery codes, and backups while you [change APP_SECRET](#change-app_secret). |
 | `NEXT_PUBLIC_APP_URL` | no | `http://localhost:3000` | Public address of the console. Used for same-origin checks, redirects, password reset links, the OIDC callback, and passkeys. Passkeys need HTTPS with a domain, or `localhost`. |
 | `REDIS_URL` | no | unset | Redis connection URL. With Redis, background jobs run on BullMQ queues, and replicas share rate limits, the response cache, and provider cooldowns. Without it, each process runs the jobs on timers and keeps limits and cache in memory. The compose files set it from `REDIS_PASSWORD`. |
 | `VECTOR_DATABASE_URL` | no | unset | PostgreSQL connection string of the separate pgvector database that serves knowledge base search. Without it, or while it can't be reached, search runs in the app's memory. The compose files set it from the `POSTGRES_*` values to the `vector` service. See [Vector database](#vector-database). |
@@ -493,6 +495,75 @@ Everything that matters is stored in PostgreSQL, in S3 (if you use it), and in `
 - The vector database needs no backup. It only holds a copy of the knowledge base embeddings, which the app rebuilds from PostgreSQL (see [Vector database](#vector-database)).
 - Redis needs no backup. It only holds queues, counters, and caches. It saves a snapshot at most once a minute instead of an append-only file. A crash loses at most a minute of queue and counter changes, but never leaves a broken file that stops Redis from starting. A failed snapshot (for example on a full disk) doesn't stop Redis from accepting writes.
 
+### Automatic backups
+
+Set them up under **Settings → Backups**. No change to `.env` or the compose files is needed.
+
+1. Create a private bucket outside this server, best at another provider, and an access key that may write, list, read, and delete objects in it.
+2. Enter both, choose **Test connection**, turn on **Back up automatically**, and save.
+3. Choose **Back up now** and wait for the status **Healthy**.
+4. Choose **Download recovery sheet** and keep it outside this server, together with `.env` and the access key. The sheet contains neither.
+
+Good to know:
+
+- Backups are encrypted (AES-256-GCM) before they leave the server. The key is derived from `APP_SECRET`, so the storage provider can't read them, and without that `APP_SECRET` nobody can.
+- By default, a backup runs every day and is kept for 30 days. The newest backup is never deleted. A failed backup is retried after 5, 15, and then every 60 minutes. After three failures, or when a backup is overdue, the alert `backup_failed` goes out.
+- Stored prompts and responses are left out by default. They can be very large, and a backup would keep them longer than their own retention. Request logs without content are included.
+- Uploaded files are included when they are stored in PostgreSQL. Files in your S3 storage are not copied.
+- Subscription sign-ins change their tokens all the time, so the login journal is saved on its own within minutes of a change.
+- With a shared bucket, give each hub its own prefix.
+
+### Restore an automatic backup
+
+On the same server, stop everything, start only PostgreSQL, and run the restore. It reads the bucket from the settings:
+
+```bash
+docker compose stop
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps app node backup/backup.mjs restore latest
+docker compose up -d
+```
+
+If the database is lost, or on a new server, put `docker-compose.yml` and `.env` with the same `APP_SECRET` into a folder. Then name the bucket (the recovery sheet has the exact command) and enter the access key when asked:
+
+```bash
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps app node backup/backup.mjs restore latest \
+  --bucket my-backups --endpoint https://s3.example.com --region eu-central-1 --prefix llmhub-backups
+docker compose up -d
+```
+
+The backup is first downloaded, decrypted, and checked completely. It is then loaded into a new database, which takes the place of the current one only when everything worked. The old database stays as `<name>_before_<time>`; the command prints its name. This needs free disk space for both databases and the unpacked backup. Everyone has to sign in again afterwards. The PostgreSQL user must be allowed to create databases, which the bundled one is.
+
+> [!WARNING]
+> Never let two hubs run with the same subscription accounts, for example a restored copy next to the original. Both would use up each other's refresh tokens, and the accounts would lose their sign-in.
+
+More commands, all as `docker compose run --rm --no-deps app node backup/backup.mjs …`:
+
+| Command | What it does |
+| --- | --- |
+| `create` | Backs up now. |
+| `list` | Lists the stored backups and marks those that need an earlier `APP_SECRET`. |
+| `verify [name\|latest]` | Downloads a backup and checks it completely. |
+| `restore [name\|latest] --into <database>` | Restores into a new database and leaves the current one alone, for example to rehearse a restore. |
+
+### Change APP_SECRET
+
+Change it when it may have leaked. First update LLM Hub to a release that knows `APP_SECRET_PREVIOUS`. Then run this in the folder with `.env`:
+
+```bash
+./generate-env.sh --rotate-app-secret
+docker compose up -d
+```
+
+- LLM Hub encrypts all stored secrets and the login journal again with the new secret within a minute or two. Nobody is signed out, and nothing has to be entered again.
+- Existing backups still need the old secret. **Settings → Backups** shows how many are left and until when.
+- Once that page says the previous secret is no longer needed, remove `APP_SECRET_PREVIOUS` from `.env` and run `docker compose up -d` again. People who have not signed in since the change then have to sign in again. Recovery codes keep working.
+- Store a copy of the new `.env`. Keep the old secret as long as you keep copies of old backups.
+- The old secret only opens stored data and confirms sessions that also exist in the database. It can't be used to create new access. If it has leaked together with a copy of the database, also replace the provider keys.
+
+### Back up by hand
+
 Create a backup in the folder with `docker-compose.yml`:
 
 ```bash
@@ -513,7 +584,7 @@ Restore with the same image version that made the backup, or a newer one. A newe
 
 `docker-compose.yml` runs `ghcr.io/nicolaeser/llmhub:${LLMHUB_TAG}`. The default tag `latest` follows `main`. The `dev` tag follows `development`. Each [GitHub release](https://github.com/nicolaeser/llmhub/releases) lists the channel tag and the multi-platform image digest. For a controlled upgrade, copy the release's `LLMHUB_TAG=…` line into `.env`. The digest fixes the image even when the channel advances.
 
-1. Back up the database and `.env` (see [Backup and restore](#backup-and-restore)).
+1. Back up the database and `.env` (see [Backup and restore](#backup-and-restore)). With automatic backups, choose **Back up now** under **Settings → Backups**.
 2. Set `LLMHUB_TAG` in `.env` to the desired channel or [pin a release](#pinned-tags).
 3. Run `docker compose pull && docker compose up -d`, using the same Compose file/options as your deployment. `pull` downloads the image; `up -d` replaces the containers. Existing Compose files remain supported. Download a newer file if you want its additional services or settings.
 4. Check `/internal-api/ready` and `/internal-api/version`.
