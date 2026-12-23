@@ -602,6 +602,68 @@ test("block types the hub does not read pass the schema unchanged and block only
   );
 });
 
+function toolSearchRequest(references: JsonMap[], extra: JsonMap = {}): MessagesRequest {
+  return parse({
+    model: "m",
+    max_tokens: 10,
+    tools: [
+      { name: "ToolSearch", input_schema: { type: "object" } },
+      { name: "WebFetch", description: "Fetch a page", input_schema: { type: "object" }, defer_loading: true },
+      { name: "CronList", input_schema: { type: "object" }, defer_loading: true },
+      { name: "DeferredToolPlaceholder", input_schema: { type: "object" }, defer_loading: true },
+    ],
+    messages: [
+      { role: "user", content: "check" },
+      { role: "system", content: "WebFetch and CronList are deferred" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "ToolSearch", input: { query: "select:WebFetch" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: references }] },
+    ],
+    ...extra,
+  });
+}
+
+function offeredNames(request: MessagesRequest): unknown[] {
+  return ((messagesToChat(request).tools ?? []) as JsonMap[]).map((tool) => (tool.function as JsonMap).name);
+}
+
+test("tool search results reach chat deployments as text and load the referenced tools", () => {
+  const request = toolSearchRequest([
+    { type: "tool_reference", tool_name: "WebFetch" },
+    { type: "tool_reference", tool_name: "Gone" },
+  ]);
+  assert.equal(chatIncompatibility(request), null);
+  const body = messagesToChat(request);
+  assert.deepEqual((body.messages as JsonMap[]).at(-1), {
+    role: "tool",
+    tool_call_id: "toolu_1",
+    content: 'Tool "WebFetch" is loaded and can be called now.\nTool "Gone" is not available.',
+  });
+  assert.deepEqual(body.tools, [
+    { type: "function", function: { name: "ToolSearch", parameters: { type: "object" } } },
+    { type: "function", function: { name: "WebFetch", description: "Fetch a page", parameters: { type: "object" } } },
+  ]);
+});
+
+test("deferred tools stay hidden from chat deployments until they are referenced, called, or forced", () => {
+  assert.deepEqual(offeredNames(toolSearchRequest([{ type: "text", text: "no match" }])), ["ToolSearch"]);
+  assert.deepEqual(offeredNames(toolSearchRequest([], { tool_choice: { type: "tool", name: "CronList" } })), ["ToolSearch", "CronList"]);
+  const called = toolSearchRequest([], {
+    messages: [
+      { role: "user", content: "check" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_2", name: "CronList", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_2", content: "none" }] },
+    ],
+  });
+  assert.deepEqual(offeredNames(called), ["ToolSearch", "CronList"]);
+});
+
+test("a tool reference without a tool name still blocks the chat fallback", () => {
+  assert.match(
+    chatIncompatibility(toolSearchRequest([{ type: "tool_reference" }])) ?? "",
+    /^messages\.3\.content\.0\.content\.0\.type: content block "tool_reference" requires an Anthropic deployment/,
+  );
+});
+
 test("text between tool call argument chunks never splits a tool_use block", async () => {
   const call = (index: number, extra: JsonMap) => chunk({ tool_calls: [{ index, type: "function", ...extra }] });
   const events = await anthropicEvents(
