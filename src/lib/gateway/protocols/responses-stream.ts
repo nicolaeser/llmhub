@@ -1,4 +1,4 @@
-import { asRecord, newId } from "@/lib/gateway/core";
+import { asRecord, newId, reasoningText } from "@/lib/gateway/core";
 import { ToolCallDeltas } from "@/lib/gateway/protocols/chat-stream";
 import {
   encodeThinking,
@@ -229,7 +229,7 @@ export class ResponsesStreamEncoder implements ChatStreamEncoder {
     const choice = asRecord(choices.find((c) => Number(asRecord(c)?.index ?? 0) === 0));
     if (!choice) return out;
     const delta = asRecord(choice.delta);
-    const reasoning = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : "";
+    const reasoning = reasoningText(delta);
     if (reasoning) out.push(...this.reason(reasoning));
     out.push(...this.thinkingBlocks(delta?.thinking_blocks));
     const text = typeof delta?.content === "string" ? delta.content : "";

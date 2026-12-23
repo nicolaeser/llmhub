@@ -200,6 +200,23 @@ export function stringifyContent(v: unknown): string {
   return String(v);
 }
 
+const REASONING_KEYS = ["reasoning_content", "reasoning"] as const;
+
+export function reasoningText(message: JsonMap | null | undefined): string {
+  for (const key of REASONING_KEYS) {
+    const text = message?.[key];
+    if (typeof text === "string" && text) return text;
+  }
+  return "";
+}
+
+export function rewriteReasoning(message: JsonMap, apply: (text: string) => string): void {
+  const text = reasoningText(message);
+  if (!text) return;
+  const rewritten = apply(text);
+  for (const key of REASONING_KEYS) if (typeof message[key] === "string" && message[key]) message[key] = rewritten;
+}
+
 export function newId(bytes = 12): string {
   const buf = new Uint8Array(bytes);
   crypto.getRandomValues(buf);

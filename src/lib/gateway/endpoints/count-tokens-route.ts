@@ -4,16 +4,16 @@ import { modelChain, toGateError } from "@/lib/gateway/access/gate";
 import { asNumber, asRecord, stringifyContent } from "@/lib/gateway/core";
 import { estimateTokens } from "@/lib/gateway/billing/tokens";
 import { withDeployment } from "@/lib/gateway/dispatch/chat";
+import { chatBodyFor } from "@/lib/gateway/dispatch/messages-chat";
 import { requestRoutingOverride } from "@/lib/gateway/dispatch/service-mode";
 import { proxyJson, upstreamError } from "@/lib/gateway/dispatch/upstream";
 import { gatewayRoute, screenModelRequest, validRequest } from "@/lib/gateway/endpoints/pipeline";
-import { GateError } from "@/lib/gateway/errors";
 import { anthropicCountBody, nativeMessagesBody } from "@/lib/gateway/protocols/anthropic";
-import { anthropicPassthroughHeaders, apiKeyRequest, chatIncompatibility, messagesToChat } from "@/lib/gateway/protocols/messages";
+import { anthropicPassthroughHeaders, apiKeyRequest, messagesToChat } from "@/lib/gateway/protocols/messages";
 import { chatToResponsesCountBody } from "@/lib/gateway/protocols/responses";
 import { viaConnect } from "@/lib/gateway/upstreams/connect";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
-import { isSignInKind, speaksAnthropic, speaksGoogle, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
+import { isSignInKind, speaksAnthropic, speaksGoogle } from "@/lib/gateway/upstreams/provider-kinds";
 import { messagesRequestSchema } from "@/schemas/anthropic";
 import type { JsonMap, ModelRouteOptions } from "@/types/gateway";
 import type { PublicPool } from "@/types/routing";
@@ -31,6 +31,12 @@ function estimatedInputTokens(chat: JsonMap): number {
 
 function rateLimited(err: unknown): boolean {
   return toGateError(err).status === 429;
+}
+
+const MISSING_ENDPOINT_STATUSES = new Set([404, 405, 501]);
+
+function lacksCounting(kind: string, status: number): boolean {
+  return kind !== "openai" && MISSING_ENDPOINT_STATUSES.has(status);
 }
 
 export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = {}) {
@@ -56,9 +62,7 @@ export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = 
           if (proxied.status >= 400) throw upstreamError(proxied.status, proxied.json, proxied.headers);
           return asNumber(asRecord(proxied.json)?.input_tokens, 0);
         }
-        const issue = chatIncompatibility(request, { webSearch: dep.kind === "codex" || speaksMuse(dep.kind) });
-        if (issue) throw new GateError(400, "unsupported_parameter", issue);
-        const chat = messagesToChat(request);
+        const chat = chatBodyFor(dep, request);
         if (isSignInKind(dep.kind) || speaksGoogle(dep.kind) || viaConnect(dep)) return estimatedInputTokens(chat);
         const proxied = await proxyJson({
           dep,
@@ -67,7 +71,7 @@ export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = 
           body: chatToResponsesCountBody(chat, dep.model || model),
           groupStrategy: group.strategy,
         });
-        if (proxied.status === 429) return estimatedInputTokens(chat);
+        if (proxied.status === 429 || lacksCounting(dep.kind, proxied.status)) return estimatedInputTokens(chat);
         if (proxied.status >= 400) throw upstreamError(proxied.status, proxied.json, proxied.headers);
         return asNumber(asRecord(proxied.json)?.input_tokens, 0);
       },

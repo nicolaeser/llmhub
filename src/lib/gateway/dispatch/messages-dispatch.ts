@@ -13,12 +13,13 @@ import {
   withholdChatJson,
   UPSTREAM_TIMEOUT_MS,
 } from "@/lib/gateway/dispatch/chat";
-import { servesMessages, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
+import { sendMessagesAsChat } from "@/lib/gateway/dispatch/messages-chat";
+import { servesMessages } from "@/lib/gateway/upstreams/provider-kinds";
 import { asRecord } from "@/lib/gateway/core";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
 import { anthropicErrorBody, GateError } from "@/lib/gateway/errors";
-import { chatIncompatibility, chatToMessage, messagesToChat, MessagesStreamEncoder } from "@/lib/gateway/protocols/messages";
+import { chatToMessage, MessagesStreamEncoder } from "@/lib/gateway/protocols/messages";
 import { MessagesStreamTranscript } from "@/lib/gateway/request-logs/log-content";
 import { LIVE_NOTE_GAP_MS, noteStreamOutput } from "@/lib/gateway/request-logs/request-activity";
 import { outputScreen, type OutputScreen } from "@/lib/gateway/safety/guardrails";
@@ -43,16 +44,6 @@ type MessagesInput = {
   outputGuard: OutputGuard | null;
   headers: Record<string, string>;
 };
-
-function chatFallback(input: MessagesInput): (kind: string) => JsonMap {
-  let converted: JsonMap | null = null;
-  return (kind) => {
-    const issue = chatIncompatibility(input.request, { webSearch: kind === "codex" || speaksMuse(kind) });
-    if (issue) throw new GateError(400, "unsupported_parameter", issue);
-    converted ??= instructChat(input.principal.trace, messagesToChat(input.request));
-    return converted;
-  };
-}
 
 function screenBlock(block: JsonMap, apply: (text: string) => string): void {
   if (block.type === "text" && typeof block.text === "string") block.text = apply(block.text);
@@ -94,10 +85,15 @@ export function mergeStreamUsage(target: JsonMap, usage: unknown): JsonMap {
 
 export async function dispatchMessages(input: MessagesInput): Promise<JsonMap> {
   const started = Date.now();
-  const fallback = chatFallback(input);
   const routed = await routeMetered(input, started, async (dep, group) => {
     if (!servesMessages(dep.kind)) {
-      return { native: false, json: asRecord(await chatOnce(dep, group, fallback(dep.kind), input.model)) ?? {} };
+      const { result } = await sendMessagesAsChat(
+        dep,
+        input.request,
+        (body) => chatOnce(dep, group, body, input.model),
+        (body) => instructChat(input.principal.trace, body),
+      );
+      return { native: false, json: asRecord(result) ?? {} };
     }
     const proxied = await proxyJson({
       dep,
@@ -136,16 +132,18 @@ export async function dispatchMessages(input: MessagesInput): Promise<JsonMap> {
 
 export async function streamMessages(input: MessagesInput & { req: Request }): Promise<Response> {
   const started = Date.now();
-  const fallback = chatFallback(input);
   const routed = await routeMetered(
     input,
     started,
     async (dep, group) => {
       if (!servesMessages(dep.kind)) {
-        return {
-          native: false,
-          res: await openChatStream(dep, group, { req: input.req, model: input.model, body: fallback(dep.kind) }),
-        };
+        const sent = await sendMessagesAsChat(
+          dep,
+          input.request,
+          (body) => openChatStream(dep, group, { req: input.req, model: input.model, body }),
+          (body) => instructChat(input.principal.trace, body),
+        );
+        return { chatBody: sent.body, res: sent.result };
       }
       const payload = prepareBody(
         dep,
@@ -159,7 +157,7 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
         input.headers,
       );
       return {
-        native: true,
+        chatBody: null,
         res: await openUpstreamStream({ dep, group, req: input.req, path: NATIVE_PATH, payload, headers: input.headers }),
       };
     },
@@ -167,8 +165,8 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
   );
   const { result, dep, group, release } = routed;
 
-  if (!result.native) {
-    const chatBody = fallback(dep.kind);
+  if (result.chatBody) {
+    const { chatBody } = result;
     return pipeChatStream(
       relayChatStream({
         res: result.res,
