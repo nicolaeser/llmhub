@@ -78,6 +78,8 @@ import {
   isRouterError,
   isUnavailableError,
   newId,
+  reasoningText,
+  rewriteReasoning,
   RouterError,
   routerGateError,
   stringifyContent,
@@ -555,7 +557,7 @@ export async function withDeployment<T>(
 function screenMessage(message: JsonMap | null, apply: (text: string) => string): void {
   if (!message) return;
   if (typeof message.content === "string") message.content = apply(message.content);
-  if (typeof message.reasoning_content === "string") message.reasoning_content = apply(message.reasoning_content);
+  rewriteReasoning(message, apply);
 }
 
 export function screenChatJson(json: JsonMap, screen: OutputScreen | null, stream = false): JsonMap {
@@ -842,7 +844,7 @@ export function relayChatStream(input: {
     const choices = Array.isArray(json.choices) ? json.choices : [];
     for (const choice of choices) {
       const delta = asRecord(asRecord(choice)?.delta);
-      if (delta) streamedText += stringifyContent(delta.content) + stringifyContent(delta.reasoning_content);
+      if (delta) streamedText += stringifyContent(delta.content) + reasoningText(delta);
       if (asRecord(choice)?.finish_reason) completed = true;
     }
     if (!wantsUsage) {

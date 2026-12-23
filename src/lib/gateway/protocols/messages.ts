@@ -1,5 +1,5 @@
 import { parseToolInput } from "@/lib/gateway/protocols/anthropic";
-import { asRecord, newId, stringifyContent } from "@/lib/gateway/core";
+import { asRecord, newId, reasoningText, stringifyContent } from "@/lib/gateway/core";
 import { tokenCount } from "@/lib/gateway/billing/tokens";
 import { anthropicErrorBody } from "@/lib/gateway/errors";
 import { sseEvent } from "@/lib/gateway/protocols/sse";
@@ -405,7 +405,7 @@ export function chatToMessage(chat: JsonMap, model: string): JsonMap {
   const choice = asRecord(Array.isArray(chat.choices) ? chat.choices[0] : null);
   const message = asRecord(choice?.message);
   const content: JsonMap[] = [];
-  const reasoning = typeof message?.reasoning_content === "string" ? message.reasoning_content : "";
+  const reasoning = reasoningText(message);
   const signed = signedThinking(message?.thinking_blocks);
   if (signed.length) content.push(...signed);
   else if (reasoning) content.push({ type: "thinking", thinking: reasoning, signature: "" });
@@ -699,7 +699,7 @@ export class MessagesStreamEncoder implements ChatStreamEncoder {
     const choice = asRecord(choices.find((c) => Number(asRecord(c)?.index ?? 0) === 0));
     if (!choice) return out;
     const delta = asRecord(choice.delta);
-    const reasoning = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : "";
+    const reasoning = reasoningText(delta);
     if (reasoning) out.push(...this.thinking(reasoning));
     out.push(...this.signed(delta?.thinking_blocks));
     out.push(...this.webSearch(delta?.web_search_calls));

@@ -1,4 +1,4 @@
-import { asRecord, newId, stringifyContent } from "@/lib/gateway/core";
+import { asRecord, newId, reasoningText, stringifyContent } from "@/lib/gateway/core";
 import { isResponsesSignature } from "@/lib/gateway/protocols/reasoning-signature";
 import type { JsonMap } from "@/types/gateway";
 import type { ResponsesInputItem, ResponsesRequest, StoredResponse } from "@/types/responses";
@@ -282,7 +282,7 @@ export function chatToResponse(chat: JsonMap, skeleton: JsonMap): JsonMap {
   const message = asRecord(choice?.message);
   const incomplete = incompleteReason(choice?.finish_reason);
   const output: JsonMap[] = [];
-  const reasoning = typeof message?.reasoning_content === "string" ? message.reasoning_content : "";
+  const reasoning = reasoningText(message);
   const blocks = Array.isArray(message?.thinking_blocks)
     ? message.thinking_blocks.filter((item): item is JsonMap => asRecord(item) !== null)
     : [];

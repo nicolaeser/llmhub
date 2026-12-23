@@ -1,4 +1,4 @@
-import { asArray, asRecord, asString } from "@/lib/gateway/core";
+import { asArray, asRecord, asString, reasoningText } from "@/lib/gateway/core";
 import { attachmentRefOf } from "@/lib/gateway/request-logs/log-attachments";
 import { isOpaqueText, SAFEGUARDS_FIELD } from "@/lib/gateway/safety/pii";
 import type { JsonMap } from "@/types/gateway";
@@ -79,7 +79,7 @@ export class ChatStreamTranscript {
       }
       const slot = this.slot(choice);
       slot.content += textOf(delta.content);
-      slot.reasoning += asString(delta.reasoning_content);
+      slot.reasoning += reasoningText(delta);
       for (const rawCall of asArray(delta.tool_calls)) {
         const call = asRecord(rawCall);
         if (!call) continue;

@@ -664,6 +664,19 @@ test("a tool reference without a tool name still blocks the chat fallback", () =
   );
 });
 
+test("reasoning in the newer reasoning field becomes thinking like reasoning_content", async () => {
+  const message = chatToMessage({ choices: [{ index: 0, message: { role: "assistant", content: "42", reasoning: "think" } }] }, "alias");
+  assert.deepEqual((message.content as JsonMap[])[0], { type: "thinking", thinking: "think", signature: "" });
+  const events = await anthropicEvents(
+    pipeChatStream(
+      chatSse([chunk({ reasoning: "thi" }), chunk({ reasoning: "nk" }), chunk({ content: "42" }, "stop"), "[DONE]"]),
+      new MessagesStreamEncoder("alias"),
+    ),
+  );
+  const thinking = events.map(({ data }) => (data.delta as JsonMap | undefined)?.thinking).filter(Boolean);
+  assert.deepEqual(thinking, ["thi", "nk"]);
+});
+
 test("text between tool call argument chunks never splits a tool_use block", async () => {
   const call = (index: number, extra: JsonMap) => chunk({ tool_calls: [{ index, type: "function", ...extra }] });
   const events = await anthropicEvents(
