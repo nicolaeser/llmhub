@@ -73,6 +73,34 @@ function isWebSearchTool(tool: MessagesTool): boolean {
   return typeof tool.type === "string" && WEB_SEARCH_TOOL.test(tool.type);
 }
 
+function referencedTool(block: JsonMap): string | null {
+  return block.type === "tool_reference" && typeof block.tool_name === "string" && block.tool_name ? block.tool_name : null;
+}
+
+function loadedToolNames(request: MessagesRequest): Set<string> {
+  const loaded = new Set<string>();
+  if (request.tool_choice?.type === "tool") loaded.add(request.tool_choice.name);
+  for (const message of request.messages) {
+    if (typeof message.content === "string") continue;
+    for (const block of validatedBlocks(message.content)) {
+      if (block.type === "tool_use") loaded.add(block.name);
+      if (block.type !== "tool_result" || !Array.isArray(block.content)) continue;
+      for (const inner of block.content) {
+        const name = referencedTool(inner as JsonMap);
+        if (name) loaded.add(name);
+      }
+    }
+  }
+  return loaded;
+}
+
+function offeredTools(request: MessagesRequest): MessagesTool[] {
+  const tools = (request.tools ?? []).filter((tool) => !isWebSearchTool(tool));
+  if (!tools.some((tool) => tool.defer_loading === true)) return tools;
+  const loaded = loadedToolNames(request);
+  return tools.filter((tool) => tool.defer_loading !== true || loaded.has(tool.name ?? ""));
+}
+
 export function chatIncompatibility(request: MessagesRequest, options: ChatFallbackOptions = {}): string | null {
   for (const [index, tool] of (request.tools ?? []).entries()) {
     if (options.webSearch && isWebSearchTool(tool)) continue;
@@ -96,6 +124,7 @@ export function chatIncompatibility(request: MessagesRequest, options: ChatFallb
         for (const [i, inner] of block.content.entries()) {
           const rec = asRecord(inner);
           if (!rec) continue;
+          if (referencedTool(rec)) continue;
           if (rec.type !== "text" && rec.type !== "image" && rec.type !== "document") {
             return `${where}.content.${i}.type: content block "${String(rec.type)}" requires an Anthropic deployment`;
           }
@@ -130,7 +159,11 @@ function simplify(parts: JsonMap[]): string | JsonMap[] {
   return parts;
 }
 
-function userMessages(blocks: MessagesContentBlock[]): JsonMap[] {
+function toolReferenceText(name: string, offered: ReadonlySet<string>): string {
+  return offered.has(name) ? `Tool "${name}" is loaded and can be called now.` : `Tool "${name}" is not available.`;
+}
+
+function userMessages(blocks: MessagesContentBlock[], offered: ReadonlySet<string>): JsonMap[] {
   const out: JsonMap[] = [];
   const carried: JsonMap[] = [];
   const parts: JsonMap[] = [];
@@ -142,7 +175,9 @@ function userMessages(blocks: MessagesContentBlock[]): JsonMap[] {
       else {
         for (const inner of content) {
           const rec = inner as JsonMap;
-          if (rec.type === "text" && typeof rec.text === "string") texts.push(rec.text);
+          const reference = referencedTool(rec);
+          if (reference) texts.push(toolReferenceText(reference, offered));
+          else if (rec.type === "text" && typeof rec.text === "string") texts.push(rec.text);
           else carried.push(...blockParts(rec));
         }
       }
@@ -237,6 +272,8 @@ function chatToolChoice(choice: MessagesRequest["tool_choice"]): unknown {
 
 export function messagesToChat(request: MessagesRequest): JsonMap {
   const messages: JsonMap[] = [];
+  const clientTools = offeredTools(request);
+  const offered = new Set(clientTools.map((tool) => tool.name ?? ""));
   const system =
     typeof request.system === "string"
       ? request.system
@@ -265,7 +302,7 @@ export function messagesToChat(request: MessagesRequest): JsonMap {
       if (converted) messages.push(converted);
       continue;
     }
-    messages.push(...userMessages(validatedBlocks(message.content)));
+    messages.push(...userMessages(validatedBlocks(message.content), offered));
   }
   const body: JsonMap = { model: request.model, messages };
   if (typeof request.max_tokens === "number" && request.max_tokens > 0) body.max_tokens = request.max_tokens;
@@ -287,7 +324,6 @@ export function messagesToChat(request: MessagesRequest): JsonMap {
   if (request.service_tier) body.service_tier = request.service_tier;
   if (request.speed) body.speed = request.speed;
   const webTool = (request.tools ?? []).find(isWebSearchTool);
-  const clientTools = (request.tools ?? []).filter((tool) => !isWebSearchTool(tool));
   if (webTool) body.web_search = webSearchOptions(webTool, request.tool_choice);
   if (clientTools.length) {
     body.tools = clientTools.map(chatTool);
