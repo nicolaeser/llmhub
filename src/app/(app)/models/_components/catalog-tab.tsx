@@ -183,7 +183,7 @@ export default function CatalogTab() {
         </div>
       ) : null}
 
-      <Card className="flex-row items-start gap-3">
+      <Card className="flex-row items-start">
         <IconTile icon={RefreshCw} tone={state ? "neutral" : "warning"} />
         <Card.Content className="space-y-1 text-sm">
           <p className="text-foreground">

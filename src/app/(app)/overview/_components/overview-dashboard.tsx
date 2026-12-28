@@ -13,6 +13,7 @@ import ActivityChart from "./activity-chart";
 import AttentionList from "./attention-list";
 import ConceptCards from "./concept-cards";
 import GatewayStats from "./gateway-stats";
+import OverviewGrid from "./overview-grid";
 import { FALLBACK_POLL_MS } from "./overview-refresh";
 import RequestOutcomes from "./request-outcomes";
 import SetupChecklist from "./setup-checklist";
@@ -21,30 +22,18 @@ import { useOverview, type OverviewSeed } from "./use-overview";
 
 const OverviewPanels = memo(function OverviewPanels({ data, needsSetup }: { data: OverviewPage; needsSetup: boolean }) {
   const setup = data.steps.length ? <SetupChecklist steps={data.steps} /> : null;
-  const stats = <GatewayStats data={data} />;
-  const attention = <AttentionList data={data} />;
-  const outcomes = data.today && data.today.requests > 0 ? <RequestOutcomes today={data.today} logsHref={data.logsHref} /> : null;
+  const activity = data.daily && data.week ? <ActivityChart daily={data.daily} week={data.week} usageHref={data.usageHref} /> : null;
+  const hasStats = Boolean(activity || data.keys || data.providers);
 
   return (
     <>
       {needsSetup ? setup : null}
-      {data.daily && data.week ? (
-        <>
-          {stats}
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <ActivityChart daily={data.daily} week={data.week} usageHref={data.usageHref} />
-            <div className={outcomes ? "grid min-w-0 gap-5 lg:grid-cols-2 xl:grid-cols-1" : "grid min-w-0"}>
-              {outcomes}
-              {attention}
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className={data.keys || data.providers ? "grid gap-5 lg:grid-cols-2" : undefined}>
-          {stats}
-          {attention}
-        </div>
-      )}
+      <OverviewGrid
+        stats={hasStats ? <GatewayStats data={data} /> : null}
+        activity={activity}
+        outcomes={data.today && data.today.requests > 0 ? <RequestOutcomes today={data.today} logsHref={data.logsHref} /> : null}
+        attention={<AttentionList data={data} />}
+      />
       <ConceptCards concepts={data.concepts} />
       {!needsSetup ? setup : null}
     </>
@@ -57,10 +46,8 @@ export default function OverviewDashboard(seed: OverviewSeed) {
   const format = useFormatter();
   const { data, polling, ...state } = useOverview(seed);
 
-  if (!data) {
-    if (!state.error) return <OverviewLoading />;
-    return <PageStatus icon={LayoutDashboard} title={t("title")} subtitle={t("subtitle")} state={state} />;
-  }
+  if (!data && state.error) return <PageStatus icon={LayoutDashboard} title={t("title")} subtitle={t("subtitle")} state={state} />;
+  if (!data) return <OverviewLoading />;
 
   const needsSetup = data.steps.some((step) => !step.done);
   const when = format.dateTime(data.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "UTC" });

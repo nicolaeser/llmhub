@@ -134,6 +134,37 @@ test("both the route and a mismatched workspace only show placeholders for permi
   assert.doesNotMatch(de, /Aktive API-Keys|Anbieter online/);
 });
 
+test("the loading and loaded overview keep permitted metrics in the same order", async () => {
+  const keys = { active: 2, total: 3 };
+  const providers = { online: 1, total: 2 };
+  const usage = ["Requests today", "Spend today"];
+  const scenarios: { permissions: Permission[]; data: OverviewData; labels: string[] }[] = [
+    {
+      permissions: ["keys:read", "providers:read"],
+      data: { ...snapshot, daily: null, today: null, week: null, keys, providers },
+      labels: ["Active API keys", "Providers online"],
+    },
+    {
+      permissions: ["spend:read", "keys:read"],
+      data: { ...snapshot, keys },
+      labels: [...usage, "Tokens today", "Active API keys"],
+    },
+    {
+      permissions: ["spend:read", "keys:read", "providers:read"],
+      data: { ...snapshot, keys, providers },
+      labels: [...usage, "Active API keys", "Providers online"],
+    },
+  ];
+
+  for (const { permissions, data, labels } of scenarios) {
+    const loading = await render(createElement(OverviewLoading), permissions);
+    const loaded = await render(createElement(OverviewDashboard, { initialCompanyId: null, initialResult: data }), permissions);
+    for (const html of [loading, loaded]) {
+      assert.deepEqual(html.match(/Requests today|Spend today|Tokens today|Active API keys|Providers online/g), labels);
+    }
+  }
+});
+
 test("only eligible usage snapshots request fallback polling or a UTC day rollover", () => {
   const event = { ...today, at: snapshot.at + 1 };
   assert.equal(overviewRefreshMode(null, event, "open"), "manual");

@@ -188,7 +188,7 @@ export default function ConnectShareDialog({
   );
 
   const missingNote = (icon: LucideIcon, text: string) => (
-    <Card variant="secondary" className="flex-row items-center gap-3">
+    <Card variant="secondary" className="flex-row items-center">
       <IconTile icon={icon} tone="neutral" />
       <p className="min-w-0 flex-1 text-sm text-muted">{text}</p>
     </Card>

@@ -118,8 +118,7 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
     let source: EventSource | null = null;
     let detach: (() => void) | null = null;
     let lastEventAt = 0;
-    let lost = false;
-    let lostSince = 0;
+    let lostSince: number | null = null;
     let lastProbeAt = 0;
     let retryAt = 0;
     let connectedTopics = "";
@@ -129,13 +128,12 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
       lastProbeAt = now;
       recordFallbackPoll("version");
       void fetchServedBuild(lifetime).then((info) => {
-        if (!lifetime.aborted && lost && lastProbeAt === now) setReachable(Boolean(info));
+        if (!lifetime.aborted && lostSince !== null && lastProbeAt === now) setReachable(Boolean(info));
       });
     };
 
     const markLost = () => {
-      if (lost) return;
-      lost = true;
+      if (lostSince !== null) return;
       const now = Date.now();
       lostSince = now;
       setLink("lost");
@@ -147,7 +145,7 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
 
     const markOpen = () => {
       lastEventAt = Date.now();
-      lost = false;
+      lostSince = null;
       setLostAt(null);
       setRestartAt(null);
       setLink("open");
@@ -177,7 +175,7 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
       if (lifetime.aborted) return;
       disconnect();
       lastEventAt = Date.now();
-      const slow = lost && lastEventAt - lostSince > RECONNECT_FAST_FOR_MS;
+      const slow = lostSince !== null && lastEventAt - lostSince > RECONNECT_FAST_FOR_MS;
       retryAt = lastEventAt + (slow ? RECONNECT_SLOW_MS : LIVE_WATCHDOG_MS);
       const topics = wantedLiveTopics();
       connectedTopics = topics.join(",");
@@ -214,9 +212,10 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
 
     const paused = () => document.visibilityState === "hidden" && !watchingRun.current;
 
+    const closed = () => !source || source.readyState === EventSource.CLOSED;
+
     const ensureOpen = () => {
-      if (paused()) return;
-      if (!source || source.readyState === EventSource.CLOSED) connect();
+      if (!paused() && closed()) connect();
     };
 
     const watchdog = () => {
@@ -226,11 +225,11 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
         return;
       }
       const now = Date.now();
-      if (lost) {
+      if (lostSince !== null) {
         setClock(now);
         if (now - lastProbeAt >= PROBE_GAP_MS) probe(now);
       }
-      if (!source || source.readyState === EventSource.CLOSED) {
+      if (closed()) {
         if (now >= retryAt) connect();
         return;
       }
@@ -241,20 +240,17 @@ export function useBuildConnection(announce: (info: BuildInfo) => void) {
     };
 
     const visibility = () => {
-      if (!paused()) {
-        ensureOpen();
-        return;
-      }
-      disconnect();
+      if (paused()) disconnect();
+      else if (closed()) connect();
     };
 
     const topicsChanged = () => {
       clearTimeout(topicsTimer);
       topicsTimer = setTimeout(() => {
+        if (lifetime.aborted || paused()) return;
         const wanted = wantedLiveTopics();
-        if (!source || wanted.join(",") !== connectedTopics || wanted.some((topic) => liveTopicValue(topic) === null)) {
-          if (!paused()) connect();
-        }
+        const unchanged = source && wanted.join(",") === connectedTopics;
+        if (!unchanged || wanted.some((topic) => liveTopicValue(topic) === null)) connect();
       }, TOPICS_SETTLE_MS);
     };
 

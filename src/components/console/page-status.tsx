@@ -50,11 +50,13 @@ export function PageLoading({
   filters,
 }: PageShape & { header?: boolean; actions?: ReactNode; children?: ReactNode }) {
   const Layout = PAGE_SKELETONS[layout];
-  const heading = title ? (
-    <PageHeader icon={icon} back={back} title={title} subtitle={subtitle} subtitlePending={!subtitle} actions={actions} />
-  ) : header ? (
-    <HeaderSkeleton />
-  ) : null;
+  let heading: ReactNode;
+  if (title) {
+    heading = <PageHeader icon={icon} back={back} title={title} subtitle={subtitle} subtitlePending={!subtitle} actions={actions} />;
+  } else if (header) {
+    heading = <HeaderSkeleton />;
+  }
+
   return (
     <LoadingRegion heading={heading} className="space-y-5">
       {filters ? <FiltersSkeleton fields={filters} /> : null}

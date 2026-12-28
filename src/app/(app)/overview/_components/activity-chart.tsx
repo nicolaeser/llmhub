@@ -72,7 +72,7 @@ export default function ActivityChart({ daily, week, usageHref }: { daily: Overv
         <ActivityPlot daily={daily} metric={metric} />
       </div>
       <Separator />
-      <Card.Footer className="flex-wrap items-center justify-between gap-3">
+      <Card.Footer className="flex-wrap justify-between gap-3">
         <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
           <div>
             <dt className="text-xs text-muted">{t("average")}</dt>

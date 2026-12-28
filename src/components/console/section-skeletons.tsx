@@ -69,7 +69,7 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
           <RowCardSkeleton key={row} />
         ))}
       </div>
-      <Card variant="secondary" className={`gap-3 ${TABLE_FROM_LG}`}>
+      <Card variant="secondary" className={TABLE_FROM_LG}>
         <div className="flex gap-6 px-4">
           {COLUMNS.map((column) => (
             <Skeleton key={column} className="h-3 flex-1 rounded-lg" />

@@ -16,7 +16,21 @@ type Stat = {
 type StatVisibility = { usage: boolean; keys: boolean; providers: boolean };
 type GatewayStatsProps = { data: OverviewPage; loading?: never } | { data?: never; loading: StatVisibility };
 
-const GRIDS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2", "grid-cols-2 lg:grid-cols-4"];
+const GRID_COLUMNS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-2",
+  3: "grid-cols-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2",
+  4: "grid-cols-2 lg:grid-cols-4",
+};
+
+function activityTone(value = 0): Tone {
+  return value > 0 ? "accent" : "neutral";
+}
+
+function providerTone(providers: OverviewPage["providers"] | undefined): Tone {
+  if (!providers?.total) return "neutral";
+  return providers.online < providers.total ? "warning" : "success";
+}
 
 export default function GatewayStats({ data, loading }: GatewayStatsProps) {
   const t = useTranslations("Overview");
@@ -30,7 +44,7 @@ export default function GatewayStats({ data, loading }: GatewayStatsProps) {
         value: today?.requests ?? null,
         hint: week ? t("stats.weekRequests", { count: week.requests }) : null,
         icon: Activity,
-        tone: today && today.requests > 0 ? "accent" : "neutral",
+        tone: activityTone(today?.requests),
       },
       {
         label: t("stats.spendToday"),
@@ -38,7 +52,7 @@ export default function GatewayStats({ data, loading }: GatewayStatsProps) {
         format: "money",
         hint: week ? t("stats.weekSpend", { amount: week.spend }) : null,
         icon: CircleDollarSign,
-        tone: today && today.spend > 0 ? "accent" : "neutral",
+        tone: activityTone(today?.spend),
       },
     );
     if (!show.providers || !show.keys) {
@@ -48,7 +62,7 @@ export default function GatewayStats({ data, loading }: GatewayStatsProps) {
         format: "compact",
         hint: week ? t("stats.weekTokens", { count: week.tokens }) : null,
         icon: Coins,
-        tone: today && today.tokens > 0 ? "accent" : "neutral",
+        tone: activityTone(today?.tokens),
       });
     }
   }
@@ -58,7 +72,7 @@ export default function GatewayStats({ data, loading }: GatewayStatsProps) {
       value: keys?.active ?? null,
       hint: keys ? t("stats.keysTotal", { count: keys.total }) : null,
       icon: KeyRound,
-      tone: keys && keys.active > 0 ? "accent" : "neutral",
+      tone: activityTone(keys?.active),
     });
   }
   if (show.providers) {
@@ -67,13 +81,13 @@ export default function GatewayStats({ data, loading }: GatewayStatsProps) {
       value: providers?.online ?? null,
       hint: providers ? t("stats.providersTotal", { count: providers.total }) : null,
       icon: Plug,
-      tone: !providers?.total ? "neutral" : providers.online < providers.total ? "warning" : "success",
+      tone: providerTone(providers),
     });
   }
 
   if (!stats.length) return null;
   return (
-    <div className={`grid gap-3 *:row-span-3 *:grid *:grid-rows-subgrid ${GRIDS[stats.length]}`}>
+    <div className={`grid gap-3 *:row-span-3 *:grid *:grid-rows-subgrid ${GRID_COLUMNS[stats.length]}`}>
       {stats.map((stat) => (
         <StatCard key={stat.label} {...stat} animateOnMount={false} />
       ))}

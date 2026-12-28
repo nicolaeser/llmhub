@@ -61,7 +61,7 @@ export function CardSkeleton({ variant = "default", lines = 2 }: { variant?: "de
       </Card.Content>
       <Card.Footer className="gap-2">
         <Skeleton className="h-8 w-24 rounded-3xl" />
-        <Skeleton className="h-8 w-8 rounded-3xl" />
+        <Skeleton className="size-8 rounded-3xl" />
       </Card.Footer>
     </Card>
   );
@@ -88,7 +88,7 @@ export function FiltersSkeleton({ fields, toolbar = false }: { fields: number; t
       ) : null}
       <div className={`${toolbar ? "grid" : "hidden md:grid"} gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4`}>
         {Array.from({ length: fields }, (_, field) => (
-          <div key={field} className={toolbar && field === 0 ? undefined : "hidden md:block"}>
+          <div key={field} className={toolbar && field > 0 ? "hidden md:block" : undefined}>
             <FieldSkeleton filter />
           </div>
         ))}

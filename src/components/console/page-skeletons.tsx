@@ -111,7 +111,7 @@ function UsageSkeleton() {
 function ChatSkeleton() {
   return (
     <div className="flex min-h-[60vh] flex-col gap-4 md:flex-row">
-      <Card className="hidden w-64 shrink-0 gap-3 md:flex">
+      <Card className="hidden w-64 shrink-0 md:flex">
         <Skeleton className="h-9 w-full rounded-3xl" />
         {[0, 1, 2, 3, 4].map((item) => (
           <Skeleton key={item} className="h-9 w-full rounded-xl" />
