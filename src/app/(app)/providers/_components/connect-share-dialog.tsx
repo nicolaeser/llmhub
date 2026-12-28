@@ -32,7 +32,7 @@ import { isActionFail } from "@/lib/http/action-result";
 import { CONNECT_BUDGET_PERIODS, CONNECT_LABEL_MAX, CONNECT_MAX_RPM } from "@/schemas/connect";
 import type { ConnectBudgetPeriod, ConnectShareCreated, ConnectShareView, ShareableAccount } from "@/types/connect";
 import { createConnectShareAction, updateConnectShareAction } from "../_action";
-import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
+import ConnectPrivacyChips from "./connect-privacy-chips";
 import { CEILING_OPTIONS, reservePercent, sharedAccountIds } from "./connect-view";
 
 export default function ConnectShareDialog({
@@ -434,8 +434,7 @@ export default function ConnectShareDialog({
         })}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted">{t("peerSees")}</span>
-          <ConnectLoggingChip logging={gatewayLogs && logContent ? "on" : "off"} />
-          <ConnectPiiChip pii={platformPii && inspectPii ? "on" : "off"} />
+          <ConnectPrivacyChips logging={gatewayLogs && logContent ? "on" : "off"} pii={platformPii && inspectPii ? "on" : "off"} />
         </div>
       </>
     ),

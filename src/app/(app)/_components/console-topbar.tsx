@@ -5,19 +5,21 @@ import { Building2, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck } from "luc
 import { useTranslations } from "next-intl";
 import { usePathname } from "@/i18n/routing";
 import BrandMark from "@/components/brand/brand-mark";
-import type { Permission } from "@/types/auth";
 import { useConsoleScope } from "./console-scope";
 import LiveBadge from "./live-badge";
-import { homePath, navItemFor } from "./nav-data";
+import { canSee, homePath, navItemFor } from "./nav-data";
 import { useConsoleNav } from "./sidebar";
-import UserMenu, { type ConsoleUser } from "./user-menu";
+import { useConsoleUser } from "./console-user";
+import UserMenu from "./user-menu";
 
-export default function ConsoleTopbar({ user, permissions }: { user: ConsoleUser; permissions: readonly Permission[] }) {
+export default function ConsoleTopbar() {
+  const { permissions } = useConsoleUser();
   const t = useTranslations("Sidebar");
   const nav = useConsoleNav();
   const pathname = usePathname();
   const { scope, kind, shown } = useConsoleScope();
-  const item = navItemFor(pathname, kind);
+  const selected = navItemFor(pathname, kind);
+  const item = selected && canSee(permissions, selected, kind) ? selected : undefined;
   const title = item ? t(item.labelKey) : pathname === "/account" || pathname.startsWith("/account/") ? t("account") : "";
   const nested = item ? pathname !== item.href : false;
   const alias = scope.kind === "company" ? scope.alias : "";
@@ -68,7 +70,7 @@ export default function ConsoleTopbar({ user, permissions }: { user: ConsoleUser
         ) : null}
         <LiveBadge />
         <div className="flex md:hidden">
-          <UserMenu user={user} variant="compact" />
+          <UserMenu variant="compact" />
         </div>
       </header>
       <Separator />

@@ -332,14 +332,16 @@ export default function CatalogTab() {
         </div>
       )}
 
-      <AssignDialog
-        key={dialogKey}
-        state={assignState}
-        entry={assigning?.entry ?? null}
-        current={assigning?.alias ?? ""}
-        aliases={view.families.flatMap((family) => family.variants.map((group) => group.alias))}
-        onSaved={setView}
-      />
+      {view.canManage ? (
+        <AssignDialog
+          key={dialogKey}
+          state={assignState}
+          entry={assigning?.entry ?? null}
+          current={assigning?.alias ?? ""}
+          aliases={view.families.flatMap((family) => family.variants.map((group) => group.alias))}
+          onSaved={setView}
+        />
+      ) : null}
     </div>
   );
 }
