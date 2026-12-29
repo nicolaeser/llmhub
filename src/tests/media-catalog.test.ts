@@ -3,13 +3,13 @@ import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test, afterEach, beforeEach } from "bun:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { forgetMediaCatalog, loadMediaCatalog, mediaModelFor } from "@/lib/gateway/media/media-catalog";
+import { forgetMediaCatalog, loadMediaCatalog, mediaModelFor, mediaOnlyAliases } from "@/lib/gateway/media/media-catalog";
 import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
 import { clearMediaPrice, setMediaPrice } from "@/lib/gateway/media/media-prices";
 import { mediaModalityFilter } from "@/lib/gateway/endpoints/models-route";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
 import { diffDiscovered } from "@/lib/gateway/upstreams/discovery";
-import { discoveredOf, reportedModalities } from "@/lib/gateway/upstreams/provider-prices";
+import { discoveredOf, reportedModalities, reportedVoices } from "@/lib/gateway/upstreams/provider-prices";
 import { catalogOwnedGroups } from "@/lib/providers/provider-removal";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { JsonMap } from "@/types/gateway";
@@ -127,6 +127,37 @@ test("the catalog indexes groups by registry, provider modalities, and name, and
   assert.match(catalog.revision, /^[0-9a-f]{12}$/);
 });
 
+test("OpenRouter speech, transcription, and image editing models get their own operations and voices", async () => {
+  const discovered = [
+    { id: "acme/speaker", name: "Speaker", inputModalities: ["text"], outputModalities: ["speech"], voices: ["Lena", "Tom"] },
+    { id: "acme/listener", name: "Listener", inputModalities: ["audio"], outputModalities: ["transcription"] },
+    { id: "acme/cutout", name: "Cutout", inputModalities: ["image"], outputModalities: ["image"] },
+    { id: "acme/talker", name: "Talker", inputModalities: ["text"], outputModalities: ["text", "audio"] },
+    { id: "acme/motion", name: "Motion", inputModalities: ["text", "image"], outputModalities: ["video"] },
+  ];
+  for (const { id } of discovered) gateway.groups.set(id.slice(5), route(id.slice(5), id, {}, PROVIDER_ID));
+  recordedDb.handlers.ProviderConnection!.all = () => [{ id: PROVIDER_ID, name: PROVIDER_NAME, kind: "openrouter", discovered }];
+  forgetMediaCatalog();
+  const models = byAlias((await loadMediaCatalog()).models);
+  const speaker = models.get("speaker")!;
+  assert.deepEqual([speaker.modality, speaker.operations], ["audio", ["audio.speech"]]);
+  assert.deepEqual([speaker.capabilities.outputs, speaker.capabilities.voices], [["audio"], ["Lena", "Tom"]]);
+  const listener = models.get("listener")!;
+  assert.deepEqual([listener.modality, listener.operations, listener.capabilities.outputs], ["audio", ["audio.transcription"], ["text"]]);
+  assert.deepEqual(models.get("cutout")?.operations, ["image.edit"]);
+  assert.deepEqual(models.get("motion")?.operations, ["video.generation"]);
+  assert.equal(models.has("talker"), false);
+  assert.deepEqual([...mediaOnlyAliases([...models.values()])].filter((alias) => alias !== "painter").sort(), [
+    "cutout",
+    "imagen",
+    "imagen-old",
+    "listener",
+    "motion",
+    "speaker",
+    "stable-diffusion-3",
+  ]);
+});
+
 test("the revision follows content, not the generation time", async () => {
   const first = await loadMediaCatalog();
   await new Promise((resolve) => setTimeout(resolve, 5));
@@ -185,6 +216,7 @@ test("mediaModelFor finds one model by alias and answers null for chat models", 
 
 test("the output modality filter accepts only media modality lists", () => {
   assert.deepEqual([...(mediaModalityFilter("image, Audio") ?? [])], ["image", "audio"]);
+  assert.deepEqual([...(mediaModalityFilter("speech,transcription") ?? [])], ["speech", "transcription"]);
   assert.equal(mediaModalityFilter("decisions"), null);
   assert.equal(mediaModalityFilter("text,image"), null);
   assert.equal(mediaModalityFilter(""), null);
@@ -242,6 +274,82 @@ test("output_modalities lists only permitted media models of the asked modalitie
   );
 });
 
+const CAPABLE = [
+  {
+    id: "acme/speaker",
+    inputModalities: ["text"],
+    outputModalities: ["speech"],
+    voices: ["Lena", "Tom"],
+    parameters: [],
+    media: { formats: ["pcm", "wav"] },
+  },
+  { id: "acme/listener", inputModalities: ["audio"], outputModalities: ["transcription"], parameters: [] },
+  {
+    id: "acme/motion",
+    inputModalities: ["text", "image"],
+    outputModalities: ["video"],
+    media: { durations: [4, 5], resolutions: ["720p"], aspectRatios: ["16:9"], frames: ["first_frame"], sound: true },
+  },
+  { id: "acme/thinker", inputModalities: ["text", "image"], outputModalities: ["text"], parameters: ["tools", "reasoning"] },
+];
+
+function seedCapable(providerId: string): void {
+  for (const { id } of CAPABLE) gateway.groups.set(id.slice(5), route(id.slice(5), id, {}, providerId));
+  recordedDb.handlers.ProviderConnection!.all = () => [{ id: providerId, name: PROVIDER_NAME, kind: "openrouter", discovered: CAPABLE }];
+  forgetMediaCatalog();
+}
+
+test("output_modalities tells speech and transcription apart and never falls back to every model", async () => {
+  seedCapable("prov-filter");
+  const ids = async (query: string) => (await listModels(`?output_modalities=${query}`)).map((entry) => String(entry.id)).sort();
+  assert.deepEqual(await ids("speech"), ["speaker"]);
+  assert.deepEqual(await ids("transcription"), ["listener"]);
+  assert.deepEqual(await ids("audio"), ["listener", "speaker"]);
+  assert.deepEqual(await ids("speech,video"), ["motion", "speaker"]);
+  gateway.groups.delete("speaker");
+  forgetMediaCatalog();
+  assert.deepEqual(await ids("speech"), []);
+});
+
+test("both model lists carry the reported architecture, parameters, and voices", async () => {
+  seedCapable("prov-fields");
+  const byId = (entries: JsonMap[]) => new Map(entries.map((entry) => [entry.id, entry]));
+  const api = byId(await listModels());
+  assert.deepEqual(api.get("thinker")!.architecture, {
+    modality: "text+image->text",
+    input_modalities: ["text", "image"],
+    output_modalities: ["text"],
+  });
+  assert.deepEqual(api.get("thinker")!.supported_parameters, ["tools", "reasoning"]);
+  assert.equal("supported_voices" in api.get("thinker")!, false);
+  assert.deepEqual(api.get("speaker")!.supported_voices, ["Lena", "Tom"]);
+  assert.equal("supported_parameters" in api.get(MODEL)!, false);
+  const speaker = (api.get("speaker")!.media as JsonMap).capabilities as JsonMap;
+  assert.deepEqual(
+    [speaker.formats, speaker.voices],
+    [
+      ["pcm", "wav"],
+      ["Lena", "Tom"],
+    ],
+  );
+  const motion = (api.get("motion")!.media as JsonMap).capabilities as JsonMap;
+  assert.deepEqual(
+    [motion.durations, motion.resolutions, motion.aspect_ratios, motion.frame_images, motion.generate_audio],
+    [[4, 5], ["720p"], ["16:9"], ["first_frame"], true],
+  );
+
+  const { GET } = await import("@/app/api/subscription/v1/models/route");
+  const res = await GET(new Request("http://hub.local/api/subscription/v1/models", { headers: HEADERS }));
+  assert.equal(res.status, 200);
+  const subscription = byId(((await res.json()) as { data: JsonMap[] }).data);
+  for (const name of ["thinker", "speaker", "listener", "motion"]) {
+    const entry = subscription.get(`api/${name}`)!;
+    for (const field of ["architecture", "supported_parameters", "supported_voices"]) {
+      assert.deepEqual(entry[field], api.get(name)![field], `${name} ${field}`);
+    }
+  }
+});
+
 test("retrieving a media model adds its media fields", async () => {
   const { GET } = await import("@/app/api/v1/models/[id]/route");
   const media = await GET(new Request("http://hub.local/api/v1/models/imagen", { headers: HEADERS }), {
@@ -263,6 +371,8 @@ test("discovery keeps reported modalities and leaves models without them unchang
   });
   assert.deepEqual(reportedModalities({ output_modalities: ["audio"] }), { outputModalities: ["audio"] });
   assert.deepEqual(reportedModalities({ id: "gpt-4o" }), {});
+  assert.deepEqual(reportedVoices({ supported_voices: ["Lena", " Lena ", "", 7] }), { voices: ["Lena"] });
+  assert.deepEqual(reportedVoices({ supported_voices: null }), {});
   const stored = [
     { id: "a", name: "A", ownedBy: "x", contextLength: 0, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none" },
     {

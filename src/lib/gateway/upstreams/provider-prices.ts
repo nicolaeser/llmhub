@@ -1,4 +1,5 @@
 import { asNumber, asRecord, asString, asStringArray } from "@/lib/gateway/core";
+import { storedCapabilityFields } from "@/lib/gateway/upstreams/provider-capabilities";
 import type { DiscoveredModel, ModelGeneration, ModelPrice, ProviderModelPrice } from "@/types/providers";
 
 function anyFloat(v: unknown): number {
@@ -58,6 +59,8 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
       ...(Array.isArray(rec.variants) ? { variants: asStringArray(rec.variants) } : {}),
       ...(generation ? { generation } : {}),
       ...storedModalities(rec),
+      ...voiceList(rec.voices),
+      ...storedCapabilityFields(rec),
     });
   }
   return out;
@@ -90,6 +93,18 @@ export function reportedModalities(raw: unknown): Pick<DiscoveredModel, "inputMo
   const input = modalityList(architecture?.input_modalities ?? rec.input_modalities);
   const output = modalityList(architecture?.output_modalities ?? rec.output_modalities);
   return { ...(input ? { inputModalities: input } : {}), ...(output ? { outputModalities: output } : {}) };
+}
+
+const VOICE_LIMIT = 1000;
+const VOICE_LENGTH = 80;
+
+function voiceList(value: unknown): Pick<DiscoveredModel, "voices"> {
+  const voices = [...new Set(asStringArray(value).map((voice) => voice.trim()))].filter((voice) => voice && voice.length <= VOICE_LENGTH);
+  return voices.length ? { voices: voices.slice(0, VOICE_LIMIT) } : {};
+}
+
+export function reportedVoices(raw: unknown): Pick<DiscoveredModel, "voices"> {
+  return voiceList(asRecord(raw)?.supported_voices);
 }
 
 const CONTEXT_FIELDS = [
