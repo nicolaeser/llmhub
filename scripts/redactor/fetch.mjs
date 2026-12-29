@@ -1,38 +1,41 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { HttpError, open, requestJson } from "./http.mjs";
 import { errorCode, log } from "./log.mjs";
-import { CURRENT_LINK, fileFacts, MODEL_FILES, MODEL_REPO, PINNED_FILES, REVISION } from "./model-files.mjs";
+import {
+  checkedFacts,
+  CURRENT_LINK,
+  DEFAULT_REVISION,
+  fileFacts,
+  HEAD_CONFIG_FILE,
+  HEADS_FILE,
+  MODEL_FILES,
+  MODEL_REPO,
+  PINNED_FILES,
+  REVISION,
+} from "./model-files.mjs";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const VERIFIED_SUFFIX = ".verified";
 
-function digestOf(facts) {
-  return facts.sha256 ? `sha256:${facts.sha256}` : `git-sha1:${facts.gitSha1}`;
-}
-
-function hasherFor(facts) {
-  if (facts.sha256) return createHash("sha256");
-  const hash = createHash("sha1");
-  hash.update(`blob ${facts.size}\0`);
-  return hash;
-}
-
-function expectedHex(facts) {
-  return facts.sha256 ?? facts.gitSha1;
-}
-
 async function alreadyVerified(file, facts) {
   try {
-    const [info, marker] = await Promise.all([stat(file), readFile(`${file}${VERIFIED_SUFFIX}`, "utf8")]);
-    return info.size === facts.size && marker.trim() === digestOf(facts);
+    const info = await stat(file);
+    if (!info.isFile() || info.size !== facts.size) return false;
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    return hash.digest("hex") === facts.sha256;
   } catch {
     return false;
   }
+}
+
+async function markVerified(file, facts) {
+  await writeFile(`${file}${VERIFIED_SUFFIX}`, `sha256:${facts.sha256}\n`, { mode: 0o644 });
 }
 
 function progress(name, total) {
@@ -51,9 +54,14 @@ function progress(name, total) {
   });
 }
 
+function digestMismatch(name) {
+  return Object.assign(new Error(`${name} does not match the pinned revision`), { code: "MODEL_DIGEST_MISMATCH" });
+}
+
 export async function downloadFile({ url, file, facts, name }) {
   const part = `${file}.part`;
-  const hash = hasherFor(facts);
+  checkedFacts(name, facts.size, facts.sha256);
+  const hash = createHash("sha256");
   const res = await open(url, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
   const status = res.statusCode ?? 0;
   if (status !== 200) {
@@ -64,18 +72,19 @@ export async function downloadFile({ url, file, facts, name }) {
   const hashing = new Transform({
     transform(chunk, _encoding, done) {
       size += chunk.length;
+      if (size > facts.size) return done(digestMismatch(name));
       hash.update(chunk);
       done(null, chunk);
     },
   });
-  await pipeline(res, hashing, progress(name, facts.size), createWriteStream(part, { mode: 0o644 }));
-  const digest = hash.digest("hex");
-  if (size !== facts.size || digest !== expectedHex(facts)) {
+  try {
+    await pipeline(res, hashing, progress(name, facts.size), createWriteStream(part, { mode: 0o644 }));
+    if (size !== facts.size || hash.digest("hex") !== facts.sha256) throw digestMismatch(name);
+    await rename(part, file);
+  } finally {
     await rm(part, { force: true });
-    throw Object.assign(new Error(`${name} does not match the pinned revision`), { code: "MODEL_DIGEST_MISMATCH" });
   }
-  await rename(part, file);
-  await writeFile(`${file}${VERIFIED_SUFFIX}`, `${digestOf(facts)}\n`, { mode: 0o644 });
+  await markVerified(file, facts);
 }
 
 async function pointCurrent(dir, revision) {
@@ -92,22 +101,51 @@ async function pruneOtherRevisions(dir, revision) {
   }
 }
 
-export async function revisionFacts(endpoint, revision) {
-  if (PINNED_FILES[revision]) return PINNED_FILES[revision];
-  const tree = await requestJson(`${endpoint}/api/models/${MODEL_REPO}/tree/${revision}`, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-  return fileFacts(tree);
-}
-
-export async function fetchModel({ dir, revision, endpoint }) {
+function configDigest(revision, configSha256) {
   if (!REVISION.test(revision)) {
     throw Object.assign(new Error("LLMHUB_REDACTOR_REVISION must be a 40-character commit hash"), { code: "INVALID_REVISION" });
   }
-  const facts = await revisionFacts(endpoint, revision);
+  const pinned = PINNED_FILES[revision]?.[HEAD_CONFIG_FILE].sha256;
+  if (pinned && configSha256 !== undefined && configSha256 !== pinned) throw digestMismatch(HEAD_CONFIG_FILE);
+  return configSha256 ?? pinned ?? PINNED_FILES[DEFAULT_REVISION][HEAD_CONFIG_FILE].sha256;
+}
+
+export async function revisionFacts(endpoint, revision, configSha256) {
+  const digest = configDigest(revision, configSha256);
+  if (PINNED_FILES[revision]) return PINNED_FILES[revision];
+  const tree = await requestJson(`${endpoint}/api/models/${MODEL_REPO}/tree/${revision}`, {
+    timeoutMs: DOWNLOAD_TIMEOUT_MS,
+    requireHttps: true,
+  });
+  return fileFacts(tree, digest);
+}
+
+export async function readModelHeads({ dir, revision, configSha256 }) {
+  const digest = configDigest(revision, configSha256);
+  if ((await readlink(path.join(dir, CURRENT_LINK))) !== revision) throw digestMismatch(CURRENT_LINK);
+  const target = path.join(dir, revision);
+  const heads = path.join(target, HEADS_FILE);
+  const headsDigest =
+    PINNED_FILES[revision]?.[HEADS_FILE].sha256 ??
+    /^sha256:([a-f0-9]{64})$/.exec((await readFile(`${heads}${VERIFIED_SUFFIX}`, "utf8")).trim())?.[1];
+  async function checkedBytes(name, expected) {
+    const bytes = await readFile(path.join(target, name));
+    if (createHash("sha256").update(bytes).digest("hex") !== expected) throw digestMismatch(name);
+    return bytes;
+  }
+  return Promise.all([checkedBytes(HEADS_FILE, headsDigest), checkedBytes(HEAD_CONFIG_FILE, digest)]);
+}
+
+export async function fetchModel({ dir, revision, endpoint, configSha256 }) {
+  const facts = await revisionFacts(endpoint, revision, configSha256);
   const target = path.join(dir, revision);
   await mkdir(target, { recursive: true });
   for (const name of MODEL_FILES) {
     const file = path.join(target, name);
-    if (await alreadyVerified(file, facts[name])) continue;
+    if (await alreadyVerified(file, facts[name])) {
+      await markVerified(file, facts[name]);
+      continue;
+    }
     log("info", "redactor.fetch_start", { file: name, bytes: facts[name].size, revision });
     try {
       await downloadFile({ url: `${endpoint}/${MODEL_REPO}/resolve/${revision}/${name}`, file, facts: facts[name], name });

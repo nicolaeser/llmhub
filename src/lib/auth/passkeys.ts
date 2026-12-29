@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
+  getDefaultSupportedAlgorithmIDs,
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type AuthenticationResponseJSON,
@@ -12,7 +13,9 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { COSEALG } from "@simplewebauthn/server/helpers";
 import db from "@/lib/db/prisma";
+import { supportsMlDsa } from "@/lib/auth/ml-dsa";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { env } from "@/lib/env";
 import { AuthError } from "@/lib/auth/errors";
@@ -58,6 +61,15 @@ const credentialIdHash = (credentialId: string) => digest(credentialId);
 
 const transportsOf = (value: string | null) => (value ? (value.split(",").filter(Boolean) as AuthenticatorTransport[]) : undefined);
 
+function registrationAlgorithms() {
+  const defaults = getDefaultSupportedAlgorithmIDs();
+  if (!defaults.includes(COSEALG.ML_DSA_44)) return defaults;
+  const preferred = [COSEALG.ML_DSA_44];
+  if (supportsMlDsa("ML-DSA-65")) preferred.push(COSEALG.ML_DSA_65);
+  if (supportsMlDsa("ML-DSA-87")) preferred.push(COSEALG.ML_DSA_87);
+  return [...new Set([...preferred, ...defaults])];
+}
+
 export async function passkeyRegistrationOptions(user: {
   id: string;
   email: string;
@@ -73,6 +85,7 @@ export async function passkeyRegistrationOptions(user: {
     userDisplayName: user.username,
     userID: new TextEncoder().encode(user.id),
     attestationType: "none",
+    supportedAlgorithmIDs: registrationAlgorithms(),
     excludeCredentials: existing.map((passkey) => ({
       id: passkey.credentialId,
       transports: transportsOf(passkey.transports),
@@ -110,6 +123,7 @@ export async function registerPasskey(userId: string, name: string, rawResponse:
   try {
     verification = await verifyRegistrationResponse({
       response,
+      supportedAlgorithmIDs: registrationAlgorithms(),
       expectedChallenge,
       expectedOrigin: origin,
       expectedRPID: rpID,

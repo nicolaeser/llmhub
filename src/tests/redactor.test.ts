@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "bun:test";
 import { createClassifier, windowsOf } from "../../scripts/redactor/classify.mjs";
-import { downloadFile, revisionFacts } from "../../scripts/redactor/fetch.mjs";
+import { downloadFile, fetchModel, readModelHeads, revisionFacts } from "../../scripts/redactor/fetch.mjs";
 import { readSafetensors, tokenHead, tokenLogits } from "../../scripts/redactor/heads.mjs";
 import { DEFAULT_REVISION, fileFacts, HEAD_CONFIG_FILE, MODEL_FILES, PINNED_FILES } from "../../scripts/redactor/model-files.mjs";
 import { tokenOffsets, trimSpan } from "../../scripts/redactor/offsets.mjs";
@@ -220,18 +220,43 @@ test("the adapter speaks the token classification protocol and never echoes inpu
 test("model files are pinned by revision and downloads are verified before they are kept", async () => {
   assert.deepEqual(Object.keys(PINNED_FILES[DEFAULT_REVISION] ?? {}).sort(), [...MODEL_FILES].sort());
   assert.equal(await revisionFacts("http://unused.invalid", DEFAULT_REVISION), PINNED_FILES[DEFAULT_REVISION]);
-  const facts = fileFacts([
+  const pins = PINNED_FILES[DEFAULT_REVISION];
+  for (const pin of Object.values(pins)) assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+  assert.deepEqual(pins[HEAD_CONFIG_FILE], { size: 1217, sha256: "1aaca89bb40d155e58bb97fa86505496514708b5bcc88de1ab847819135d8515" });
+  await assert.rejects(revisionFacts("http://unused.invalid", DEFAULT_REVISION, "0".repeat(64)), /does not match/);
+  await assert.rejects(revisionFacts("http://unused.invalid", "f".repeat(40)), /requires HTTPS/);
+  const tree = [
     { path: "pplx-pii-masking-backbone-f16.gguf", size: 10, oid: "x", lfs: { oid: "a".repeat(64), size: 10 } },
     { path: "heads.safetensors", size: 4, oid: "y", lfs: { oid: "b".repeat(64), size: 4 } },
     { path: HEAD_CONFIG_FILE, size: 2, oid: "c".repeat(40) },
     { path: "README.md", size: 1, oid: "d".repeat(40) },
-  ]) as Record<string, unknown>;
-  assert.deepEqual(facts[HEAD_CONFIG_FILE], { size: 2, gitSha1: "c".repeat(40) });
+  ];
+  assert.throws(() => fileFacts(tree), /SHA-256 pin/);
+  const facts = fileFacts(tree, "e".repeat(64)) as Record<string, unknown>;
+  assert.deepEqual(facts[HEAD_CONFIG_FILE], { size: 2, sha256: "e".repeat(64) });
+  for (const lfs of [{ oid: "c".repeat(40), size: 10 }, { oid: "z".repeat(64), size: 10 }, { oid: "a".repeat(64), size: -1 }, undefined]) {
+    assert.throws(() => fileFacts([{ ...tree[0], lfs }, ...tree.slice(1)], "e".repeat(64)), /SHA-256 pin/);
+  }
   assert.throws(() => fileFacts([]), /revision lacks/);
 
   const payload = Buffer.from('{"labels":[]}');
-  const gitSha1 = createHash("sha1").update(`blob ${payload.length}\0`).update(payload).digest("hex");
+  const sha256 = createHash("sha256").update(payload).digest("hex");
+  let downloads = 0;
   const server = http.createServer((req, res) => {
+    if (req.url?.startsWith("/redirect/api/models/")) {
+      res.writeHead(302, { location: "http://unused.invalid/tree" });
+      res.end();
+      return;
+    }
+    if (req.url?.startsWith("/api/models/")) {
+      res.end(
+        JSON.stringify(
+          MODEL_FILES.map((path) => ({ path, size: payload.length, lfs: path === HEAD_CONFIG_FILE ? undefined : { oid: sha256 } })),
+        ),
+      );
+      return;
+    }
+    downloads++;
     if (req.url === "/moved") {
       res.writeHead(302, { location: "/file" });
       res.end();
@@ -245,16 +270,49 @@ test("model files are pinned by revision and downloads are verified before they 
   const dir = await mkdtemp(path.join(tmpdir(), "llmhub-redactor-"));
   try {
     const file = path.join(dir, HEAD_CONFIG_FILE);
-    await downloadFile({ url: `${base}/moved`, file, facts: { size: payload.length, gitSha1 }, name: HEAD_CONFIG_FILE });
+    await assert.rejects(
+      downloadFile({ url: `${base}/file`, file, facts: { size: payload.length, gitSha1: "a".repeat(40) }, name: HEAD_CONFIG_FILE }),
+      /SHA-256 pin/,
+    );
+    assert.equal(downloads, 0);
+    await downloadFile({ url: `${base}/moved`, file, facts: { size: payload.length, sha256 }, name: HEAD_CONFIG_FILE });
     assert.equal(await readFile(file, "utf8"), payload.toString());
-    assert.equal((await readFile(`${file}.verified`, "utf8")).trim(), `git-sha1:${gitSha1}`);
+    assert.equal((await readFile(`${file}.verified`, "utf8")).trim(), `sha256:${sha256}`);
     const bad = path.join(dir, "heads.safetensors");
     await assert.rejects(
       downloadFile({ url: `${base}/file`, file: bad, facts: { size: payload.length, sha256: "0".repeat(64) }, name: "heads.safetensors" }),
       /does not match/,
     );
+    await assert.rejects(
+      downloadFile({ url: `${base}/file`, file: bad, facts: { size: 1, sha256 }, name: "heads.safetensors" }),
+      /does not match/,
+    );
     await assert.rejects(stat(bad));
     await assert.rejects(stat(`${bad}.part`));
+
+    const revision = "f".repeat(40);
+    await assert.rejects(revisionFacts(`${base}/redirect`, revision), /requires HTTPS/);
+    const config = { endpoint: base, dir, revision, configSha256: sha256 };
+    await fetchModel(config);
+    assert.equal(await readlink(path.join(dir, "current")), revision);
+    const cached = path.join(dir, revision, HEAD_CONFIG_FILE);
+    const before = downloads;
+    await writeFile(`${cached}.verified`, `git-sha1:${"a".repeat(40)}\n`);
+    assert.deepEqual(await readModelHeads(config), [payload, payload]);
+    await assert.rejects(readModelHeads({ ...config, revision: DEFAULT_REVISION, configSha256: undefined }), /current does not match/);
+    await assert.rejects(readModelHeads({ ...config, configSha256: undefined }), /pii_head_config.json does not match/);
+    await fetchModel(config);
+    assert.equal(downloads, before);
+    assert.equal((await readFile(`${cached}.verified`, "utf8")).trim(), `sha256:${sha256}`);
+    await writeFile(cached, Buffer.alloc(payload.length));
+    const forged = createHash("sha256").update(Buffer.alloc(payload.length)).digest("hex");
+    await writeFile(`${cached}.verified`, `sha256:${forged}\n`);
+    await assert.rejects(readModelHeads(config), /pii_head_config.json does not match/);
+    await fetchModel(config);
+    assert.equal(downloads, before + 1);
+    assert.deepEqual(await readFile(cached), payload);
+    await writeFile(path.join(dir, revision, "heads.safetensors"), Buffer.alloc(payload.length));
+    await assert.rejects(readModelHeads(config), /heads.safetensors does not match/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(dir, { recursive: true, force: true });

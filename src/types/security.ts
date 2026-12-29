@@ -37,6 +37,8 @@ export type SignInTransport = ChallengeTransport & {
   startSession(userId: string, factor: SessionFactor): Promise<void>;
 };
 
+export type TotpCredential = { secret: string; algorithm: "sha1" | "sha256" };
+
 export type SecondFactorProof = z.infer<typeof secondFactorProofSchema>;
 
 export type LoginChallengeRecord = {

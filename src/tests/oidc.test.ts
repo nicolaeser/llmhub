@@ -23,7 +23,7 @@ import {
   unverifiedIssuer,
   verifyOidcState,
 } from "@/lib/auth/oidc";
-import { resetJwksCache, verifyJwt } from "@/lib/auth/jwks";
+import { JWT_ALGORITHMS, resetJwksCache, verifyJwt } from "@/lib/auth/jwks";
 import {
   appRoleTemplates,
   emailDomainAllowed,
@@ -553,7 +553,7 @@ async function withJwks<T>(jwks: object, run: () => Promise<T>): Promise<T> {
 function signed(alg: string, key: KeyObject, kid: string, claims: object) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const data = `${encode({ alg, kid })}.${encode(claims)}`;
-  const hash = alg === "EdDSA" ? null : `sha${alg.slice(2)}`;
+  const hash = alg === "EdDSA" || alg.startsWith("ML-DSA-") ? null : `sha${alg.slice(2)}`;
   const options = alg.startsWith("ES") ? { key, dsaEncoding: "ieee-p1363" as const } : key;
   return `${data}.${sign(hash, Buffer.from(data), options).toString("base64url")}`;
 }
@@ -586,6 +586,44 @@ test("ID tokens verify with RSA, EC P-256 and P-384, and Ed25519 keys bound to t
     const otherAudience = signed("ES256", pairs[1].privateKey, "k1", { ...claims, aud: ["other", "hub"], azp: "other" });
     await assert.rejects(verifyJwt(otherAudience, cfg), /azp/);
   });
+});
+
+test("OIDC verifies ML-DSA signatures only with matching public AKP keys and valid claims", async () => {
+  const now = 1_800_000_000;
+  const claims = { iss: "https://idp.example.com", aud: "hub", iat: now, exp: now + 60 };
+  for (const variant of [44, 65, 87] as const) {
+    const alg = `ML-DSA-${variant}`;
+    assert.ok(JWT_ALGORITHMS.includes(alg));
+    const { publicKey, privateKey } = generateKeyPairSync(`ml-dsa-${variant}`);
+    const exported = publicKey.export({ format: "jwk" });
+    const pub = Reflect.get(exported, "pub") as string;
+    const cfg = { issuer: claims.iss, audience: claims.aud, jwks_url: `${claims.iss}/jwks-${alg}` };
+    const key = { kty: "AKP", alg, pub, use: "sig", key_ops: ["verify"] };
+    const other = variant === 44 ? "ML-DSA-65" : "ML-DSA-44";
+    const invalid = [
+      { alg: undefined },
+      { alg: other },
+      { alg: "EdDSA" },
+      { pub: pub.slice(1) },
+      { pub: pub + "=" },
+      { priv: "invalid" },
+      { use: "enc" },
+      { key_ops: ["sign"] },
+    ];
+    const keys = [{ ...key, kid: "current" }, ...invalid.map((fields, i) => ({ ...key, ...fields, kid: String(i) }))];
+    await withJwks({ keys }, async () => {
+      const token = signed(alg, privateKey, "current", claims);
+      assert.deepEqual(await verifyJwt(token, cfg, now), claims);
+      await assert.rejects(verifyJwt(token, cfg, now + 61), /expired/);
+      await assert.rejects(verifyJwt(signed(other, privateKey, "current", claims), cfg, now), /kid unknown/);
+      for (const i of invalid.keys()) await assert.rejects(verifyJwt(signed(alg, privateKey, String(i), claims), cfg, now), /kid unknown/);
+      const [header, payload, signature] = token.split(".");
+      const changed = Buffer.from(signature, "base64url");
+      changed[0] ^= 1;
+      await assert.rejects(verifyJwt(`${header}.${payload}.${changed.toString("base64url")}`, cfg, now), /jwt signature/);
+      await assert.rejects(verifyJwt(token.slice(0, -4), cfg, now), /jwt signature/);
+    });
+  }
 });
 
 function rawToken(header: object, claims: object, signature = "c2ln") {

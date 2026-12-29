@@ -130,7 +130,7 @@ async function exportDay(
   if (!(await source.count(range))) {
     return { rows: 0, bytes: 0, sha256: "", objectKey: "", manifestKey: "", retainUntil: null };
   }
-  const encoding = archiveEncoding(settings.format, settings.password);
+  const encoding = archiveEncoding(settings.format, settings.password, settings.age_recipient);
   const base = archiveBaseKey(settings.prefix, dataset, day);
   const objectKey = `${base}${encoding.extension}`;
   const manifestKey = `${base}.manifest.json`;

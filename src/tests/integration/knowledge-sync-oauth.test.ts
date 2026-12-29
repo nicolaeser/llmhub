@@ -449,6 +449,16 @@ test("app-only certificates and Google service accounts are sealed, validated, a
     as(adminA, () => createKnowledgeConnection({ ...base, secret: { privateKey: pem } })),
     /CONNECTION_THUMBPRINT_REQUIRED/,
   );
+  const malformed = { ...base.config, thumbprint: thumbprint.replace(":", "::") };
+  await assert.rejects(
+    as(adminA, () => createKnowledgeConnection({ ...base, config: malformed, secret: { privateKey: pem } })),
+    /CONNECTION_KEY_INVALID/,
+  );
+  const brokenBundle = `${pem}\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----`;
+  await assert.rejects(
+    as(adminA, () => createKnowledgeConnection({ ...base, config: { ...base.config, thumbprint }, secret: { privateKey: brokenBundle } })),
+    /CONNECTION_KEY_INVALID/,
+  );
   const { connection } = await as(adminA, () =>
     createKnowledgeConnection({ ...base, config: { ...base.config, thumbprint }, secret: { privateKey: pem } }),
   );
@@ -477,6 +487,27 @@ test("app-only certificates and Google service accounts are sealed, validated, a
     as(adminA, () => startKnowledgeOAuth({ id: connection.id, storeId: storeA })),
     /VALIDATION/,
   );
+
+  const edit = { id: connection.id, authMode: base.authMode, name: "Renamed SharePoint", config: base.config };
+  const renamed = await as(adminA, () => updateKnowledgeConnection(edit, deps));
+  assert.equal(renamed.connection.config.thumbprint, connection.config.thumbprint);
+  assert.equal(await connectionAccessToken(connection.id, deps), GRAPH_APP);
+  assert.equal(deps.calls.length, 1);
+  await assert.rejects(
+    as(adminA, () => updateKnowledgeConnection({ ...edit, secret: { privateKey: pem } }, deps)),
+    /CONNECTION_THUMBPRINT_REQUIRED/,
+  );
+  const sha256 = Array(32).fill("ab").join(":");
+  const upgraded = await as(adminA, () => updateKnowledgeConnection({ ...edit, config: { ...base.config, thumbprint: sha256 } }, deps));
+  assert.equal(upgraded.connection.config.thumbprint, "AB".repeat(32));
+  assert.equal(upgraded.connection.status, "unverified");
+  assert.equal(upgraded.connection.expiresAt, null);
+  assert.equal(openSecret((await rowOf(connection.id)).sealedSecret).accessToken, undefined);
+  assert.equal(await connectionAccessToken(connection.id, deps), GRAPH_APP);
+  assert.equal(deps.calls.length, 2);
+  const token = new URLSearchParams(deps.calls[1]!.body).get("client_assertion")!;
+  const header = JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString());
+  assert.deepEqual(header, { alg: "PS256", typ: "JWT", "x5t#S256": Buffer.alloc(32, 0xab).toString("base64url") });
 
   const account = JSON.stringify({
     type: "service_account",

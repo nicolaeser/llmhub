@@ -8,7 +8,7 @@ import { newTotpSecret, sealTotpSecret } from "@/lib/auth/totp";
 const generator = new TOTP({
   period: 30,
   digits: 6,
-  algorithm: "sha1",
+  algorithm: "sha256",
   crypto: new NobleCryptoPlugin(),
   base32: new ScureBase32Plugin(),
 });

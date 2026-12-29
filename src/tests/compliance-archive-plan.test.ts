@@ -1,3 +1,4 @@
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { archiveErrorCode } from "@/lib/compliance-archive/errors";
@@ -17,7 +18,7 @@ import {
 } from "@/lib/compliance-archive/plan";
 import { DEFAULT_COMPLIANCE_ARCHIVE, archivePrefix, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
 import { S3Error } from "@/lib/s3/client";
-import { normalizeEnterprise } from "@/lib/settings/enterprise";
+import { getEnterprise, normalizeEnterprise, patchEnterprise } from "@/lib/settings/enterprise";
 import { nextArchiveSettings } from "@/lib/settings/compliance-archive";
 import { contentStoragePolicy } from "@/worker/retention-sweep";
 import type { ComplianceArchiveInput } from "@/types/archive";
@@ -159,4 +160,55 @@ test("export failures become stable codes without provider text", () => {
   assert.equal(archiveErrorCode(new TypeError("fetch failed"), false), "UNREACHABLE");
   assert.equal(archiveErrorCode(new Error("PASSWORD_MISSING"), false), "PASSWORD_MISSING");
   assert.equal(archiveErrorCode(new Error("connection reset by peer"), false), "FAILED");
+});
+
+test("age requires a valid hybrid public recipient and leaves the sealed ZIP password available", async () => {
+  const { generateIdentity, generateX25519Identity, identityToRecipient } = await import("age-encryption");
+  const identity = await generateIdentity();
+  const recipient = await identityToRecipient(identity);
+  const previous = { ...DEFAULT_COMPLIANCE_ARCHIVE, password: "retained ZIP password" };
+  const form = { ...DEFAULT_COMPLIANCE_ARCHIVE, format: "age" as const, clearPassword: false };
+  for (const invalid of ["", "age1pq1broken", identity, await identityToRecipient(await generateX25519Identity())]) {
+    assert.throws(() => nextArchiveSettings({ ...form, age_recipient: invalid }, previous), /ARCHIVE_RECIPIENT_INVALID/);
+  }
+  const settings = nextArchiveSettings({ ...form, age_recipient: recipient }, previous);
+  assert.equal(settings.age_recipient, recipient);
+  assert.equal(settings.format, "age");
+  assert.equal(settings.password, previous.password);
+});
+
+test("stored age settings keep legacy workers paused with retention holds and preserve the sealed ZIP password", async () => {
+  const { generateIdentity, identityToRecipient } = await import("age-encryption");
+  const recipient = await identityToRecipient(await generateIdentity());
+  const settings = {
+    ...DEFAULT_COMPLIANCE_ARCHIVE,
+    enabled: true,
+    format: "age" as const,
+    age_recipient: recipient,
+    password: "retained ZIP password",
+  };
+  let value = "";
+  recordedDb.reset({
+    Setting: {
+      first: () => (value ? { value } : null),
+      upsert: (call) => {
+        value = (call.data as { create: { value: string } }).create.value;
+      },
+    },
+  });
+  await patchEnterprise({ compliance_archive: settings });
+  await patchEnterprise({ log_archive: true });
+  assert.ok(!value.includes(settings.password));
+  const stored = JSON.parse(value).compliance_archive;
+  assert.equal(stored.format, "zip_aes");
+  assert.equal(stored.password, "");
+  const legacy = normalizeComplianceArchive({ ...stored, age: undefined });
+  assert.equal(legacy.format, "zip_aes");
+  assert.equal(legacy.password, "");
+  assert.deepEqual(holdArchivedTables(legacy), holdArchivedTables(settings));
+  assert.deepEqual((await getEnterprise()).compliance_archive, settings);
+  const zip = normalizeComplianceArchive({ ...settings, format: "zip_aes" });
+  await patchEnterprise({ compliance_archive: zip });
+  assert.equal(JSON.parse(value).compliance_archive.age, undefined);
+  assert.deepEqual((await getEnterprise()).compliance_archive, zip);
 });

@@ -278,13 +278,15 @@ export type SsoAccessHelp = { provider: string; requestAccessUrl: string };
 
 export type SsoFailure = "owner" | "domain" | "conflict" | "email" | "no_role" | "company";
 
-export type JwkKeyType = "RSA" | "EC" | "OKP";
+export type JwkKeyType = "RSA" | "EC" | "OKP" | "AKP";
 
 export type JwtAlgorithm = {
   kty: JwkKeyType;
   hash: string | null;
   curves?: readonly string[];
   saltLength?: number;
+  publicKeyBytes?: number;
+  signatureBytes?: number;
 };
 
 export type VerificationKey = {

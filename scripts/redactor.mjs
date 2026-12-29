@@ -1,13 +1,11 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import process from "node:process";
 import { createClassifier, MAX_WINDOW } from "./redactor/classify.mjs";
-import { fetchModel } from "./redactor/fetch.mjs";
+import { fetchModel, readModelHeads } from "./redactor/fetch.mjs";
 import { readSafetensors } from "./redactor/heads.mjs";
 import { requestJson } from "./redactor/http.mjs";
 import { llamaClient } from "./redactor/llama.mjs";
 import { errorCode, log } from "./redactor/log.mjs";
-import { CURRENT_LINK, DEFAULT_REVISION, HEAD_CONFIG_FILE, HEADS_FILE } from "./redactor/model-files.mjs";
+import { DEFAULT_REVISION } from "./redactor/model-files.mjs";
 import { createServer } from "./redactor/server.mjs";
 
 const DEFAULT_MODEL_URL = "http://redactor-model:8080";
@@ -19,6 +17,7 @@ function settings() {
   return {
     dir: process.env.LLMHUB_REDACTOR_MODEL_DIR?.trim() || "/models",
     revision: process.env.LLMHUB_REDACTOR_REVISION?.trim() || DEFAULT_REVISION,
+    configSha256: process.env.LLMHUB_REDACTOR_CONFIG_SHA256?.trim().toLowerCase() || undefined,
     endpoint: (process.env.HF_ENDPOINT?.trim() || "https://huggingface.co").replace(/\/+$/, ""),
     modelUrl: process.env.LLMHUB_REDACTOR_MODEL_URL?.trim() || DEFAULT_MODEL_URL,
     port,
@@ -35,11 +34,9 @@ async function healthcheck(port) {
 }
 
 async function serve(config) {
-  const current = path.join(config.dir, CURRENT_LINK);
-  const [tensors, headConfig] = await Promise.all([
-    readFile(path.join(current, HEADS_FILE)).then(readSafetensors),
-    readFile(path.join(current, HEAD_CONFIG_FILE), "utf8").then(JSON.parse),
-  ]);
+  const [heads, configBytes] = await readModelHeads(config);
+  const tensors = readSafetensors(heads);
+  const headConfig = JSON.parse(configBytes.toString("utf8"));
   const llama = llamaClient(config.modelUrl);
   const window = Math.min(MAX_WINDOW, await llama.contextSize());
   const classifier = createClassifier({ llama, tensors, headConfig, window });

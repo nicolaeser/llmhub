@@ -267,8 +267,12 @@ function appGrant(
   if (mode === "app_certificate") {
     const privateKey = input.secret.privateKey ?? "";
     const thumbprint = textOf(input.target.config.thumbprint);
-    if (!privateKey || !thumbprint) throw new SyncError("CONNECTION_REJECTED");
-    const assertion = clientAssertion({ clientId, audience: url, privateKey, thumbprint, now: input.now });
+    let assertion: string;
+    try {
+      assertion = clientAssertion({ clientId, audience: url, privateKey, thumbprint, now: input.now });
+    } catch {
+      throw new SyncError("CONNECTION_REJECTED");
+    }
     return tokenRequest(
       http,
       {

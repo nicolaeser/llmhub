@@ -8,7 +8,9 @@ export const CLIENT_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-typ
 
 const KEY_BLOCK = /-----BEGIN ((?:RSA |ENCRYPTED )?PRIVATE KEY)-----([\s\S]*?)-----END \1-----/;
 const CERT_BLOCK = /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/;
-const THUMBPRINT = /^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$/;
+const SHA256_THUMBPRINT = /^[0-9A-Fa-f]{64}$/;
+const LEGACY_THUMBPRINT = /^[0-9A-Fa-f]{40}$/;
+const MIN_PS256_BITS = 2048;
 const EMAIL = /^[^\s@]{1,128}@[A-Za-z0-9.-]{1,200}$/;
 
 export type ServiceAccountKey = { clientEmail: string; privateKey: string; keyId: string };
@@ -40,24 +42,45 @@ export function normalizeRsaKey(raw: string): string | null {
   return String(key.export({ type: "pkcs8", format: "pem" }));
 }
 
-export function certificateThumbprint(raw: string): string {
-  const block = CERT_BLOCK.exec(raw.replace(/\r\n?/g, "\n"));
+export function certificateThumbprint(raw: string, expected?: { privateKey: string; thumbprint: string }): string {
+  const block = CERT_BLOCK.exec(raw);
   if (!block) return "";
   try {
-    const cert = new X509Certificate(rebuilt("CERTIFICATE", pemBody(block[1]!)));
-    return cert.fingerprint.replace(/:/g, "").toUpperCase();
+    const body = block[1]!.replace(/\\n|\s/g, "");
+    const cert = new X509Certificate(Buffer.from(body, "base64"));
+    if (cert.raw.toString("base64") !== body) return "";
+    if (expected && !cert.checkPrivateKey(createPrivateKey(expected.privateKey))) return "";
+    const sha256 = cert.fingerprint256.replace(/:/g, "").toUpperCase();
+    if (!SHA256_THUMBPRINT.test(sha256)) return "";
+    if (expected?.thumbprint) {
+      const digest = LEGACY_THUMBPRINT.test(expected.thumbprint) ? cert.fingerprint.replace(/:/g, "").toUpperCase() : sha256;
+      if (expected.thumbprint.toUpperCase() !== digest) return "";
+    }
+    return sha256;
   } catch {
     return "";
   }
 }
 
 export function validThumbprint(value: string): boolean {
-  return THUMBPRINT.test(value);
+  return typeof value === "string" && (SHA256_THUMBPRINT.test(value) || LEGACY_THUMBPRINT.test(value));
+}
+
+function signingKey(privateKey: string, pss: boolean): KeyObject {
+  const key = rsaKey(privateKey);
+  if (!key || (pss && (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_PS256_BITS)) throw new Error("CONNECTION_KEY_INVALID");
+  return key;
+}
+
+export function validateCertificateKey(thumbprint: string, privateKey: string | undefined): void {
+  if (!validThumbprint(thumbprint)) throw new Error("CONNECTION_THUMBPRINT_REQUIRED");
+  if (SHA256_THUMBPRINT.test(thumbprint)) signingKey(privateKey ?? "", true);
 }
 
 export function thumbprintHeader(thumbprint: string): Record<string, string> {
+  if (!validThumbprint(thumbprint)) throw new Error("CONNECTION_KEY_INVALID");
   const bytes = Buffer.from(thumbprint, "hex").toString("base64url");
-  return thumbprint.length === 64 ? { alg: "PS256", "x5t#S256": bytes } : { alg: "RS256", x5t: bytes };
+  return SHA256_THUMBPRINT.test(thumbprint) ? { alg: "PS256", "x5t#S256": bytes } : { alg: "RS256", x5t: bytes };
 }
 
 export function parseServiceAccount(raw: string): ServiceAccountKey | null {
@@ -80,15 +103,28 @@ export function validEmail(value: string): boolean {
   return EMAIL.test(value);
 }
 
+function validDigest(value: string, size: number): boolean {
+  const bytes = Buffer.from(value, "base64url");
+  return bytes.length === size && bytes.toString("base64url") === value;
+}
+
+function validSigningHeader({ alg, typ, x5t, "x5t#S256": sha256 }: Record<string, string>): boolean {
+  if (typ !== "JWT") return false;
+  if (alg === "PS256") return x5t === undefined && (sha256 === undefined || validDigest(sha256, 32));
+  return alg === "RS256" && sha256 === undefined && (x5t === undefined || validDigest(x5t, 20));
+}
+
 export function signJwt(header: Record<string, string>, payload: Record<string, unknown>, privateKey: string): string {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const fullHeader = { alg: "RS256", typ: "JWT", ...header };
-  const input = `${encode(fullHeader)}.${encode(payload)}`;
+  if (!validSigningHeader(fullHeader)) throw new Error("CONNECTION_KEY_INVALID");
   const pss = fullHeader.alg === "PS256";
-  const signature = sign("sha256", Buffer.from(input), {
-    key: privateKey,
-    ...(pss ? { padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST } : {}),
-  });
+  const key = signingKey(privateKey, pss);
+  const input = `${encode(fullHeader)}.${encode(payload)}`;
+  const options = pss
+    ? { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST }
+    : { key, padding: constants.RSA_PKCS1_PADDING };
+  const signature = sign("sha256", Buffer.from(input), options);
   return `${input}.${signature.toString("base64url")}`;
 }
 

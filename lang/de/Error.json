@@ -119,6 +119,7 @@
       "APP_ROLES_CHECK_REQUIRED": "Prüfe zuerst deinen Zugriff: Melde dich beim Anbieter mit einem Konto an, das für diese App die Rolle Admin hat.",
       "ARCHIVE_PASSWORD_WEAK": "Das Archiv-Passwort braucht mindestens 12 Zeichen.",
       "ARCHIVE_PASSWORD_REQUIRED": "Gib ein Archiv-Passwort für verschlüsselte ZIP-Dateien ein.",
+      "ARCHIVE_RECIPIENT_INVALID": "Gib einen gültigen öffentlichen Post-Quanten-Schlüssel für age ein, der mit age1pq1 beginnt.",
       "ARCHIVE_LOCK_NEEDS_RETENTION": "Object Lock braucht eine Aufbewahrungsdauer. Lege fest, wie viele Tage Archive aufbewahrt werden.",
       "ARCHIVE_DATASETS_REQUIRED": "Wähle mindestens eine Datenart zum Archivieren.",
       "ARCHIVE_STORAGE_REQUIRED": "Richte zuerst im Tab Speicher den Objektspeicher ein.",
