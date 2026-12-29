@@ -3,6 +3,7 @@ import {
   CHAT_MAX_ATTACHMENTS,
   CHAT_MAX_ID,
   CHAT_MAX_MESSAGE_CHARS,
+  CHAT_MAX_MODEL_ID,
   CHAT_MAX_QUERY,
   CHAT_MAX_SELECTED,
   CHAT_MAX_SYSTEM_CHARS,
@@ -12,7 +13,7 @@ import {
 
 const id = z.string().trim().min(1).max(CHAT_MAX_ID);
 const idList = z.array(id).max(CHAT_MAX_SELECTED);
-const model = z.string().trim().min(1).max(200);
+const model = z.string().trim().min(1).max(CHAT_MAX_MODEL_ID);
 const title = z.string().trim().min(1).max(CHAT_MAX_TITLE);
 
 export const chatSettingsSchema = z

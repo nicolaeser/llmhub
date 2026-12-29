@@ -646,7 +646,7 @@ const CHAT: AppApiOperation[] = [
     "GET",
     "/chat/setup",
     P.CHAT_USE,
-    "Chat setup: the models, MCP servers, knowledge bases, image generation and attachment limits the account may use",
+    "Available models with route (api or subscription), MCP servers, knowledge bases, image generation and attachment limits. Send model IDs unchanged.",
   ),
   op("GET", "/chat/conversations", P.CHAT_USE, "Own chat conversations, pinned first then newest, 30 per page (cursor, q searches titles)"),
   op("POST", "/chat/conversations", P.CHAT_USE, "Start an own chat conversation with a model and optional settings and title"),

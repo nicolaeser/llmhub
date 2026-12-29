@@ -68,6 +68,9 @@
     "submit": "Umbenennen"
   },
   "model": {
+    "route": "{route, select, subscription {Abo} api {API} other {Alle}}",
+    "filter": "Modelle nach Zugangsart filtern",
+    "routed": "{route, select, subscription {Abo · } api {API · } other {}}{label}",
     "title": "Modell wählen",
     "search": "Modelle durchsuchen",
     "none": "Kein Modell",
@@ -75,7 +78,7 @@
     "missing": "{model} ist nicht mehr verfügbar. Wähle ein anderes Modell.",
     "otherProvider": "Sonstige",
     "context": "{tokens, number, ::compact-short} Kontext",
-    "hint": "{capability, select, vision {{has, select, true {Liest Bilder} other {Keine Bilder}}} tools {{has, select, true {Tools} other {Keine Tools}}} other {Reasoning}}"
+    "hint": "{capability, select, vision {{has, select, true {Bilder} other {Keine Bilder}}} tools {{has, select, true {Tools} other {Keine Tools}}} other {Reasoning}}"
   },
   "composer": {
     "composer": "Nachricht verfassen",

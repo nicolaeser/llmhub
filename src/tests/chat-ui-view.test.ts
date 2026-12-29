@@ -18,7 +18,7 @@ import {
 import type { ChatModel } from "@/types/chat";
 
 function model(id: string, label: string, provider: string | null, over: Partial<ChatModel> = {}): ChatModel {
-  return { id, label, provider, vision: null, tools: null, reasoning: null, contextTokens: null, ...over };
+  return { id, route: "api", label, provider, vision: null, tools: null, reasoning: null, contextTokens: null, ...over };
 }
 
 function server(
@@ -77,9 +77,31 @@ test("modelHints tells a known lack from an unknown capability", () => {
   ]);
 });
 
-test("modelSearchText finds a model by label, alias, and vendor", () => {
-  assert.equal(modelSearchText(model("claude-sonnet-5-5", "Claude Sonnet 5.5", "Anthropic")), "Claude Sonnet 5.5 claude-sonnet-5-5 Anthropic");
-  assert.equal(modelSearchText(model("raw", "raw", null)), "raw");
+test("the route filter keeps matching models together and only disambiguates duplicates within one route and vendor", () => {
+  const api = model("test", "Model 1", "Example");
+  const subscription = model("Subscription/test", "Model 1", "Example", { route: "subscription" });
+  const other = model("other", "Model 1", "Other");
+  const models = [subscription, other, api];
+  assert.deepEqual(modelGroups(models)[0]!.models, [api, subscription]);
+  assert.deepEqual(
+    modelGroups(models, "subscription").flatMap((group) => group.models),
+    [subscription],
+  );
+  assert.deepEqual(
+    modelGroups(models, "api").flatMap((group) => group.models),
+    [api, other],
+  );
+  assert.equal(sharedLabels(models).size, 0);
+  const shared = sharedLabels([...models, model("test-2", "Model 1", "example")]);
+  assert.equal(needsId(api, shared), true);
+  assert.equal(needsId(subscription, shared), false);
+  assert.equal(needsId(other, shared), false);
+});
+
+test("modelSearchText finds a model by label, alias, vendor, and localized route", () => {
+  const item = model("Subscription/sonnet", "Claude Sonnet", "Anthropic", { route: "subscription" });
+  assert.equal(modelSearchText(item, "Abo"), "Claude Sonnet Subscription/sonnet Anthropic Abo");
+  assert.equal(modelSearchText(model("raw", "raw", null), "API"), "raw API");
 });
 
 test("toolKind recognizes knowledge search and image generation", () => {

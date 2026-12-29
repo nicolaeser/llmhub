@@ -323,7 +323,7 @@ export async function withDeployment<T>(
   const request = opts?.request ?? null;
   const tracksHealth = opts?.health !== false;
   const run: RunRouting = {
-    session: runSession(request, opts?.headers),
+    session: opts?.principal?.trace?.accountSession ?? runSession(request, opts?.headers),
     tried: new Set(),
     signal: opts?.signal,
     affinity: runAffinity(opts?.principal, request, opts?.headers),

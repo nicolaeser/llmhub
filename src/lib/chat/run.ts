@@ -1,9 +1,8 @@
 import "server-only";
 import db from "@/lib/db/prisma";
 import type { JsonObject, JsonValue, Row } from "@/lib/db/types";
-import { admit, allowModel, applyGuardrails, modelChain, withTrace } from "@/lib/gateway/access/gate";
+import { admit, allowModel, applyGuardrails, modelChain } from "@/lib/gateway/access/gate";
 import { GateError } from "@/lib/gateway/errors";
-import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { newId } from "@/lib/gateway/core";
 import { restoreClientChatStream, restoreClientJson } from "@/lib/gateway/safety/restore-client";
 import { getObject } from "@/lib/gateway/storage/objects";
@@ -14,11 +13,9 @@ import { logger } from "@/lib/logging/logger";
 import { streamMcpChat, withoutMcpHistory } from "@/lib/mcp/chat-loop";
 import { withoutFileSearchHistory } from "@/lib/rag/file-search-tool";
 import { cancelQuietly } from "@/lib/utils/streams";
-import { requireChat } from "@/lib/chat/access";
+import { chatPrincipal, requireChat } from "@/lib/chat/access";
 import { attachmentView, bindAttachments, claimAttachments, removeChatObject, storeGeneratedImage } from "@/lib/chat/attachments";
 import {
-  CHAT_AGENT,
-  CHAT_ENDPOINT,
   CHAT_HEARTBEAT_MS,
   CHAT_MAX_ID,
   CHAT_MAX_USER_RUNS,
@@ -35,7 +32,7 @@ import { messageView, previewOf, storedParts } from "@/lib/chat/messages";
 import { noteModelLimit, type ChatModelLimit } from "@/lib/chat/model-capabilities";
 import { chatRequestBody, textOf } from "@/lib/chat/request";
 import { mergeSettings, selectsTools, storedSettings, withoutTools } from "@/lib/chat/settings";
-import { chatModelIds, chatModelInfo } from "@/lib/chat/setup";
+import { chatModelInfo } from "@/lib/chat/setup";
 import { CHAT_PING, CHAT_STREAM_HEADERS, chatLoopSink, chatSse, pipeBlocks, type ChatSinkFailure, type ChatSinkState } from "@/lib/chat/stream";
 import { fallbackTitle, generatedTitle, titleWithin, type TitleChoice } from "@/lib/chat/title";
 import { chatToolsetFor, type ChatToolset } from "@/lib/chat/toolset";
@@ -48,6 +45,7 @@ import type {
   ChatMessage,
   ChatMessagePart,
   ChatModel,
+  ChatModelTarget,
   ChatSendBody,
   ChatSettingsResolved,
   ChatStreamEvent,
@@ -81,7 +79,7 @@ type LiveTurn = {
   controller: AbortController;
   signal: AbortSignal;
   principal: Principal;
-  model: ChatModel;
+  model: ChatModelTarget;
   user: MessageRow;
   assistant: MessageRow;
   restored: Response;
@@ -128,20 +126,9 @@ function invalidField(field: string, detail: string): ApiProblem {
   return new ApiProblem("VALIDATION", detail, { errors: [{ pointer: `#/${field}`, detail }] });
 }
 
-export function chatPrincipal(session: AuthenticatedSession, conversationId: string): Principal {
-  return { ...withTrace(consolePrincipal(session), CHAT_ENDPOINT), client: { session: conversationId, agent: CHAT_AGENT } };
-}
-
-async function withBodyChanges(
-  session: AuthenticatedSession,
-  row: ConversationRow,
-  body: ChatSendBody,
-): Promise<{ conversation: ConversationRow; changes: BodyChanges }> {
+function withBodyChanges(row: ConversationRow, body: ChatSendBody): { conversation: ConversationRow; changes: BodyChanges } {
   const changes: BodyChanges = {};
-  if (body.model !== undefined && body.model !== row.model) {
-    if (!(await chatModelIds(session)).includes(body.model)) throw invalidField("model", "the model is not available for chat");
-    changes.model = body.model;
-  }
+  if (body.model !== undefined && body.model !== row.model) changes.model = body.model;
   if (body.settings !== undefined) changes.settings = body.settings;
   const settings = changes.settings ? (mergeSettings(storedSettings(row.settings), changes.settings) as JsonObject) : row.settings;
   return { conversation: { ...row, model: changes.model ?? row.model, settings }, changes };
@@ -442,7 +429,8 @@ function startTitle(turn: LiveTurn, answerText: string): Promise<TitleChoice> | 
   const pending = generatedTitle({
     session: turn.session,
     conversationId: turn.conversation.id,
-    model: turn.model.id,
+    model: turn.model.alias,
+    route: turn.model.route,
     userText: turn.text,
     answerText,
   });
@@ -684,7 +672,7 @@ async function startTurn(req: Request, conversationId: string, input: unknown): 
   const body = parsed.data;
   const userId = session.user.id;
   assertRunSlot(userId);
-  const { conversation, changes } = await withBodyChanges(session, await ownedConversation(userId, conversationId), body);
+  const { conversation, changes } = withBodyChanges(await ownedConversation(userId, conversationId), body);
   const model = await chatModelInfo(session, conversation.model);
   if (!model) throw invalidField("model", "the model is not available for chat");
   assertVision(model, await planTurn(userId, conversation.id, body));
@@ -699,8 +687,8 @@ async function startTurn(req: Request, conversationId: string, input: unknown): 
   try {
     const plan = await planTurn(userId, conversation.id, body);
     assertVision(model, plan);
-    const principal = chatPrincipal(session, conversation.id);
-    allowModel(principal, model.id);
+    const principal = chatPrincipal(session, conversation.id, model.route);
+    allowModel(principal, model.alias);
     await admit(principal);
     const floor = await turnLogFloor(userId, conversation.id);
     const signal = AbortSignal.any([controller.signal, req.signal]);
@@ -714,21 +702,21 @@ async function startTurn(req: Request, conversationId: string, input: unknown): 
       principal,
     });
     const { body: screened, output } = await applyGuardrails(requestBody, principal);
-    const aliases = modelChain(principal, model.id, screened);
+    const aliases = modelChain(principal, model.alias, screened);
     const state: ChatSinkState = { toolLimit: false, transcript: null };
     let markDone: () => void = () => {};
     const loopDone = new Promise<void>((resolve) => {
       markDone = resolve;
     });
     const toolsetFor = (chosen: ChatSettingsResolved) =>
-      chatToolsetFor({ principal, session, settings: chosen, model: model.id, aliases, outputGuard: output });
+      chatToolsetFor({ principal, session, settings: chosen, model: model.alias, aliases, outputGuard: output });
     const open = async (tools: ChatToolset, request: JsonMap) => {
       try {
         return await streamMcpChat({
           req: new Request(LOOP_URL, { method: "POST", signal }),
           ctx: {
             principal,
-            model: model.id,
+            model: model.alias,
             aliases,
             outputGuard: output,
             toolset: tools.toolset,

@@ -401,7 +401,7 @@ test("success answers use the data envelope and are never cached", async () => {
   ).data;
   assert.equal(described.product, "llmhub");
   assert.equal(described.appAccess, true);
-  assert.equal(described.api.revision, 15);
+  assert.equal(described.api.revision, 16);
   assert.deepEqual(touched(), ["IdentityProvider", "Setting"]);
 });
 
@@ -815,8 +815,10 @@ test("the instance description lists every capability key the app reads", async 
   const { data } = (await meta.json()) as {
     data: { capabilities: Record<string, boolean>; api: { revision: number } };
   };
+  assert.equal(data.capabilities.chatModelRoutes, true);
   assert.deepEqual(Object.keys(data.capabilities).sort(), [
     "chat",
+    "chatModelRoutes",
     "connect",
     "connectPurge",
     "connectStats",

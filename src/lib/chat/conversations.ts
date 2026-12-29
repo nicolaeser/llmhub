@@ -180,7 +180,7 @@ export async function updateConversation(id: string, patch: unknown): Promise<Ch
   const parsed = chatPatchSchema.safeParse(patch);
   if (!parsed.success) throw invalidBody(parsed.error);
   const body = parsed.data;
-  if (body.model !== undefined && body.model !== row.model) await assertChatModel(session, body.model);
+  if (body.model !== undefined) await assertChatModel(session, body.model);
   const changes = {
     ...(body.title !== undefined ? { title: body.title, titleSource: "user" } : {}),
     ...(body.pinned !== undefined ? { pinned: body.pinned } : {}),

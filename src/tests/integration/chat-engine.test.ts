@@ -14,7 +14,8 @@ import { createConversation, getConversation, updateConversation } from "@/lib/c
 import { CHAT_ERRORS } from "@/lib/chat/error-codes";
 import { forgetModelLimits, knownModelLimit } from "@/lib/chat/model-capabilities";
 import { CHAT_TITLE_GRACE_MS, fallbackTitle } from "@/lib/chat/title";
-import { chatPrincipal, sendChatMessage, stopChat, stoppingRunId } from "@/lib/chat/run";
+import { chatPrincipal } from "@/lib/chat/access";
+import { sendChatMessage, stopChat, stoppingRunId } from "@/lib/chat/run";
 import { documentNote, imageNote } from "@/lib/chat/history";
 import { chatRequestBody, modelImage } from "@/lib/chat/request";
 import { chatModelInfo, loadChatSetup } from "@/lib/chat/setup";
@@ -397,6 +398,7 @@ test("a full turn streams in contract order, stores both messages, logs the sess
   plan = () => ({ chunks: [chunk({ role: "assistant", reasoning_content: "Thinking." }), ...textChunks("Hello there.")] });
   titleText = '"Greeting in Bern."';
   const id = await conversation(alice);
+  const started = Date.now();
   const events = await turn(alice, id, { text: "Say hello" });
   assert.deepEqual(
     events.map((event) => event.event),
@@ -405,7 +407,14 @@ test("a full turn streams in contract order, stores both messages, logs the sess
   const start = events[0]!.data as { user: ChatMessage; assistant: { id: string; model: string } };
   assert.deepEqual(start.user.parts, [{ type: "text", text: "Say hello" }]);
   assert.equal(start.assistant.model, aliases.chat);
-  assert.deepEqual(events[5]!.data, { title: "Greeting in Bern" });
+  const title = events[5]!.data;
+  if (title.title === "Say hello") {
+    assert.ok(Date.now() - started >= CHAT_TITLE_GRACE_MS);
+    assert.deepEqual(title, { title: "Say hello" });
+    assert.equal(await waitForTitle(id, "Greeting in Bern"), "Greeting in Bern");
+  } else {
+    assert.deepEqual(title, { title: "Greeting in Bern" });
+  }
   const message = endMessage(events);
   assert.equal(message.id, start.assistant.id);
   assert.equal(message.finish, "stop");
@@ -429,9 +438,11 @@ test("a full turn streams in contract order, stores both messages, logs the sess
     ],
   );
   assert.deepEqual(saved.messages?.[1], message);
-  const logs = await db.orm.public.RequestLog.where({ userId: alice.user.id, sessionId: id }).select("endpoint", "agent", "model").all();
-  assert.ok(logs.some((log) => log.endpoint === CHAT_ENDPOINT && log.agent === CHAT_AGENT && log.model === aliases.chat));
-  assert.ok(logs.some((log) => log.agent === CHAT_TITLE_AGENT));
+  const logs = await db.orm.public.RequestLog.where({ userId: alice.user.id, sessionId: id })
+    .select("endpoint", "agent", "model", "providerId")
+    .all();
+  assert.deepEqual(logs.map((log) => log.agent).sort(), [CHAT_AGENT, CHAT_TITLE_AGENT]);
+  assert.ok(logs.every((log) => log.endpoint === CHAT_ENDPOINT && log.model === aliases.chat && log.providerId === ids.provider));
   const sent = upstream.filter((call) => call.body.stream === true).at(-1)!.body;
   assert.equal(sent.tools, undefined);
   assert.deepEqual((sent.messages as JsonMap[]).at(-1), { role: "user", content: "Say hello" });
@@ -617,7 +628,7 @@ test("a session user gets exactly the MCP servers and tools an internal key of t
     assert.deepEqual([listed.get(unsigned)?.needsSignIn, listed.get(unsigned)?.defaultEnabled], [true, false]);
     assert.deepEqual([listed.get(multi)?.instance, listed.get(multi)?.instances.sort()], [null, ["Acme", "Europe"]]);
     assert.equal(listed.get(global)?.kind, "remote");
-    const principal = chatPrincipal(alice, "parity");
+    const principal = chatPrincipal(alice, "parity", "api");
     const toolsFor = async (settings: ChatSettingsResolved) => {
       const set = await chatToolsetFor({ principal, session: alice, settings, model: aliases.chat, aliases: [aliases.chat], outputGuard: null });
       await set.toolset.executor.close();
@@ -1124,7 +1135,7 @@ test("attachments are inlined newest first within one byte budget, older PDFs an
     settings: selected({}),
     history,
     user: { text: "newest", attachments: [newImage, newPdf] },
-    principal: chatPrincipal(alice, id),
+    principal: chatPrincipal(alice, id, model.route),
     inlineBudget: budget,
   });
   const messages = body.messages as JsonMap[];
@@ -1148,7 +1159,7 @@ test("attachments are inlined newest first within one byte budget, older PDFs an
     settings: selected({}),
     history,
     user: { text: "newest", attachments: [newImage, newPdf] },
-    principal: chatPrincipal(alice, id),
+    principal: chatPrincipal(alice, id, model.route),
     inlineBudget: Math.max(encodedNew, newImageBytes.byteLength) + 16,
   });
   const tightMessages = tight.messages as JsonMap[];

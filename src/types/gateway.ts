@@ -45,6 +45,7 @@ export type RequestTrace = {
   ceilings?: BudgetCeiling[];
   holds?: string[];
   labels?: LabelCandidates;
+  accountSession?: string;
   sessionHeaders?: Record<string, string>;
   affinityDeployment?: string;
 };

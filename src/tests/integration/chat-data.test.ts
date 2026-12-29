@@ -13,6 +13,7 @@ import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
 import { adoptChatPermission, CHAT_PERMISSION_ADOPTED } from "@/lib/bootstrap/chat-permission";
+import { chatPrincipal } from "@/lib/chat/access";
 import {
   attachmentBytes,
   attachmentContent,
@@ -28,6 +29,7 @@ import {
   CHAT_ATTACHMENT_REVALIDATE,
   CHAT_MAX_OFFICE_UNPACKED_BYTES,
   CHAT_MAX_ATTACHMENT_BYTES,
+  CHAT_MAX_MODEL_ID,
   CHAT_OBJECT_KIND,
   CHAT_ORPHAN_GRACE_MS,
   CHAT_PAGE_SIZE,
@@ -35,22 +37,31 @@ import {
   CHAT_UNBOUND_TTL_MS,
 } from "@/lib/chat/constants";
 import { createConversation, deleteConversation, getConversation, listConversations, updateConversation } from "@/lib/chat/conversations";
+import { chatModelInfo, loadChatSetup } from "@/lib/chat/setup";
+import * as principals from "@/lib/gateway/access/principal";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { putObject } from "@/lib/gateway/storage/objects";
 import { ApiProblem } from "@/lib/http/problem";
 import { createProvider } from "@/lib/providers/connections";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { ChatAttachment } from "@/types/chat";
+import { spyDuringTest } from "../support/test-spies";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 import { setRequestHeaders } from "./support/next-request.mjs";
 
 const data = new TestData();
 const alias = uniqueName("chat-model");
+const subscriptionAlias = uniqueName("chat-subscription");
+const subscriptionId = `Subscription/${subscriptionAlias}`;
+const longAlias = uniqueName("chat-long").padEnd(CHAT_MAX_MODEL_ID, "a");
+const internalAlias = uniqueName("chat-internal");
+const disabledAlias = uniqueName("chat-disabled");
+const embeddingAlias = uniqueName("chat-specialty");
+const providerIds: string[] = [];
 const userIds: string[] = [];
 const roleIds: string[] = [];
 let owner: AuthenticatedSession;
-let providerId = "";
 
 async function chatSession(permissions: readonly Permission[] = ["chat:use"]): Promise<AuthenticatedSession> {
   const user = await data.user();
@@ -130,10 +141,37 @@ beforeAll(async () => {
     createProvider({ name: uniqueName("upstream"), kind: "openai_compat", baseUrl: "http://upstream.chat-data.test/v1", apiKey: "sk-upstream" }),
   );
   stopLocalCatalogTasks();
-  providerId = created.provider.id;
+  const providerId = created.provider.id;
+  providerIds.push(providerId);
+  const subscription = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("chat-account"),
+    kind: "codex",
+    discovered: [{ id: "gpt-5.1-codex", contextLength: 131_072 }],
+    login: (relation) => relation.create({ tokens: "", expiresAt: new Date(Date.now() + 3_600_000) }),
+  });
+  providerIds.push(subscription.id);
+  const internal = await db.orm.public.ProviderConnection.create({ name: uniqueName("private"), kind: "openai_compat", internal: true });
+  providerIds.push(internal.id);
   await db.orm.public.ModelGroup.create({
     alias,
     deployments: (relation) => relation.create([{ kind: "openai_compat", providerId, model: "gpt-4o-mini" }]),
+  });
+  for (const modelAlias of [subscriptionAlias, longAlias, disabledAlias]) {
+    await db.orm.public.ModelGroup.create({
+      alias: modelAlias,
+      enabled: modelAlias !== disabledAlias,
+      displayName: modelAlias === longAlias ? "Long alias" : "Plan model",
+      vendor: "Example AI",
+      deployments: (relation) => relation.create([{ kind: subscription.kind, providerId: subscription.id, model: "gpt-5.1-codex" }]),
+    });
+  }
+  await db.orm.public.ModelGroup.create({
+    alias: internalAlias,
+    deployments: (relation) => relation.create([{ kind: internal.kind, providerId: internal.id, model: "gpt-4o-mini" }]),
+  });
+  await db.orm.public.ModelGroup.create({
+    alias: embeddingAlias,
+    deployments: (relation) => relation.create([{ kind: subscription.kind, providerId: subscription.id, model: "text-embedding-3-small" }]),
   });
 });
 
@@ -145,8 +183,10 @@ afterAll(async () => {
       .where((row) => row.owner.in(userIds))
       .deleteAndCount();
   }
-  await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
-  if (providerId) await db.orm.public.ProviderConnection.where({ id: providerId }).deleteAndCount();
+  await db.orm.public.ModelGroup.where((row) =>
+    row.alias.in([alias, subscriptionAlias, longAlias, internalAlias, disabledAlias, embeddingAlias]),
+  ).deleteAndCount();
+  if (providerIds.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
   await data.cleanup();
   if (roleIds.length) await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
   await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
@@ -159,6 +199,7 @@ test("every chat service refuses a person without chat:use and delegated credent
   const allowed = await chatSession();
   const managementKey: AuthenticatedSession = { ...allowed, secondFactor: "MANAGEMENT_KEY" };
   for (const session of [keysOnly, managementKey]) {
+    await rejectsCode(as(session, loadChatSetup), "FORBIDDEN");
     await rejectsCode(
       as(session, () => listConversations()),
       "FORBIDDEN",
@@ -189,6 +230,86 @@ test("every chat service refuses a person without chat:use and delegated credent
     );
   }
   await rejectsCode(listConversations(), "Unauthorized");
+});
+
+test("chat offers a subscription with a stable ID and route facts and keeps API models selectable", async () => {
+  const session = await chatSession(["chat:use", "providers:read"]);
+  const setup = await as(session, loadChatSetup);
+  assert.deepEqual(
+    setup.models.filter((model) => model.id === subscriptionAlias || model.id.endsWith(`/${subscriptionAlias}`)),
+    [
+      {
+        id: subscriptionId,
+        route: "subscription",
+        label: "Plan model",
+        provider: "Example AI",
+        vision: true,
+        tools: true,
+        reasoning: true,
+        contextTokens: 131_072,
+      },
+    ],
+  );
+  assert.ok(setup.models.some((model) => model.id === alias));
+
+  const created = await as(session, () => createConversation({ model: subscriptionId }));
+  assert.equal(created.model, subscriptionId);
+  const onApi = await as(session, () => updateConversation(created.id, { model: alias }));
+  assert.equal(onApi.model, alias);
+  const onSubscription = await as(session, () => updateConversation(created.id, { model: subscriptionId }));
+  assert.equal(onSubscription.model, subscriptionId);
+  assert.equal((await as(session, loadChatSetup)).defaultModel, subscriptionId);
+});
+
+test("a full-length subscription alias round-trips through the bounded chat model ID", async () => {
+  const session = await chatSession(["chat:use", "providers:read"]);
+  const setup = await as(session, loadChatSetup);
+  const model = setup.models.find((choice) => choice.label === "Long alias");
+  assert.ok(model && model.id.length <= CHAT_MAX_MODEL_ID);
+  assert.equal(model.route, "subscription");
+  const created = await as(session, () => createConversation({ model: model.id }));
+  assert.equal((await chatModelInfo(session, created.model))?.alias, longAlias);
+});
+
+async function assertUnavailableModels(session: AuthenticatedSession, models: string[]) {
+  const setup = await as(session, loadChatSetup);
+  assert.ok(setup.models.some((choice) => choice.id === alias));
+  const created = await as(session, () => createConversation({ model: alias }));
+  for (const model of models) {
+    assert.ok(!setup.models.some((choice) => choice.id === model), model);
+    await rejectsProblem(
+      as(session, () => createConversation({ model })),
+      "VALIDATION",
+      "model",
+    );
+    await rejectsProblem(
+      as(session, () => updateConversation(created.id, { model })),
+      "VALIDATION",
+      "model",
+    );
+  }
+  assert.equal((await as(session, () => getConversation(created.id))).model, alias);
+}
+
+test("chat excludes internal, disabled and non-chat models from setup, create and patch", async () => {
+  const session = await chatSession(["chat:use", "providers:read"]);
+  await assertUnavailableModels(session, [internalAlias, `Subscription/${disabledAlias}`, `Subscription/${embeddingAlias}`, subscriptionAlias]);
+});
+
+test("chat requires providers:read in the platform workspace to list or select a subscription model", async () => {
+  const session = await chatSession(["chat:use", "providers:read", "tenancy:read"]);
+  const company = { ...session, workspaceOrgId: (await data.org()).id };
+  for (const limited of [await chatSession(), company]) {
+    await assertUnavailableModels(limited, [subscriptionId]);
+    assert.throws(() => chatPrincipal(limited, "conversation", "subscription"), AuthError);
+  }
+});
+
+test("chat respects the caller's model allowlist for subscription aliases in setup, create and patch", async () => {
+  const session = await chatSession(["chat:use", "providers:read"]);
+  const principal = principals.consolePrincipal(session);
+  spyDuringTest(principals, "consolePrincipal").mockReturnValue({ ...principal, models: [alias] });
+  await assertUnavailableModels(session, [subscriptionId]);
 });
 
 test("conversations are created, renamed, pinned, configured, and deleted without reordering the list", async () => {
