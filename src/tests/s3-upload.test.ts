@@ -152,3 +152,74 @@ test("ETags are escaped in the completion document", () => {
     '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Part><PartNumber>1</PartNumber><ETag>&quot;a&amp;b&quot;</ETag></Part></CompleteMultipartUpload>',
   );
 });
+
+const AWS = { ...RUNTIME, endpoint: "https://s3.eu-central-1.amazonaws.com" };
+
+function checkedPut(call: Call): Response {
+  const sha256 = createHash("sha256").update(call.body).digest("base64");
+  return new Response(null, { headers: { "x-amz-checksum-sha256": sha256, etag: '"etag"' } });
+}
+
+test("AWS uploads sign and confirm the SHA-256 checksum with Object Lock", async () => {
+  const calls = stubFetch(checkedPut);
+  const body = Buffer.from("dummy archive");
+  const opts = { contentType: "application/octet-stream", headers: { "x-amz-object-lock-mode": "COMPLIANCE" } };
+  await s3UploadStream(AWS, "file", [body], opts);
+  await s3UploadStream(RUNTIME, "file", [body], { ...opts, checksum: "sha256" });
+  assert.equal(calls.length, 2);
+  for (const { headers } of calls) {
+    assert.equal(headers.get("x-amz-checksum-sha256"), createHash("sha256").update(body).digest("base64"));
+    assert.equal(headers.get("x-amz-sdk-checksum-algorithm"), "SHA256");
+    assert.equal(headers.get("content-md5"), null);
+    assert.match(
+      headers.get("authorization") ?? "",
+      /SignedHeaders=[^,]*x-amz-checksum-sha256[^,]*x-amz-object-lock-mode[^,]*x-amz-sdk-checksum-algorithm/,
+    );
+  }
+});
+
+test("multipart SHA-256 is negotiated at initiation, signed per part and verified as a composite", async () => {
+  const parts = [Buffer.alloc(5 * MIB, 1), Buffer.from("last")];
+  const digests = parts.map((part) => createHash("sha256").update(part).digest());
+  const composite = createHash("sha256").update(Buffer.concat(digests)).digest("base64") + "-2";
+  const calls = stubFetch((call) => {
+    if (call.method === "PUT") return checkedPut(call);
+    if (call.method === "POST" && call.url.searchParams.has("uploadId")) {
+      return new Response(`<CompleteMultipartUploadResult><ChecksumSHA256>${composite}</ChecksumSHA256></CompleteMultipartUploadResult>`);
+    }
+    return s3Ok(call);
+  });
+  const result = await s3UploadStream(AWS, "big.age", parts, { contentType: "application/octet-stream", partBytes: 5 * MIB });
+  assert.equal(result.sha256, createHash("sha256").update(Buffer.concat(parts)).digest("hex"));
+  assert.equal(result.parts, 2);
+  assert.equal(calls[0].headers.get("x-amz-checksum-algorithm"), "SHA256");
+  assert.equal(calls[0].headers.get("x-amz-checksum-type"), "COMPOSITE");
+  assert.match(calls[0].headers.get("authorization") ?? "", /x-amz-checksum-algorithm;x-amz-checksum-type/);
+  const xml = calls[3].body.toString();
+  for (const [i, digest] of digests.entries()) {
+    const encoded = digest.toString("base64");
+    const headers = calls[i + 1].headers;
+    assert.equal(headers.get("x-amz-checksum-sha256"), encoded);
+    assert.equal(headers.get("content-md5"), null);
+    assert.match(headers.get("authorization") ?? "", /x-amz-checksum-sha256/);
+    assert.ok(xml.includes(`<PartNumber>${i + 1}</PartNumber><ETag>&quot;etag&quot;</ETag><ChecksumSHA256>${encoded}</ChecksumSHA256>`));
+  }
+});
+
+test("missing or wrong SHA-256 receipts fail closed and abort multipart uploads without retrying MD5", async () => {
+  const options = { contentType: "application/octet-stream", partBytes: 5 * MIB, retryBaseMs: 1 };
+  const failed = (err: unknown) => err instanceof S3Error && err.code === "ChecksumMismatch";
+  const small = stubFetch(s3Ok);
+  await assert.rejects(s3UploadStream(AWS, "empty", [], options), failed);
+  assert.equal(small.length, 1);
+  for (const failPart of [true, false]) {
+    const calls = stubFetch((call) => {
+      if (call.method !== "PUT") return s3Ok(call);
+      return failPart ? new Response(null, { headers: { etag: '"tag"', "x-amz-checksum-sha256": "wrong" } }) : checkedPut(call);
+    });
+    await assert.rejects(s3UploadStream(AWS, "big", [Buffer.alloc(5 * MIB)], options), failed);
+    assert.equal(calls.at(-1)?.method, "DELETE");
+    assert.equal(calls.filter(({ method }) => method === "PUT").length, 1);
+    assert.ok(calls.every(({ headers }) => !headers.has("content-md5")));
+  }
+});

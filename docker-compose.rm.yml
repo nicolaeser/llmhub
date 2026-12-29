@@ -18,6 +18,7 @@ services:
     command: ["node", "redactor.mjs", "fetch"]
     environment:
       LLMHUB_REDACTOR_REVISION: ${LLMHUB_REDACTOR_REVISION:-79277a185c6d0a93ab29448e6981ebc722839c2c}
+      LLMHUB_REDACTOR_CONFIG_SHA256: ${LLMHUB_REDACTOR_CONFIG_SHA256:-}
     volumes:
       - redactor-models:/models
     healthcheck:
@@ -71,6 +72,9 @@ services:
       redactor-model:
         condition: service_healthy
     command: ["node", "redactor.mjs"]
+    environment:
+      LLMHUB_REDACTOR_REVISION: ${LLMHUB_REDACTOR_REVISION:-79277a185c6d0a93ab29448e6981ebc722839c2c}
+      LLMHUB_REDACTOR_CONFIG_SHA256: ${LLMHUB_REDACTOR_CONFIG_SHA256:-}
     volumes:
       - redactor-models:/models:ro
     networks:

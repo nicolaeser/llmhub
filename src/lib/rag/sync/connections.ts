@@ -19,6 +19,7 @@ import {
   normalizeRsaKey,
   parseServiceAccount,
   storedServiceAccount,
+  validateCertificateKey,
   validEmail,
   validThumbprint,
 } from "@/lib/rag/sync/jwt";
@@ -103,6 +104,7 @@ const TOKEN_WAIT_MS = 500;
 const TOKEN_WAIT_ROUNDS = 40;
 const ERROR_CHARS = 200;
 const CLEAR_ATTEMPTS = 3;
+const THUMBPRINT_INPUT = /^[\da-f]{2}(?:(?:\s+|:)?[\da-f]{2})*$/i;
 
 const SECRET_BOUND_FIELDS: Record<ConnectionProvider, readonly string[]> = {
   s3: ["preset", "endpoint", "region", "accessKeyId"],
@@ -288,8 +290,11 @@ function validConfig(provider: ConnectionProvider, mode: ConnectionAuthMode, raw
     if (mode === "static" && !textOf(config.baseUrl)) throw new Error("VALIDATION");
   }
   if (provider === "google_drive" && textOf(config.subject) && !validEmail(textOf(config.subject))) throw new Error("VALIDATION");
-  if (provider === "onedrive" && textOf(config.thumbprint) && !validThumbprint(textOf(config.thumbprint)))
-    throw new Error("CONNECTION_KEY_INVALID");
+  if (provider === "onedrive") {
+    const thumbprint = textOf(raw.thumbprint).trim();
+    if (thumbprint && (!THUMBPRINT_INPUT.test(thumbprint) || !validThumbprint(textOf(config.thumbprint))))
+      throw new Error("CONNECTION_KEY_INVALID");
+  }
   if (!scopesConfigurable(provider, mode, config)) delete config.scopes;
   if (provider === "google_drive" && mode !== "service_account") delete config.subject;
   if (provider === "onedrive" && mode !== "app_certificate") delete config.thumbprint;
@@ -320,7 +325,11 @@ function secretPatch(
     if (field === "privateKey") {
       const key = normalizeRsaKey(value);
       if (!key) throw new Error("CONNECTION_KEY_INVALID");
-      if (!textOf(config.thumbprint)) config.thumbprint = certificateThumbprint(value);
+      if (/(?:BEGIN|END) CERTIFICATE/.test(value)) {
+        const thumbprint = certificateThumbprint(value, { privateKey: key, thumbprint: textOf(config.thumbprint) });
+        if (!thumbprint) throw new Error("CONNECTION_KEY_INVALID");
+        config.thumbprint = thumbprint;
+      }
       patch[field] = key;
     } else if (field === "serviceAccountKey") {
       const account = parseServiceAccount(value);
@@ -404,7 +413,7 @@ export async function createKnowledgeConnection(raw: unknown): Promise<Connectio
   assertServiceUrl(provider, config, internal, mode);
   const secret = secretPatch(provider, mode, input.secret, config);
   if (secretFieldsFor(provider, mode).some((field) => !secret[field])) throw new Error("CONNECTION_SECRET_REQUIRED");
-  if (mode === "app_certificate" && !validThumbprint(textOf(config.thumbprint))) throw new Error("CONNECTION_THUMBPRINT_REQUIRED");
+  if (mode === "app_certificate") validateCertificateKey(textOf(config.thumbprint), secret.privateKey);
   const { count } = await db.orm.public.KnowledgeConnection.where({ orgId }).aggregate((aggregate) => ({ count: aggregate.count() }));
   if (count >= MAX_CONNECTIONS) throw new Error("CONNECTION_LIMIT_REACHED");
   const row = await db.orm.public.KnowledgeConnection.create({
@@ -444,24 +453,26 @@ export async function updateKnowledgeConnection(raw: unknown, deps: ConnectionDe
     ? {}
     : Object.fromEntries(GRANT_CONFIG_KEYS.filter((key) => previous[key] !== undefined).map((key) => [key, previous[key]]));
   const config: Record<string, unknown> = { ...next, internal, ...kept };
-  if (mode === "app_certificate" && !textOf(config.thumbprint) && !rebound) config.thumbprint = previous.thumbprint;
   assertServiceUrl(provider, config, internal, mode);
   const patch = secretPatch(provider, mode, input.secret, config);
   const storedSecret = openSecret(before.sealedSecret);
   if (rebound && secretFieldsFor(provider, mode).some((field) => !patch[field])) throw new Error("CONNECTION_SECRET_REQUIRED");
-  if (mode === "app_certificate" && !validThumbprint(textOf(config.thumbprint))) throw new Error("CONNECTION_THUMBPRINT_REQUIRED");
+  if (mode === "app_certificate" && !config.thumbprint && !rebound && !patch.privateKey) config.thumbprint = previous.thumbprint;
+  const certificateChanged = mode === "app_certificate" && (Boolean(patch.privateKey) || config.thumbprint !== previous.thumbprint);
   const secret: SyncSecret = { ...(rebound ? {} : storedSecret), ...patch };
-  const status = rebound ? (mode === "oauth" ? "needs_auth" : "unverified") : Object.keys(patch).length ? "unverified" : before.status;
+  if (mode === "app_certificate") validateCertificateKey(textOf(config.thumbprint), secret.privateKey);
+  const credentialsChanged = rebound || certificateChanged || Object.keys(patch).length > 0;
+  const status = rebound && mode === "oauth" ? "needs_auth" : credentialsChanged ? "unverified" : before.status;
   const updated = await updateConnection(
     { id: before.id, sealedSecret: before.sealedSecret },
     {
       name: input.name,
       authType: authTypeOfMode(mode),
       config: jsonObject(config),
-      sealedSecret: sealSecret(secret),
+      sealedSecret: sealSecret(certificateChanged ? withoutGrant(secret) : secret),
       status,
       ...(status !== before.status ? { lastError: "", checkedAt: null } : {}),
-      ...(rebound ? { expiresAt: null } : {}),
+      ...(rebound || certificateChanged ? { expiresAt: null } : {}),
     },
   );
   if (updated !== 1) throw new Error("CONFLICT");

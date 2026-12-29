@@ -41,14 +41,23 @@ export function archiveDatasets(value: unknown): ArchiveDataset[] {
   return ARCHIVE_DATASETS.filter((dataset) => chosen.includes(dataset));
 }
 
+export function storedComplianceArchive(settings: ComplianceArchiveSettings) {
+  if (settings.format !== "age") return settings;
+  const { age_recipient, password, ...rest } = settings;
+  return { ...rest, format: "zip_aes", password: "", age: { recipient: age_recipient, zip_password: password } };
+}
+
 export function normalizeComplianceArchive(raw: unknown): ComplianceArchiveSettings {
   const rec = asRecord(raw);
   if (!rec) return { ...DEFAULT_COMPLIANCE_ARCHIVE, datasets: [...DEFAULT_COMPLIANCE_ARCHIVE.datasets] };
+  const age = rec.format === "zip_aes" ? asRecord(rec.age) : null;
+  const format = age ? "age" : oneOf(rec.format, ARCHIVE_FORMATS, DEFAULT_COMPLIANCE_ARCHIVE.format);
   return {
     enabled: asBool(rec.enabled, false),
     datasets: Array.isArray(rec.datasets) ? archiveDatasets(rec.datasets) : [...DEFAULT_COMPLIANCE_ARCHIVE.datasets],
-    format: oneOf(rec.format, ARCHIVE_FORMATS, DEFAULT_COMPLIANCE_ARCHIVE.format),
-    password: asString(rec.password),
+    format,
+    password: asString(age ? age.zip_password : rec.password),
+    ...(format === "age" ? { age_recipient: asString(age ? age.recipient : rec.age_recipient).trim() } : {}),
     include_content: asBool(rec.include_content, true),
     bucket: asString(rec.bucket).trim(),
     prefix: archivePrefix(asString(rec.prefix, DEFAULT_ARCHIVE_PREFIX)),

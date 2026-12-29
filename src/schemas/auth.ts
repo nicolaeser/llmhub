@@ -68,10 +68,8 @@ export const passkeyRemoveSchema = z.object({ id: idSchema, code: stepUpCodeSche
 
 export const sessionRevokeSchema = z.object({ id: idSchema }).strict();
 
-const base64url = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]+$/)
-  .max(4096);
+const encodedBytes = z.string().regex(/^[A-Za-z0-9_-]+$/);
+const base64url = encodedBytes.max(4096);
 
 export const registrationResponseSchema = z.looseObject({
   id: base64url,
@@ -95,7 +93,7 @@ export const authenticationResponseSchema = z.looseObject({
   response: z.looseObject({
     clientDataJSON: base64url,
     authenticatorData: base64url,
-    signature: base64url,
+    signature: encodedBytes.max(6170),
     userHandle: base64url.optional(),
   }),
   clientExtensionResults: z.record(z.string(), z.unknown()).default({}),

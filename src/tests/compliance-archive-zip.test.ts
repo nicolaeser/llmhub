@@ -208,3 +208,29 @@ test("a failing record source fails the compressed stream instead of ending it e
   await assert.rejects(collect(piped(broken(), createGzip())), /database went away/);
   await assert.rejects(collect(zipAes(broken(), { name: "x.jsonl", modified: MODIFIED }, PASSWORD)), /database went away/);
 });
+
+test("age archives stream gzip to a hybrid recipient and authenticate the complete file", async () => {
+  const { Decrypter, generateIdentity, identityToRecipient } = await import("age-encryption");
+  const identity = await generateIdentity();
+  const recipient = await identityToRecipient(identity);
+  const archive = archiveEncoding("age", "", recipient);
+  assert.deepEqual([archive.extension, archive.encryption, archive.compression], [".jsonl.gz.age", "age-mlkem768x25519", "gzip"]);
+  const entry = { name: "requests.jsonl", modified: MODIFIED };
+  const lines = [randomBytes(100000), randomBytes(100000)];
+  const file = await collect(archive.encode(from(lines), entry));
+  const reader = new Decrypter();
+  reader.addIdentity(identity);
+  assert.deepEqual(gunzipSync(await reader.decrypt(file)), Buffer.concat(lines));
+  const other = new Decrypter();
+  other.addIdentity(await generateIdentity());
+  await assert.rejects(other.decrypt(file));
+  await assert.rejects(reader.decrypt(file.subarray(0, -1)));
+  file[file.length - 1] ^= 1;
+  await assert.rejects(reader.decrypt(file));
+  async function* broken() {
+    yield Buffer.from("first\n");
+    throw new Error("database went away");
+  }
+  await assert.rejects(collect(archive.encode(broken(), entry)), /database went away/);
+  await assert.rejects(collect(archiveEncoding("age", PASSWORD).encode(from(lines), entry)), /ARCHIVE_RECIPIENT_INVALID/);
+});

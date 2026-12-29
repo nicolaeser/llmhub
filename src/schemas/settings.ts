@@ -203,6 +203,7 @@ export const complianceArchiveInputSchema = z.object({
   datasets: z.array(z.enum(ARCHIVE_DATASETS)).max(ARCHIVE_DATASETS.length),
   format: z.enum(ARCHIVE_FORMATS),
   password: z.string().max(ARCHIVE_PASSWORD_MAX),
+  age_recipient: z.string().trim().max(2048).optional(),
   clearPassword: z.boolean(),
   include_content: z.boolean(),
   bucket: z

@@ -26,7 +26,7 @@ import SaveBar, { SettingsLead } from "./save-bar";
 import { SettingSection, SettingSwitch, SettingText } from "./setting-fields";
 import TabState from "./tab-state";
 
-const EXTENSIONS: Record<ArchiveFormat, string> = { jsonl: ".jsonl", jsonl_gzip: ".jsonl.gz", zip_aes: ".zip" };
+const EXTENSIONS: Record<ArchiveFormat, string> = { jsonl: ".jsonl", jsonl_gzip: ".jsonl.gz", zip_aes: ".zip", age: ".jsonl.gz.age" };
 
 function draftOf(view: ComplianceArchiveView): ComplianceArchiveInput {
   return { ...view.settings, password: "", clearPassword: false };
@@ -63,6 +63,7 @@ export default function ArchiveTab() {
   };
   const passwordTooShort = form.password.length > 0 && form.password.length < ARCHIVE_PASSWORD_MIN;
   const passwordMissing = form.format === "zip_aes" && !form.password && (!view.passwordSet || form.clearPassword);
+  const recipientMissing = form.format === "age" && !form.age_recipient?.trim();
   const lockWithoutRetention = form.lock_mode !== "none" && form.retention_days <= 0;
 
   function applied(next: ComplianceArchiveView) {
@@ -204,6 +205,16 @@ export default function ArchiveTab() {
           onChange={(format) => update({ format })}
           isDisabled={disabled}
         />
+        {form.format === "age" ? (
+          <SettingText
+            label={t("format.recipient")}
+            value={form.age_recipient ?? ""}
+            onChange={(age_recipient) => update({ age_recipient })}
+            isDisabled={disabled}
+            placeholder="age1pq1…"
+            hint={t("format.recipientHint")}
+          />
+        ) : null}
         {form.format === "zip_aes" && view.canManage ? (
           <div className="space-y-3">
             <TextField
@@ -335,7 +346,7 @@ export default function ArchiveTab() {
       <SaveBar
         canManage={view.canManage}
         pending={pending}
-        isDisabled={passwordTooShort || passwordMissing || lockWithoutRetention}
+        isDisabled={passwordTooShort || passwordMissing || recipientMissing || lockWithoutRetention}
         onSave={save}
         extra={
           <Button variant="secondary" isPending={testing} isDisabled={pending || !view.storage.ready} onPress={test}>

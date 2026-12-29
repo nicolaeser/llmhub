@@ -263,6 +263,8 @@ S3 is optional. Without S3, LLM Hub keeps uploaded files, batch input and output
 
 With S3 (both keys in `.env` and the bucket in **Settings → Storage**), new files go to the bucket and the database keeps only their metadata. Logs can then also be archived to the bucket (see [Compliance archive](#compliance-archive)). Files saved before you turned on S3 stay in PostgreSQL.
 
+Streaming backups and archives use SHA-256 checksums on Amazon S3, including each part and the completed multipart upload. A missing or mismatched checksum fails the upload. Other S3-compatible endpoints retain Content-MD5 for interoperability. The archive manifest records the SHA-256 of the entire object on every provider.
+
 ### Compliance archive
 
 **Settings → Compliance archive** copies data to S3-compatible storage once per finished day (UTC), shortly after midnight UTC:
@@ -281,6 +283,9 @@ It uses the endpoint, region, and keys from **Settings → Storage**. The bucket
 - `JSON Lines`: one JSON object per line, not compressed (`.jsonl`).
 - `JSON Lines, gzip`: the same lines, compressed with gzip (`.jsonl.gz`).
 - `Encrypted ZIP`: one `.jsonl` file per ZIP, compressed and encrypted with WinZip AES-256 (`.zip`). 7-Zip, WinZip, Keka, and `bsdtar --passphrase` can open it. The built-in ZIP support of Windows and macOS can't. The password is stored encrypted with `APP_SECRET` and is never shown again. LLM Hub can't recover it, so keep a copy in a password manager. A new password applies only to archives written after the change.
+- `Post-quantum age` compresses JSON Lines with gzip and encrypts the stream for one [hybrid age recipient](https://age-encryption.org/) using ML-KEM-768 and X25519 (`.jsonl.gz.age`). Paste only the public `age1pq1…` recipient in Settings. Keep the matching private identity outside LLM Hub. Test recovery with a compatible age client using `age --decrypt -i identity.txt -o day.jsonl.gz day.jsonl.gz.age`, then decompress the result. The manifest stays readable. Existing ZIP files still need their original passwords.
+
+Enable age after upgrading all replicas. Older workers see a ZIP configuration with no password, so they pause exports and retain unarchived rows. Avoid saving settings on older replicas because they can discard the age recipient and retained ZIP password. Before rolling back, switch to a supported encrypted format and check the next export.
 
 **How it runs.** Exports stream from PostgreSQL to the bucket in 16 MB parts (multipart upload), so memory use stays low even on large days. They run every five minutes in the background (on the `llmhub-archive` queue with Redis, otherwise on a timer in the app), on one replica at a time. A failed day is retried after 5 minutes, 15 minutes, 1 hour, and then up to once a day. A day that fails three times sends the `archive_failed` alert. **Settings → Compliance archive** lists the recent days with their result and can retry failed days.
 
@@ -589,6 +594,10 @@ Restore with the same image version that made the backup, or a newer one. A newe
 3. Run `docker compose pull && docker compose up -d`, using the same Compose file/options as your deployment. `pull` downloads the image; `up -d` replaces the containers. Existing Compose files remain supported. Download a newer file if you want its additional services or settings.
 4. Check `/internal-api/ready` and `/internal-api/version`.
 
+**Sign-in and connector compatibility.** Complete the upgrade on every replica before enrolling new factors. New authenticator enrollments use HMAC-SHA256 with six digits and a 30-second period. Existing and pending enrollments keep their original algorithm until the user sets up the authenticator again. ML-DSA sign-in requires a compatible runtime and identity provider or passkey authenticator. Keep a working recovery method before enrolling.
+
+For OneDrive app certificates, supply the registered certificate's SHA-256 thumbprint or include the matching certificate with the PEM private key. This selects PS256 with an RSA key of at least 2048 bits. A saved SHA-1 thumbprint alone keeps the existing RS256 assertion until you supply the certificate or SHA-256 thumbprint.
+
 **Migrations.** Each container start applies new database migrations under a database lock before the server starts, so several replicas can start at the same time. When a migration fails, the container keeps running without the web server, logs `start.migration_failed`, and tries again after 10 seconds, 30 seconds, 1 minute, and 2 minutes, then every 5 minutes. The new updater reads migration status separately from health and preserves the replacement and backups when a database change makes container rollback unsafe. Migrations only go forward. To go back to an older version, restore the backup from before the upgrade and start the previous image by digest.
 
 **Bun runtime.** Images built from December 2026 on run on [Bun](https://bun.com) instead of Node.js and contain no Node.js, npm, or npx. Existing compose files and `.env` files keep working without changes: in the image, `node` is an alias of Bun, so `node updater.mjs`, `node keeper/keeper.mjs`, the `--entrypoint node` commands below, and the Node-only flags `--liftoff-only --wasm-lazy-compilation` in the keeper command all still work (Bun ignores those flags). The compose files keep calling `node` so that they also work with older pinned images. `NODE_OPTIONS` no longer has an effect.
@@ -763,7 +772,7 @@ Append `:docker-compose.rm.yml` to `COMPOSE_FILE` in `.env` (for example `COMPOS
 
 - `redactor-fetch` downloads the [GGUF build](https://huggingface.co/perplexity-ai/PII-Tracer-GGUF) at a fixed commit into the `redactor-models` volume on the first start (about 1.2 GB), checks every file against its expected hash, and exits. Later starts only check the files. It is the only redactor service with internet access.
 - `redactor-model` runs a fixed version of the `llama.cpp` server image as user `65534` with `--embeddings --pooling none`, which returns one hidden state per token.
-- `redactor` runs `node redactor.mjs` from the app image. It tokenizes the text through the model server, applies the classification head, decodes the BIOES tags with the constrained Viterbi decoder from the model card, maps tokens back to character positions, and answers with the [redaction protocol](#redaction-protocol).
+- `redactor` runs `node redactor.mjs` from the app image. At each start it checks the active revision and verifies the SHA-256 of the head and config before loading them. For custom revisions the head digest comes from the fetcher's LFS verification record on the read-only volume. It tokenizes the text through the model server, applies the classification head, decodes the BIOES tags with the constrained Viterbi decoder from the model card, maps tokens back to character positions, and answers with the [redaction protocol](#redaction-protocol).
 
 The app gets `LLMHUB_REDACTOR_URL=http://redactor:8080` and, at every start, an internal provider with the alias `pii-tracer`. This is also the default redaction model. The app doesn't wait for the redactor: until it is healthy, policies that use the model fall back or block, as configured.
 
@@ -771,7 +780,8 @@ The app gets `LLMHUB_REDACTOR_URL=http://redactor:8080` and, at every start, an 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLMHUB_REDACTOR_REVISION` | fixed commit | Commit of `perplexity-ai/PII-Tracer-GGUF` to download. Other commits are checked against the hashes Hugging Face lists for them. |
+| `LLMHUB_REDACTOR_REVISION` | fixed commit | Commit of `perplexity-ai/PII-Tracer-GGUF` to download. The default uses built-in SHA-256 pins for all three files. For other commits the fetcher checks the weights against Hugging Face LFS SHA-256 digests and expects the same head config unless you pin a different one. Remote metadata mirrors and their redirects must use HTTPS. Pass the same revision and config pin to both the fetcher and adapter. |
+| `LLMHUB_REDACTOR_CONFIG_SHA256` | built-in pin | For a changed config at a custom commit, set the SHA-256 digest of the exact `pii_head_config.json` bytes from a trusted copy. The default pin comes from the [publisher’s pinned file](https://huggingface.co/perplexity-ai/PII-Tracer-GGUF/raw/79277a185c6d0a93ab29448e6981ebc722839c2c/pii_head_config.json). |
 | `LLMHUB_REDACTOR_WINDOW` | `2048` | Tokens per model pass (at most 4096). Longer texts are split into overlapping windows. A bigger window needs more memory. |
 | `LLMHUB_REDACTOR_CPUS` | `4` | CPU cores and threads for the model server. |
 | `REDACTOR_MEMORY_LIMIT` | `4g` | Memory limit of the model server. A 2048-token window used up to 2.8 GB; 4096 needs about 4.4 GB. |

@@ -20,15 +20,20 @@ function transportOf(url) {
   throw new Error(`unsupported protocol ${url.protocol}`);
 }
 
-export function open(target, { method = "GET", headers = {}, body, timeoutMs = 30_000, redirects = 0 } = {}) {
+export function open(target, { method = "GET", headers = {}, body, timeoutMs = 30_000, redirects = 0, requireHttps = false } = {}) {
   const url = target instanceof URL ? target : new URL(target);
   return new Promise((resolve, reject) => {
+    const local = redirects === 0 && url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname);
+    if (requireHttps && url.protocol !== "https:" && !local) {
+      reject(Object.assign(new Error("model metadata requires HTTPS"), { code: "MODEL_INSECURE_METADATA" }));
+      return;
+    }
     const req = transportOf(url).request(url, { method, headers, timeout: timeoutMs }, (res) => {
       const status = res.statusCode ?? 0;
       const location = res.headers.location;
       if (status >= 300 && status < 400 && location && redirects < MAX_REDIRECTS) {
         res.resume();
-        resolve(open(new URL(location, url), { method, headers, body, timeoutMs, redirects: redirects + 1 }));
+        resolve(open(new URL(location, url), { method, headers, body, timeoutMs, redirects: redirects + 1, requireHttps }));
         return;
       }
       resolve(res);
@@ -58,10 +63,10 @@ export function readBody(res, limit) {
   });
 }
 
-export async function requestJson(target, { method = "GET", payload, timeoutMs, limit = 1024 * 1024 } = {}) {
+export async function requestJson(target, { method = "GET", payload, timeoutMs, limit = 1024 * 1024, requireHttps = false } = {}) {
   const body = payload === undefined ? undefined : Buffer.from(JSON.stringify(payload));
   const headers = body ? { "content-type": "application/json", "content-length": String(body.length) } : {};
-  const res = await open(target, { method, headers, body, timeoutMs });
+  const res = await open(target, { method, headers, body, timeoutMs, requireHttps });
   const raw = await readBody(res, limit);
   const status = res.statusCode ?? 0;
   if (status < 200 || status >= 300) throw new HttpError(status, `${method} ${new URL(target).pathname} answered ${status}`);

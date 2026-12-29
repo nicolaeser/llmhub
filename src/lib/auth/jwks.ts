@@ -1,4 +1,5 @@
 import { constants, createPublicKey, verify, type KeyObject } from "node:crypto";
+import { supportsMlDsa } from "@/lib/auth/ml-dsa";
 import { asRecord, asString } from "@/lib/gateway/core";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { cancelQuietly } from "@/lib/utils/streams";
@@ -30,10 +31,19 @@ const ALGORITHMS: Record<string, JwtAlgorithm> = {
   EdDSA: { kty: "OKP", hash: null, curves: ["Ed25519", "Ed448"] },
 };
 
+for (const [alg, publicKeyBytes, signatureBytes] of [
+  ["ML-DSA-44", 1312, 2420],
+  ["ML-DSA-65", 1952, 3309],
+  ["ML-DSA-87", 2592, 4627],
+] as const) {
+  if (supportsMlDsa(alg)) ALGORITHMS[alg] = { kty: "AKP", hash: null, publicKeyBytes, signatureBytes };
+}
+
 const KEY_TYPES: Record<JwkKeyType, readonly string[]> = {
   RSA: ["rsa"],
   EC: ["ec"],
   OKP: ["ed25519", "ed448"],
+  AKP: ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"],
 };
 
 export const JWT_ALGORITHMS = Object.keys(ALGORITHMS);
@@ -49,6 +59,16 @@ export function resetJwksCache(): void {
 function publicJwk(jwk: Record<string, unknown>): { kty: JwkKeyType; source: PublicJwk } | null {
   const field = (name: string) => asString(jwk[name]);
   const [kty, crv, x, y, n, e] = ["kty", "crv", "x", "y", "n", "e"].map(field);
+  if (kty === "AKP") {
+    const alg = field("alg");
+    const pub = field("pub");
+    const spec = Object.hasOwn(ALGORITHMS, alg) ? ALGORITHMS[alg] : undefined;
+    if (spec?.kty !== "AKP" || Object.hasOwn(jwk, "priv")) return null;
+    const bytes = Buffer.from(pub, "base64url");
+    if (bytes.length !== spec.publicKeyBytes || bytes.toString("base64url") !== pub) return null;
+    const source = { kty, alg, pub };
+    return { kty, source };
+  }
   if (kty === "RSA" && n && e) return { kty, source: { kty, n, e } };
   if (kty === "EC" && crv && x && y) return { kty, source: { kty, crv, x, y } };
   if (kty === "OKP" && crv && x) return { kty, source: { kty, crv, x } };
@@ -72,6 +92,7 @@ function signingKey(raw: unknown): VerificationKey[] {
     return [];
   }
   if (!KEY_TYPES[kty].includes(key.asymmetricKeyType ?? "")) return [];
+  if (kty === "AKP" && key.asymmetricKeyType !== source.alg?.toLowerCase()) return [];
   if (kty === "RSA" && (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_RSA_BITS) return [];
   return [{ kid: asString(jwk.kid), kty, crv: asString(source.crv), alg: asString(jwk.alg), key }];
 }
@@ -152,6 +173,7 @@ function fits(key: VerificationKey, alg: string, spec: JwtAlgorithm, kid: string
 
 export function verifySignature(spec: JwtAlgorithm, key: VerificationKey, data: Buffer, signature: Buffer): boolean {
   try {
+    if (spec.kty === "AKP") return signature.length === spec.signatureBytes && verify(null, data, key.key, signature);
     if (spec.kty === "OKP") return verify(null, data, key.key, signature);
     if (spec.kty === "EC") return verify(spec.hash, data, { key: key.key, dsaEncoding: "ieee-p1363" }, signature);
     if (spec.saltLength) {
@@ -220,6 +242,7 @@ export async function verifyJwt(token: string, cfg: JwtConfig, now = Math.floor(
   if (!keys.length) throw new Error("jwt kid unknown");
   const data = Buffer.from(`${encodedHeader}.${encodedClaims}`);
   const signature = Buffer.from(encodedSignature, "base64url");
+  if (spec.kty === "AKP" && signature.toString("base64url") !== encodedSignature) throw new Error("jwt signature");
   if (!keys.some((key) => verifySignature(spec, key, data, signature))) throw new Error("jwt signature");
   const claims = segment(encodedClaims);
   checkClaims(claims, cfg.issuer, cfg.audience, now);

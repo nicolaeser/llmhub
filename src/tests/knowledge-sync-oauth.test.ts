@@ -1,13 +1,16 @@
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
-import { constants, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { X509Certificate, constants, createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { test } from "bun:test";
+import { runAsPrincipal } from "@/lib/auth/delegation";
 import { pkceChallenge } from "@/lib/crypto";
+import { createKnowledgeConnection, openSecret, sealSecret, updateKnowledgeConnection } from "@/lib/rag/sync/connections";
 import { SyncError, createSyncHttp } from "@/lib/rag/sync/http";
 import {
   certificateThumbprint,
-  clientAssertion,
   normalizeRsaKey,
   parseServiceAccount,
+  signJwt,
   storedServiceAccount,
   thumbprintHeader,
 } from "@/lib/rag/sync/jwt";
@@ -36,12 +39,14 @@ import {
 } from "@/lib/rag/sync/oauth";
 import { OAUTH_DESCRIPTORS, requestedScopes } from "@/lib/rag/sync/oauth-providers";
 import type { SyncTransport } from "@/types/knowledge-sync";
+import { ownerSession } from "./integration/support/database";
 
 const NOW = Date.parse("2026-12-01T10:00:00Z");
 const REDIRECT = "https://hub.example.com/internal-api/knowledge/connections/oauth/callback";
 const CERTIFICATE =
   "-----BEGIN CERTIFICATE-----\nMIIDKzCCAhOgAwIBAgIUDwKLY5oIDt/aKatL1ypbzQlmjOswDQYJKoZIhvcNAQEL\nBQAwJTEjMCEGA1UEAwwabGxtaHViLWtub3dsZWRnZS1zeW5jLXRlc3QwHhcNMjYx\nMjAxMTUwNTA1WhcNMzYxMTI4MTUwNTA1WjAlMSMwIQYDVQQDDBpsbG1odWIta25v\nd2xlZGdlLXN5bmMtdGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\nAMx/MfK6HgVCjBdYm/IcKqyopZLHz+oRZCv+lRxfARPgQNbn0QKYB21nNwTBB3zJ\nvzlYim9G0YAChugYD2QMfSnq2dpBBA5rlhXhP4aAYqvVempBoIG9xBfEYK9qxjoO\nrN32c5p/jQSt0UEiAlO5BE4V5kAOgz856ZNJJseRGrI1bEes9fySpYTqBgJvLWbN\niZqateAtXzWSjMUfOg1v/PKSCCk5btc4ETlwcfBI0z3a6xsdWY4y+dLzrDbskLU/\n7dF+Sb5VdirxEPyP6JJxBYeS1dSlfh+jaiHwvSa3BbIu77w7CgeNBGG1KNctHedJ\nWHPsZg4BqdSFePT++KRgsrsCAwEAAaNTMFEwHQYDVR0OBBYEFFB73+qogdeBiSgb\nd6sAC0AbjCpcMB8GA1UdIwQYMBaAFFB73+qogdeBiSgbd6sAC0AbjCpcMA8GA1Ud\nEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBALF+fyTVaz/dW9yubVBwP2oE\nMg3oUG4RQc03zXN2cnwsdxHKbE8k1aF+wZzJXFpEqV3ahOelAn2l857UXQEG4wBJ\n3gob0V2UH9dMHhHByzQHvedWK9sa6Im4KyrlqzQxqgSrTt3IZSY1ZvtFgh3lB+Za\nYCMmIKqeij69K3MppRkaluREk4ePUS2pSkapVgrPFeonW931ZsP8d9Pp4WLZ/w3Z\n0E730L6PcbOn7am179n+QJGGZyz63MgZJGA7dNWR8VfP6tJ9kQ0qIZuBpEGCgb+d\nq8PTCgN7ricPR3REgOjcjW/+ZxtZ+0Dc5Ul8fI1T3UwjHVAXWWiznKQkTC0QHUQ=\n-----END CERTIFICATE-----";
 const CERTIFICATE_SHA1 = "17A79FD7232D9F9D97092B5B4D2DD4F148FBC508";
+const CERTIFICATE_SHA256 = "90353FB0D2C6CDDC6B638086D96C0D6C08C213AA1F3DC1C106772D9068744E09";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: string };
 
@@ -75,6 +80,10 @@ function target(provider: OAuthTarget["provider"], config: Record<string, unknow
   return { provider, authType, config };
 }
 
+function certificateTarget(thumbprint: string) {
+  return target("onedrive", { clientId: "app-id", tenantId: "t1", mode: "app", credential: "certificate", thumbprint });
+}
+
 function decodeJwt(token: string) {
   const [header, payload, signature] = token.split(".");
   return {
@@ -85,10 +94,27 @@ function decodeJwt(token: string) {
   };
 }
 
-function rsaPair() {
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+function rsaPair(modulusLength = 2048) {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength });
   return { pem: String(privateKey.export({ type: "pkcs8", format: "pem" })), publicKey: createPublicKey(privateKey) };
 }
+
+function selfSignedCertificate({ publicKey, pem }: ReturnType<typeof rsaPair>) {
+  const template = new X509Certificate(CERTIFICATE);
+  const der = Buffer.from(template.raw);
+  const spki = { type: "spki", format: "der" } as const;
+  const original = template.publicKey.export(spki);
+  const replacement = publicKey.export(spki);
+  assert.equal(replacement.length, original.length);
+  replacement.copy(der, der.indexOf(original));
+  const sequenceHeader = 4;
+  const bodyLength = der.readUInt16BE(sequenceHeader + 2);
+  const signature = sign("sha256", der.subarray(sequenceHeader, 2 * sequenceHeader + bodyLength), pem);
+  signature.copy(der, der.length - signature.length);
+  return new X509Certificate(der);
+}
+
+const appKey = rsaPair();
 
 const tokens =
   (extra: Record<string, unknown> = {}) =>
@@ -382,7 +408,7 @@ test("GitLab sends the redirect URI on refresh and Microsoft repeats the delegat
   assert.equal(missing.calls.length, 0);
 });
 
-test("Microsoft app-only mode uses a client secret or a private_key_jwt assertion signed with the certificate key", async () => {
+test("Microsoft app-only mode defaults to a client secret", async () => {
   const app = host(() => Response.json({ access_token: "app-at", expires_in: 3600 }));
   const appGrant = await renewGrant(app.http, {
     target: target("onedrive", { clientId: "app", tenantId: "t1", mode: "app" }),
@@ -391,42 +417,172 @@ test("Microsoft app-only mode uses a client secret or a private_key_jwt assertio
   });
   assert.equal(form(app.calls[0]!).get("grant_type"), "client_credentials");
   assert.equal(form(app.calls[0]!).get("scope"), "https://graph.microsoft.com/.default");
+  assert.equal(form(app.calls[0]!).get("client_secret"), "cs");
+  assert.equal(form(app.calls[0]!).get("client_assertion"), null);
   assert.equal(withGrant({ clientSecret: "cs" }, appGrant).refreshToken, undefined);
+});
 
-  const { pem, publicKey } = rsaPair();
-  const thumbprint = "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678";
-  const cert = host(() => Response.json({ access_token: "cert-at", expires_in: 3600 }));
-  await renewGrant(cert.http, {
-    target: target("onedrive", { clientId: "app-id", tenantId: "t1", mode: "app", credential: "certificate", thumbprint }),
-    secret: { privateKey: pem },
-    now: NOW,
-  });
-  const body = form(cert.calls[0]!);
-  assert.equal(cert.calls[0]!.url, "https://login.microsoftonline.com/t1/oauth2/v2.0/token");
+test("OneDrive sends a PS256 client assertion with the SHA-256 certificate thumbprint and a 32-byte salt", async () => {
+  const cert = selfSignedCertificate(appKey);
+  const thumbprint = certificateThumbprint(cert.toString(), { privateKey: appKey.pem, thumbprint: "" });
+  const { http, calls } = host(() => Response.json({ access_token: "cert-at", expires_in: 3600 }));
+  await renewGrant(http, { target: certificateTarget(thumbprint), secret: { privateKey: appKey.pem }, now: NOW });
+  assert.equal(calls.length, 1);
+  const body = form(calls[0]!);
+  assert.equal(calls[0]!.url, "https://login.microsoftonline.com/t1/oauth2/v2.0/token");
+  assert.equal(body.get("grant_type"), "client_credentials");
+  assert.equal(body.get("scope"), "https://graph.microsoft.com/.default");
+  assert.equal(body.get("client_id"), "app-id");
   assert.equal(body.get("client_secret"), null);
   assert.equal(body.get("client_assertion_type"), "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
   const jwt = decodeJwt(body.get("client_assertion")!);
-  assert.deepEqual(jwt.header, { alg: "RS256", typ: "JWT", x5t: Buffer.from(thumbprint, "hex").toString("base64url") });
+  assert.deepEqual(jwt.header, { alg: "PS256", typ: "JWT", "x5t#S256": createHash("sha256").update(cert.raw).digest("base64url") });
   assert.equal(jwt.payload.aud, "https://login.microsoftonline.com/t1/oauth2/v2.0/token");
   assert.equal(jwt.payload.iss, "app-id");
   assert.equal(jwt.payload.sub, "app-id");
+  assert.equal(jwt.payload.iat, NOW / 1000);
+  assert.equal(jwt.payload.nbf, NOW / 1000);
   assert.equal(jwt.payload.exp, NOW / 1000 + 600);
   assert.match(String(jwt.payload.jti), /^[0-9a-f-]{36}$/);
-  assert.ok(verify("sha256", jwt.input, publicKey, jwt.signature));
+  assert.ok(verify("sha256", jwt.input, { key: cert.publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 }, jwt.signature));
+});
 
-  const sha256 = "AB".repeat(32);
-  const pss = decodeJwt(clientAssertion({ clientId: "app-id", audience: "https://aud", privateKey: pem, thumbprint: sha256, now: NOW }));
-  assert.equal(pss.header.alg, "PS256");
-  assert.equal(pss.header["x5t#S256"], Buffer.from(sha256, "hex").toString("base64url"));
-  assert.ok(
-    verify(
-      "sha256",
-      pss.input,
-      { key: publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST },
-      pss.signature,
-    ),
+test("OneDrive keeps RS256 and x5t for a stored SHA-1 thumbprint without a certificate", async () => {
+  const { pem, publicKey } = appKey;
+  const { http, calls } = host(tokens());
+  await renewGrant(http, { target: certificateTarget(CERTIFICATE_SHA1), secret: { privateKey: pem }, now: NOW });
+  const jwt = decodeJwt(form(calls[0]!).get("client_assertion")!);
+  assert.deepEqual(jwt.header, { alg: "RS256", typ: "JWT", x5t: Buffer.from(CERTIFICATE_SHA1, "hex").toString("base64url") });
+  assert.ok(verify("sha256", jwt.input, { key: publicKey, padding: constants.RSA_PKCS1_PADDING }, jwt.signature));
+});
+
+test("OneDrive does not retry a rejected PS256 assertion with another credential", async () => {
+  const { pem } = appKey;
+  const { http, calls } = host(() => Response.json({ error: "invalid_client" }, { status: 401 }));
+  await assert.rejects(
+    renewGrant(http, { target: certificateTarget(CERTIFICATE_SHA256), secret: { privateKey: pem, clientSecret: "unused" }, now: NOW }),
+    (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH",
   );
-  assert.deepEqual(thumbprintHeader("00"), { alg: "RS256", x5t: "AA" });
+  assert.equal(calls.length, 1);
+  const body = form(calls[0]!);
+  assert.equal(body.get("client_secret"), null);
+  assert.equal(decodeJwt(body.get("client_assertion")!).header.alg, "PS256");
+});
+
+test("OneDrive rejects missing or malformed certificate credentials before sending a token request", async () => {
+  const { http, calls } = host(tokens());
+  for (const thumbprint of ["", "00", "GG".repeat(20), "GG".repeat(32), CERTIFICATE_SHA256.slice(1), `${CERTIFICATE_SHA256}00`]) {
+    assert.throws(() => thumbprintHeader(thumbprint), /CONNECTION_KEY_INVALID/);
+    await assert.rejects(
+      renewGrant(http, { target: certificateTarget(thumbprint), secret: { privateKey: appKey.pem }, now: NOW }),
+      (err) => codeOf(err) === "CONNECTION_REJECTED",
+    );
+  }
+  for (const privateKey of ["", "invalid", rsaPair(1024).pem]) {
+    await assert.rejects(
+      renewGrant(http, { target: certificateTarget(CERTIFICATE_SHA256), secret: { privateKey }, now: NOW }),
+      (err) => codeOf(err) === "CONNECTION_REJECTED",
+    );
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("OneDrive refuses weak PS256 keys before creating or upgrading a saved connection", async () => {
+  const privateKey = rsaPair(1024).pem;
+  const config = { tenantId: "contoso.onmicrosoft.com", clientId: "app", thumbprint: CERTIFICATE_SHA256 };
+  const base = { name: "SharePoint", authMode: "app_certificate", config };
+  const original = {
+    id: "legacy",
+    orgId: null,
+    provider: "onedrive",
+    authType: "static",
+    config: { ...config, mode: "app", credential: "certificate", thumbprint: CERTIFICATE_SHA1 },
+    sealedSecret: sealSecret({ privateKey, accessToken: "retained" }),
+  };
+  recordedDb.reset({
+    VectorStore: { first: () => ({ id: "store", orgId: null }) },
+    KnowledgeConnection: { first: () => original },
+  });
+  const principal = await ownerSession();
+  await assert.rejects(
+    runAsPrincipal(principal, () => createKnowledgeConnection({ ...base, provider: "onedrive", storeId: "store", secret: { privateKey } })),
+    /CONNECTION_KEY_INVALID/,
+  );
+  await assert.rejects(
+    runAsPrincipal(principal, () => updateKnowledgeConnection({ ...base, id: original.id })),
+    /CONNECTION_KEY_INVALID/,
+  );
+  assert.equal(recordedDb.called("KnowledgeConnection", "create").length, 0);
+  assert.equal(recordedDb.called("KnowledgeConnection", "updateAndCount").length, 0);
+});
+
+test("renaming a legacy OneDrive connection keeps the grant and upgrading the thumbprint clears only the grant", async () => {
+  const config = { tenantId: "contoso.onmicrosoft.com", clientId: "app" };
+  const edit = { id: "legacy", name: "SharePoint", authMode: "app_certificate", config };
+  const secret = { privateKey: appKey.pem, accessToken: "retained", accessExpiresAt: String(NOW + 3600000) };
+  const row = {
+    id: edit.id,
+    orgId: null,
+    provider: "onedrive",
+    authType: "static",
+    createdAt: new Date(NOW),
+    config: { ...config, mode: "app", credential: "certificate", thumbprint: CERTIFICATE_SHA1 },
+    sealedSecret: sealSecret(secret),
+    status: "connected",
+    expiresAt: new Date(NOW + 3600000),
+  };
+  recordedDb.reset({
+    KnowledgeConnection: {
+      first: () => row,
+      firstOrThrow: () => row,
+      updateAndCount: ({ data }) => {
+        Object.assign(row, data);
+        return 1;
+      },
+    },
+  });
+  const principal = await ownerSession();
+  const renamed = await runAsPrincipal(principal, () => updateKnowledgeConnection(edit));
+  assert.equal(renamed.connection.config.thumbprint, CERTIFICATE_SHA1);
+  assert.equal(renamed.connection.status, "connected");
+  assert.deepEqual(openSecret(row.sealedSecret), secret);
+  const upgraded = await runAsPrincipal(principal, () =>
+    updateKnowledgeConnection({ ...edit, config: { ...config, thumbprint: CERTIFICATE_SHA256.toLowerCase() } }),
+  );
+  assert.equal(upgraded.connection.config.thumbprint, CERTIFICATE_SHA256);
+  assert.equal(upgraded.connection.status, "unverified");
+  assert.equal(upgraded.connection.expiresAt, null);
+  assert.deepEqual(openSecret(row.sealedSecret), { privateKey: appKey.pem });
+  assert.ok(!JSON.stringify(upgraded).includes("PRIVATE KEY"));
+});
+
+test("OneDrive prefers SHA-256 only when a bundled certificate matches the signing key and any supplied thumbprint", () => {
+  const cert = selfSignedCertificate(appKey);
+  const bundle = `${appKey.pem}\n${cert.toString()}`;
+  const sha256 = createHash("sha256").update(cert.raw).digest("hex").toUpperCase();
+  const legacy = cert.fingerprint.replace(/:/g, "");
+  const resolve = (thumbprint: string) => certificateThumbprint(bundle, { privateKey: appKey.pem, thumbprint });
+  assert.equal(resolve(""), sha256);
+  assert.equal(resolve(legacy), sha256);
+  assert.equal(resolve(sha256), sha256);
+  assert.equal(resolve(CERTIFICATE_SHA1), "");
+  assert.equal(resolve(CERTIFICATE_SHA256), "");
+  assert.equal(certificateThumbprint(CERTIFICATE, { privateKey: appKey.pem, thumbprint: CERTIFICATE_SHA1 }), "");
+});
+
+test("JWT signing rejects unsupported algorithms, token types, and inconsistent thumbprint headers", () => {
+  const x5t = Buffer.from(CERTIFICATE_SHA1, "hex").toString("base64url");
+  const sha256 = Buffer.from(CERTIFICATE_SHA256, "hex").toString("base64url");
+  const invalid: Record<string, string>[] = [
+    { alg: "none" },
+    { typ: "other" },
+    { alg: "PS256", x5t },
+    { alg: "RS256", "x5t#S256": sha256 },
+    { alg: "PS256", "x5t#S256": x5t },
+    { alg: "PS256", "x5t#S256": `${sha256}=` },
+    { alg: "RS256", x5t: sha256 },
+  ];
+  for (const header of invalid) assert.throws(() => signJwt(header, {}, appKey.pem), /CONNECTION_KEY_INVALID/);
 });
 
 test("certificate keys are normalized, wrong keys are refused, and a bundled certificate gives the thumbprint", () => {
@@ -438,7 +594,10 @@ test("certificate keys are normalized, wrong keys are refused, and a bundled cer
   assert.equal(normalizeRsaKey("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"), null);
   const ec = String(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }));
   assert.equal(normalizeRsaKey(ec), null);
-  assert.equal(certificateThumbprint(`${pem}\n${CERTIFICATE}`), CERTIFICATE_SHA1);
+  assert.throws(() => signJwt({ alg: "PS256" }, {}, ec), /CONNECTION_KEY_INVALID/);
+  assert.equal(certificateThumbprint(`${pem}\n${CERTIFICATE}`), CERTIFICATE_SHA256);
+  assert.equal(certificateThumbprint(CERTIFICATE.replace("MIID", "MIID!")), "");
+  assert.equal(certificateThumbprint("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"), "");
   assert.equal(certificateThumbprint(pem), "");
 });
 
@@ -477,7 +636,7 @@ test("a Google service account signs a JWT bearer grant for the fixed token endp
     exp: NOW / 1000 + 3600,
     sub: "drive-admin@example.test",
   });
-  assert.ok(verify("sha256", jwt.input, publicKey, jwt.signature));
+  assert.ok(verify("sha256", jwt.input, { key: publicKey, padding: constants.RSA_PKCS1_PADDING }, jwt.signature));
 
   const unsigned = host(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
   await assert.rejects(

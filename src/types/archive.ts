@@ -24,6 +24,7 @@ export type ComplianceArchiveSettings = {
   datasets: ArchiveDataset[];
   format: ArchiveFormat;
   password: string;
+  age_recipient?: string;
   include_content: boolean;
   bucket: string;
   prefix: string;
@@ -56,7 +57,7 @@ export type ArchiveEncoding = {
   format: ArchiveFormat;
   extension: string;
   contentType: string;
-  encryption: "none" | "winzip-aes-256";
+  encryption: "none" | "winzip-aes-256" | "age-mlkem768x25519";
   compression: "none" | "gzip" | "deflate";
   encode: (lines: AsyncIterable<Buffer>, entry: ArchiveEntry) => AsyncIterable<Buffer>;
 };

@@ -43,7 +43,7 @@ import type { CatalogRouting, JevSettings } from "@/types/model-catalog";
 import { DEFAULT_OIDC_SCOPES, MAX_ALLOWED_DOMAINS, MAX_ROLE_MAPPINGS, OIDC_PROVIDER_IDS, oidcScopes, trimIssuer } from "@/lib/auth/oidc-presets";
 import { S3_ADDRESSING, S3_PRESET_IDS } from "@/lib/s3/presets";
 import { DEFAULT_BACKUPS, normalizeBackups } from "@/lib/backup/settings";
-import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
+import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive, storedComplianceArchive } from "@/lib/compliance-archive/settings";
 import type { OidcSettings, RoleMapping } from "@/types/auth";
 import type { S3AddressingSetting, S3Settings } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
@@ -703,7 +703,7 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     alert_webhooks: (next.alert_webhooks ?? []).map((hook) => ({ ...hook, secret: seal(hook.secret) })),
     catalog_jev: { ...jev, api_key: seal(jev.api_key) },
     antigravity: { client_secret: seal(antigravity.client_secret) },
-    compliance_archive: { ...archive, password: seal(archive.password) },
+    compliance_archive: storedComplianceArchive({ ...archive, password: seal(archive.password) }),
     backups: { ...backups, secret_access_key: seal(backups.secret_access_key) },
     mobile_app: { ...mobileApp, expo_access_token: seal(mobileApp.expo_access_token) },
   });

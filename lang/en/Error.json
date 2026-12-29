@@ -119,6 +119,7 @@
       "APP_ROLES_CHECK_REQUIRED": "Check your access first: sign in at your provider with an account that has the Admin role for this app.",
       "ARCHIVE_PASSWORD_WEAK": "Use an archive password with at least 12 characters.",
       "ARCHIVE_PASSWORD_REQUIRED": "Enter an archive password for encrypted ZIP files.",
+      "ARCHIVE_RECIPIENT_INVALID": "Enter a valid post-quantum age public key starting with age1pq1.",
       "ARCHIVE_LOCK_NEEDS_RETENTION": "Object Lock needs a retention period. Set the days to keep archives.",
       "ARCHIVE_DATASETS_REQUIRED": "Choose at least one kind of data to archive.",
       "ARCHIVE_STORAGE_REQUIRED": "Set up object storage in the Storage tab first.",

@@ -1,6 +1,6 @@
 export const ARCHIVE_DATASETS = ["requests", "audit", "security", "tools"] as const;
 
-export const ARCHIVE_FORMATS = ["jsonl", "jsonl_gzip", "zip_aes"] as const;
+export const ARCHIVE_FORMATS = ["jsonl", "jsonl_gzip", "zip_aes", "age"] as const;
 
 export const ARCHIVE_LOCK_MODES = ["none", "governance", "compliance"] as const;
 

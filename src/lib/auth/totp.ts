@@ -1,37 +1,44 @@
 import "server-only";
-import { NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
+import { generateSecret, NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
 import QRCode from "qrcode";
 import { AuthError } from "@/lib/auth/errors";
 import { open, seal } from "@/lib/crypto";
+import type { TotpCredential } from "@/types/security";
 
 const TOTP_ISSUER = "LLM Hub";
 const TOTP_PERIOD_SECONDS = 30;
 
-const totp = new TOTP({
+const options = {
   period: TOTP_PERIOD_SECONDS,
   digits: 6,
-  algorithm: "sha1",
   crypto: new NobleCryptoPlugin(),
   base32: new ScureBase32Plugin(),
-});
+} as const;
+
+const totp = {
+  sha256: new TOTP({ ...options, algorithm: "sha256" }),
+  sha1: new TOTP({ ...options, algorithm: "sha1" }),
+};
 
 export function newTotpSecret(): string {
-  return totp.generateSecret();
+  return generateSecret({ length: 32 });
 }
 
 export function sealTotpSecret(userId: string, secret: string): string {
-  return seal(`v1:${userId}:${secret}`);
+  return seal(`v2:${userId}:${secret}`);
 }
 
-export function openTotpSecret(userId: string, sealed: string): string {
-  const prefix = `v1:${userId}:`;
+export function openTotpSecret(userId: string, sealed: string): TotpCredential {
   const value = open(sealed);
-  if (!value.startsWith(prefix)) throw new AuthError("TWO_FACTOR_CHANGED");
-  return value.slice(prefix.length);
+  const current = `v2:${userId}:`;
+  const legacy = `v1:${userId}:`;
+  if (value.startsWith(current)) return { secret: value.slice(current.length), algorithm: "sha256" };
+  if (value.startsWith(legacy)) return { secret: value.slice(legacy.length), algorithm: "sha1" };
+  throw new AuthError("TWO_FACTOR_CHANGED");
 }
 
 export async function totpEnrollment(label: string, secret: string) {
-  const uri = totp.toURI({ issuer: TOTP_ISSUER, label, secret });
+  const uri = totp.sha256.toURI({ issuer: TOTP_ISSUER, label, secret });
   const qrDataUrl = await QRCode.toDataURL(uri, {
     errorCorrectionLevel: "M",
     margin: 2,
@@ -40,10 +47,15 @@ export async function totpEnrollment(label: string, secret: string) {
   return { secret, uri, qrDataUrl };
 }
 
-export async function matchTotp(secret: string, code: string, lastTimeStep: number | null, epoch?: number): Promise<number | null> {
+export async function matchTotp(
+  { secret, algorithm }: TotpCredential,
+  code: string,
+  lastTimeStep: number | null,
+  epoch?: number,
+): Promise<number | null> {
   if (!/^\d{6}$/.test(code)) return null;
   try {
-    const result = await totp.verify(code, {
+    const result = await totp[algorithm].verify(code, {
       secret,
       epochTolerance: TOTP_PERIOD_SECONDS,
       ...(lastTimeStep === null ? {} : { afterTimeStep: lastTimeStep }),

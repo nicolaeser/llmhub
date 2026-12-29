@@ -4,6 +4,7 @@ import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
+import { archiveEncrypter } from "@/lib/compliance-archive/age";
 import { archivedBeforeOf } from "@/lib/compliance-archive/holds";
 import { ARCHIVE_ERROR_CODES, ARCHIVE_PASSWORD_MIN, ARCHIVE_RECENT_RUNS, ARCHIVE_RUN_STATUSES } from "@/lib/compliance-archive/options";
 import { dayKey } from "@/lib/compliance-archive/plan";
@@ -56,6 +57,7 @@ function withoutPassword(settings: ComplianceArchiveSettings): Omit<ComplianceAr
     enabled: settings.enabled,
     datasets: settings.datasets,
     format: settings.format,
+    ...(settings.format === "age" ? { age_recipient: settings.age_recipient } : {}),
     include_content: settings.include_content,
     bucket: settings.bucket,
     prefix: settings.prefix,
@@ -169,6 +171,7 @@ function parseInput(raw: unknown): ComplianceArchiveInput {
 export function nextArchiveSettings(input: ComplianceArchiveInput, previous: ComplianceArchiveSettings): ComplianceArchiveSettings {
   if (input.password && input.password.length < ARCHIVE_PASSWORD_MIN) throw new Error("ARCHIVE_PASSWORD_WEAK");
   const password = input.clearPassword ? "" : input.password || previous.password;
+  if (input.format === "age") archiveEncrypter(input.age_recipient ?? "");
   if (input.format === "zip_aes" && !password) throw new Error("ARCHIVE_PASSWORD_REQUIRED");
   if (input.lock_mode !== "none" && input.retention_days <= 0) throw new Error("ARCHIVE_LOCK_NEEDS_RETENTION");
   if (input.enabled && !input.datasets.length) throw new Error("ARCHIVE_DATASETS_REQUIRED");
@@ -176,6 +179,7 @@ export function nextArchiveSettings(input: ComplianceArchiveInput, previous: Com
     enabled: input.enabled,
     datasets: input.datasets,
     format: input.format,
+    age_recipient: input.age_recipient,
     password,
     include_content: input.include_content,
     bucket: input.bucket,

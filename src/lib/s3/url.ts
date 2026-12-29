@@ -53,7 +53,7 @@ export function defaultAwsEndpoint(region: string): string {
   return `https://s3.${regionName}.amazonaws.com`;
 }
 
-function isAwsHost(host: string): boolean {
+export function isAwsHost(host: string): boolean {
   return host === "s3.amazonaws.com" || host.endsWith(".amazonaws.com");
 }
 
