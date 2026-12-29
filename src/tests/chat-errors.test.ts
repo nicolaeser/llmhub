@@ -348,7 +348,7 @@ test("native PDFs, and images for a model with unknown vision, can be replaced b
 
 test("a refused request falls back in at most two steps and learns only what one step alone proves", () => {
   const settings: ChatSettingsResolved = { system: "", serverIds: ["a"], knowledgeIds: [], imageGeneration: true, reasoning: "high" };
-  const model = { id: "m", label: "m", provider: null, vision: null, tools: null, reasoning: null, contextTokens: null };
+  const model = { id: "m", route: "api" as const, label: "m", provider: null, vision: null, tools: null, reasoning: null, contextTokens: null };
   const pdf = { type: "file", file: { filename: "plan.pdf", file_data: "data:application/pdf;base64,AAAA" } };
   const image = { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } };
   const text: JsonMap = { model: "m", messages: [{ role: "user", content: "hi" }] };
@@ -402,6 +402,7 @@ const titleInput: ChatTitleInput = {
   session: {} as AuthenticatedSession,
   conversationId: "c1",
   model: "m",
+  route: "api",
   userText: "How do I get to Bern?",
   answerText: "Take the train.",
 };

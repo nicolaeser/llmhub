@@ -502,6 +502,15 @@ test("every code a chat client can receive maps to one explained code", () => {
   assert.deepEqual(chatErrorText("UPSTREAM_ERROR", "send"), { code: "UPSTREAM_ERROR", phase: "send" });
 });
 
+test("the model picker distinguishes API and subscription routes with the same label in both languages", () => {
+  for (const locale of ["en", "de"] as const) {
+    const t = chatTexts(locale);
+    const label = "Example 1.0";
+    assert.equal(t("model.routed", { route: "api", label }), "API · Example 1.0");
+    assert.equal(t("model.routed", { route: "subscription", label }), locale === "de" ? "Abo · Example 1.0" : "Subscription · Example 1.0");
+  }
+});
+
 test("both languages explain every chat error code in both phases and keep the fallback generic", () => {
   for (const locale of ["en", "de"] as const) {
     const t = chatTexts(locale);
@@ -580,6 +589,7 @@ test("previews and usable settings follow what the setup still offers", () => {
   const chosen = { system: "", serverIds: ["s1", "s2"], knowledgeIds: ["k1"], imageGeneration: true, reasoning: "off" as const };
   const model = (id: string, tools: boolean | null) => ({
     id,
+    route: "api" as const,
     label: id,
     provider: null,
     vision: null,

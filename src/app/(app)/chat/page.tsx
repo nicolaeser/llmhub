@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Alert, Button, buttonVariants, Skeleton, Spinner } from "@heroui/react";
 import { Boxes, FileUp, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -42,8 +42,6 @@ export default function ChatPage() {
   const setup = chat.setup.data;
   const models = setup?.models ?? [];
   const currentModel = models.find((model) => model.id === chat.model) ?? null;
-  const labels = useMemo(() => new Map((setup?.models ?? []).map((model) => [model.id, model.label])), [setup?.models]);
-  const modelLabel = useCallback((id: string) => labels.get(id) ?? id, [labels]);
   const settled = chat.view === "new" || chat.view === "ready";
   const empty = settled && chat.messages.length === 0;
   const noModels = Boolean(setup) && models.length === 0;
@@ -281,7 +279,7 @@ export default function ChatPage() {
           canAct={canAct}
           onRetry={chat.retry}
           onEdit={chat.edit}
-          modelLabel={modelLabel}
+          modelLabel={chat.modelLabel}
         />
         <div className="shrink-0 pb-3 sm:pb-4">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 sm:px-6">

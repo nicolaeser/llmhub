@@ -1,14 +1,14 @@
 import "server-only";
-import { admit, allowModel, applyGuardrails, modelChain, withTrace } from "@/lib/gateway/access/gate";
-import { consolePrincipal } from "@/lib/gateway/access/principal";
+import { admit, allowModel, applyGuardrails, modelChain } from "@/lib/gateway/access/gate";
+import { chatPrincipal } from "@/lib/chat/access";
 import { asRecord, stringifyContent } from "@/lib/gateway/core";
 import { dispatchChat } from "@/lib/gateway/dispatch/chat";
 import { restoreClientJson } from "@/lib/gateway/safety/restore-client";
-import { CHAT_ENDPOINT, CHAT_MAX_TITLE, CHAT_TITLE_AGENT } from "@/lib/chat/constants";
+import { CHAT_MAX_TITLE, CHAT_TITLE_AGENT } from "@/lib/chat/constants";
 import { chatFailureCode, logChatFailure } from "@/lib/chat/errors";
 import { cutText } from "@/lib/chat/text";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { Principal } from "@/types/gateway";
+import type { PublicPool } from "@/types/routing";
 
 export const CHAT_TITLE_TIMEOUT_MS = 8_000;
 export const CHAT_TITLE_GRACE_MS = 250;
@@ -48,12 +48,8 @@ export function cleanTitle(raw: string): string {
   return cutText(oneLine(stripped), CHAT_MAX_TITLE).trim();
 }
 
-function titlePrincipal(session: AuthenticatedSession, conversationId: string): Principal {
-  return { ...withTrace(consolePrincipal(session), CHAT_ENDPOINT), client: { session: conversationId, agent: CHAT_TITLE_AGENT } };
-}
-
 async function modelTitle(input: ChatTitleInput): Promise<string> {
-  const principal = titlePrincipal(input.session, input.conversationId);
+  const principal = chatPrincipal(input.session, input.conversationId, input.route, CHAT_TITLE_AGENT);
   allowModel(principal, input.model);
   await admit(principal);
   const body = {
@@ -79,6 +75,7 @@ export type ChatTitleInput = {
   session: AuthenticatedSession;
   conversationId: string;
   model: string;
+  route: PublicPool;
   userText: string;
   answerText: string;
   timeoutMs?: number;

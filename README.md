@@ -322,7 +322,9 @@ Upgrades from daily partition storage copy all existing bodies into the regular 
 
 ## Subscription sign-ins
 
-Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and the others) work with a sign-in instead of an API key. They are served from their own endpoint, `/api/subscription/v1`, and never mix with API key traffic.
+Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and the others) work with a sign-in instead of an API key. Their gateway endpoint is `/api/subscription/v1`.
+
+**Chat.** Users with `chat:use` and `providers:read` in the platform workspace can select models served by unrestricted subscription accounts. When a model has both routes, the web and mobile chat APIs offer separate **API** and **Subscription** choices. Existing conversations keep their API selection. If an administrator enables API fallback for a subscription provider, requests can use the API at API prices when the subscription cannot serve them.
 
 **Connecting accounts.** Sign in through a device or callback sign-in in the console. You can also move accounts over once from CLIProxyAPI or EasyCLIProxyAPI: as auth files, as pasted JSON, or directly from a running CLIProxyAPI through its management API. LLM Hub checks every account with its provider first. It can also remove the account at the source, so the two tools never break each other's tokens.
 

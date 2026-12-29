@@ -1,34 +1,59 @@
 import "server-only";
+import { digest } from "@/lib/crypto";
 import db from "@/lib/db/prisma";
 import { modelPermitted } from "@/lib/gateway/access/gate";
 import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
 import { routable } from "@/lib/gateway/routing/route-pool";
-import { apiModelChoices } from "@/lib/models/aliases";
-import { chatChoices } from "@/lib/models/model-role";
-import { requireChat } from "@/lib/chat/access";
-import { CHAT_ACCEPTED_TYPES, CHAT_MAX_ATTACHMENT_BYTES, CHAT_MAX_ATTACHMENTS, CHAT_MAX_MESSAGE_CHARS } from "@/lib/chat/constants";
+import { modelRole } from "@/lib/models/model-role";
+import { chatRoutes, requireChat } from "@/lib/chat/access";
+import {
+  CHAT_ACCEPTED_TYPES,
+  CHAT_MAX_ATTACHMENT_BYTES,
+  CHAT_MAX_ATTACHMENTS,
+  CHAT_MAX_MESSAGE_CHARS,
+  CHAT_MAX_MODEL_ID,
+} from "@/lib/chat/constants";
 import { chatKnowledgeList } from "@/lib/chat/knowledge";
 import { chatModelCapabilities, knownModelLimit } from "@/lib/chat/model-capabilities";
 import { chatServerGrants, kindOf, listedTools, type ChatServerGrants } from "@/lib/chat/toolset";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { ChatModel, ChatServer, ChatSettingsResolved, ChatSetup } from "@/types/chat";
+import type { ChatModel, ChatModelTarget, ChatServer, ChatSettingsResolved, ChatSetup } from "@/types/chat";
 import type { FactTarget } from "@/types/routing";
 
-type RouteRow = {
-  kind: string;
-  model: string;
-  providerId: string | null;
-  provider: { kind: string; internal: boolean } | null;
-};
+function subscriptionModelId(alias: string): string {
+  const id = `Subscription/${alias}`;
+  return id.length <= CHAT_MAX_MODEL_ID ? id : `Subscription#${digest(alias)}`;
+}
 
 async function chatChoicesFor(session: AuthenticatedSession) {
   const principal = consolePrincipal(session);
-  return chatChoices(await apiModelChoices()).filter((choice) => modelPermitted(principal, choice.alias));
+  const routes = chatRoutes(session);
+  const groups = await db.orm.public.ModelGroup.where({ enabled: true })
+    .select("alias", "displayName", "vendor")
+    .include("deployments", (deployments) =>
+      deployments.select("kind", "model", "providerId").include("provider", (provider) => provider.select("kind", "internal", "restricted")),
+    )
+    .orderBy((group) => group.alias.asc())
+    .all();
+  return groups.flatMap((group) => {
+    const { alias, displayName, vendor } = group;
+    if (!modelPermitted(principal, alias)) return [];
+    return routes.flatMap((route) => {
+      const deployments = group.deployments.filter(routable(route)).filter((dep) => !dep.provider?.restricted);
+      const emptyApiGroup = route === "api" && group.deployments.length === 0;
+      if (!deployments.length && !emptyApiGroup) return [];
+      const names = [...deployments.map((dep) => dep.model), alias, displayName];
+      if (modelRole(names) !== "chat") return [];
+      const id = route === "api" ? alias : subscriptionModelId(alias);
+      const targets = deployments.map((dep): FactTarget => ({ kind: dep.kind, model: dep.model, provider_id: dep.providerId ?? "" }));
+      return [{ id, route, alias, label: displayName || alias, provider: vendor.trim() || null, names, targets }];
+    });
+  });
 }
 
 export async function chatModelIds(session: AuthenticatedSession): Promise<string[]> {
-  return (await chatChoicesFor(session)).map((choice) => choice.alias);
+  return (await chatChoicesFor(session)).map((choice) => choice.id);
 }
 
 function contextOf(targets: readonly FactTarget[]): number | null {
@@ -36,44 +61,32 @@ function contextOf(targets: readonly FactTarget[]): number | null {
   return known.length ? Math.min(...known) : null;
 }
 
-export async function loadChatModels(session: AuthenticatedSession): Promise<ChatModel[]> {
-  const choices = await chatChoicesFor(session);
-  if (!choices.length) return [];
-  const groups = await db.orm.public.ModelGroup.where((group) => group.alias.in(choices.map((choice) => choice.alias)))
-    .select("alias", "displayName", "vendor")
-    .include("deployments", (deployments) =>
-      deployments.select("kind", "model", "providerId").include("provider", (provider) => provider.select("kind", "internal")),
-    )
-    .all();
-  const byAlias = new Map(groups.map((group) => [group.alias, group]));
-  const routesByAlias = new Map(
-    choices.map((choice) => [choice.alias, (byAlias.get(choice.alias)?.deployments ?? []).filter(routable("api")) as RouteRow[]]),
-  );
-  const targets = new Map(
-    [...routesByAlias].map(([alias, routes]) => [
-      alias,
-      routes.map((route): FactTarget => ({ kind: route.kind, model: route.model, provider_id: route.providerId ?? "" })),
-    ]),
-  );
-  await attachModelFacts([...targets.values()].flat());
-  return choices.map((choice) => {
-    const routes = routesByAlias.get(choice.alias) ?? [];
-    const group = byAlias.get(choice.alias);
-    const capabilities = chatModelCapabilities([...routes.map((route) => route.model), choice.alias, group?.displayName ?? ""]);
-    return {
-      id: choice.alias,
-      label: choice.label || choice.alias,
-      provider: group?.vendor.trim() || null,
-      ...capabilities,
-      vision: knownModelLimit(choice.alias, "vision") ? false : capabilities.vision,
-      tools: knownModelLimit(choice.alias, "tools") ? false : capabilities.tools,
-      contextTokens: contextOf(targets.get(choice.alias) ?? []),
-    };
-  });
+function chatModelView(choice: Awaited<ReturnType<typeof chatChoicesFor>>[number]): ChatModel {
+  const { id, route, label, provider, names, targets } = choice;
+  const capabilities = chatModelCapabilities(names);
+  return {
+    id,
+    route,
+    label,
+    provider,
+    ...capabilities,
+    vision: knownModelLimit(id, "vision") ? false : capabilities.vision,
+    tools: knownModelLimit(id, "tools") ? false : capabilities.tools,
+    contextTokens: contextOf(targets),
+  };
 }
 
-export async function chatModelInfo(session: AuthenticatedSession, alias: string): Promise<ChatModel | null> {
-  return (await loadChatModels(session)).find((model) => model.id === alias) ?? null;
+export async function loadChatModels(session: AuthenticatedSession): Promise<ChatModel[]> {
+  const choices = await chatChoicesFor(session);
+  await attachModelFacts(choices.flatMap((choice) => choice.targets));
+  return choices.map(chatModelView);
+}
+
+export async function chatModelInfo(session: AuthenticatedSession, id: string): Promise<ChatModelTarget | null> {
+  const choice = (await chatChoicesFor(session)).find((model) => model.id === id);
+  if (!choice) return null;
+  await attachModelFacts(choice.targets);
+  return { ...chatModelView(choice), alias: choice.alias };
 }
 
 function instanceNames(grants: ChatServerGrants, serverId: string): string[] {

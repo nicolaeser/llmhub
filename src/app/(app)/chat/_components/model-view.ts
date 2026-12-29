@@ -3,6 +3,7 @@ import type { ChatModel } from "@/types/chat";
 export type ModelGroup = { id: string; vendor: string | null; models: ChatModel[] };
 
 export type ModelHint = { capability: "vision" | "tools" | "reasoning"; has: boolean };
+export type ModelFilter = "all" | ChatModel["route"];
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
@@ -14,9 +15,10 @@ function folded(text: string): string {
   return text.trim().toLowerCase();
 }
 
-export function modelGroups(models: readonly ChatModel[]): ModelGroup[] {
+export function modelGroups(models: readonly ChatModel[], filter: ModelFilter = "all"): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
   for (const model of models) {
+    if (filter !== "all" && model.route !== filter) continue;
     const vendor = vendorOf(model);
     const key = vendor === null ? "" : folded(vendor);
     const group = groups.get(key) ?? { id: `vendor:${key}`, vendor, models: [] };
@@ -26,7 +28,9 @@ export function modelGroups(models: readonly ChatModel[]): ModelGroup[] {
   return [...groups.values()]
     .map((group) => ({
       ...group,
-      models: [...group.models].sort((a, b) => collator.compare(a.label, b.label) || collator.compare(a.id, b.id)),
+      models: group.models.sort(
+        (a, b) => collator.compare(a.label, b.label) || collator.compare(a.route, b.route) || collator.compare(a.id, b.id),
+      ),
     }))
     .sort((a, b) => {
       if (a.vendor === null || b.vendor === null) return a.vendor === b.vendor ? 0 : a.vendor === null ? 1 : -1;
@@ -34,11 +38,15 @@ export function modelGroups(models: readonly ChatModel[]): ModelGroup[] {
     });
 }
 
+function labelKey(model: ChatModel): string {
+  return `${model.route}\u0000${folded(vendorOf(model) ?? "")}\u0000${folded(model.label)}`;
+}
+
 export function sharedLabels(models: readonly ChatModel[]): Set<string> {
   const seen = new Set<string>();
   const shared = new Set<string>();
   for (const model of models) {
-    const label = folded(model.label);
+    const label = labelKey(model);
     if (seen.has(label)) shared.add(label);
     seen.add(label);
   }
@@ -46,7 +54,7 @@ export function sharedLabels(models: readonly ChatModel[]): Set<string> {
 }
 
 export function needsId(model: ChatModel, shared: ReadonlySet<string>): boolean {
-  return model.label !== model.id && shared.has(folded(model.label));
+  return model.label !== model.id && shared.has(labelKey(model));
 }
 
 export function modelHints(model: ChatModel): ModelHint[] {
@@ -57,6 +65,6 @@ export function modelHints(model: ChatModel): ModelHint[] {
   return hints;
 }
 
-export function modelSearchText(model: ChatModel): string {
-  return [model.label, model.label === model.id ? "" : model.id, vendorOf(model) ?? ""].filter(Boolean).join(" ");
+export function modelSearchText(model: ChatModel, routeLabel: string): string {
+  return [model.label, model.label === model.id ? "" : model.id, vendorOf(model), routeLabel].filter(Boolean).join(" ");
 }

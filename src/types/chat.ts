@@ -1,3 +1,5 @@
+import type { PublicPool } from "@/types/routing";
+
 export type ChatReasoning = "off" | "low" | "medium" | "high";
 
 export type ChatSettings = {
@@ -12,6 +14,7 @@ export type ChatSettingsResolved = Required<ChatSettings>;
 
 export type ChatModel = {
   id: string;
+  route: PublicPool;
   label: string;
   provider: string | null;
   vision: boolean | null;
@@ -19,6 +22,8 @@ export type ChatModel = {
   reasoning: boolean | null;
   contextTokens: number | null;
 };
+
+export type ChatModelTarget = ChatModel & { alias: string };
 
 export type ChatServerKind = "remote" | "hosted" | "media" | "knowledge";
 

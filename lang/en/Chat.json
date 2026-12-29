@@ -68,6 +68,9 @@
     "submit": "Rename"
   },
   "model": {
+    "route": "{route, select, subscription {Subscription} api {API} other {All}}",
+    "filter": "Filter models by access type",
+    "routed": "{route, select, subscription {Subscription · } api {API · } other {}}{label}",
     "title": "Choose a model",
     "search": "Search models",
     "none": "No model",
@@ -75,7 +78,7 @@
     "missing": "{model} is no longer available. Choose another model.",
     "otherProvider": "Other",
     "context": "{tokens, number, ::compact-short} context",
-    "hint": "{capability, select, vision {{has, select, true {Reads images} other {No images}}} tools {{has, select, true {Tools} other {No tools}}} other {Reasoning}}"
+    "hint": "{capability, select, vision {{has, select, true {Images} other {No images}}} tools {{has, select, true {Tools} other {No tools}}} other {Reasoning}}"
   },
   "composer": {
     "composer": "Message composer",

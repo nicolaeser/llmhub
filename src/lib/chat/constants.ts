@@ -11,6 +11,7 @@ export const CHAT_MAX_MESSAGE_CHARS = 60_000;
 export const CHAT_MAX_SYSTEM_CHARS = 20_000;
 export const CHAT_MAX_SELECTED = 100;
 export const CHAT_MAX_ID = 128;
+export const CHAT_MAX_MODEL_ID = 200;
 
 export const CHAT_MAX_ATTACHMENTS = 10;
 export const CHAT_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;

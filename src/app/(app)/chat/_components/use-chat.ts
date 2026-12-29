@@ -267,6 +267,11 @@ export function useChat() {
   const remoteRunning = Boolean(conversation?.running) && !hasRun;
   const draft = drafts[key] ?? EMPTY_DRAFT;
   const data = setup.data;
+  const labels = useMemo(
+    () => new Map((data?.models ?? []).map(({ id, label, route }) => [id, t("model.routed", { label, route })])),
+    [data?.models, t],
+  );
+  const modelLabel = useCallback((id: string) => labels.get(id) ?? id, [labels]);
 
   const view: ChatView =
     openId === undefined ? "booting" : openId === null ? "new" : failure ? "failed" : conversation || live || starting ? "ready" : "loading";
@@ -654,8 +659,7 @@ export function useChat() {
     reloadSetup();
     if (toolless.current.has(modelId)) return;
     toolless.current.add(modelId);
-    const label = data?.models.find((item) => item.id === modelId)?.label ?? modelId;
-    toast.warning(t("tools.toolless.title", { model: label }), {
+    toast.warning(t("tools.toolless.title", { model: modelLabel(modelId) }), {
       description: t("tools.toolless.description"),
       timeout: ERROR_TOAST_MS,
     });
@@ -785,7 +789,7 @@ export function useChat() {
       closeOpening(attempt);
     };
 
-    const posted = await postTurn(id, body, attempt);
+    const posted = await postTurn(id, { ...body, model }, attempt);
 
     if (posted.kind !== "stream") {
       let loaded: ChatConversation | null = null;
@@ -1032,6 +1036,7 @@ export function useChat() {
 
   return {
     setup,
+    modelLabel,
     openId,
     view,
     conversation,

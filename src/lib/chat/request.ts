@@ -20,7 +20,7 @@ import {
   type HistoryTurn,
   type PreparedAttachment,
 } from "@/lib/chat/history";
-import type { ChatMessagePart, ChatModel, ChatSettingsResolved } from "@/types/chat";
+import type { ChatMessagePart, ChatModelTarget, ChatSettingsResolved } from "@/types/chat";
 import type { JsonMap, Principal } from "@/types/gateway";
 
 export const CHAT_OCR_ENDPOINT = "chat:ocr";
@@ -181,7 +181,7 @@ function latestNativePdfTurn(entries: readonly TurnEntry[], before: number): num
 
 export async function chatRequestBody(input: {
   conversationId: string;
-  model: ChatModel;
+  model: ChatModelTarget;
   settings: ChatSettingsResolved;
   history: readonly ChatHistoryRow[];
   user: ChatUserInput;
@@ -222,7 +222,7 @@ export async function chatRequestBody(input: {
     entry.role === "user" ? { role: "user", text: entry.text, attachments: prepared.get(index) ?? [] } : entry,
   );
   const body: JsonMap = {
-    model: input.model.id,
+    model: input.model.alias,
     messages: buildMessages({ system: input.settings.system, turns, contextTokens: input.model.contextTokens }),
     stream: true,
   };

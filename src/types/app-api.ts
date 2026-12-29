@@ -159,6 +159,7 @@ export type InstanceMetadata = {
     mcpHostedVerify: boolean;
     jevSource: boolean;
     chat: boolean;
+    chatModelRoutes: boolean;
     totpEnrollment: boolean;
     cooldownReset: boolean;
     kickoffDiagnostics: boolean;
